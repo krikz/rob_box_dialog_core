@@ -43,6 +43,25 @@ NUMERAL_GENITIVE: Dict[str, int] = {
     "тридцати": 30, "сорока": 40, "пятидесяти": 50, "шестидесяти": 60, "семидесяти": 70, "восьмидесяти": 80,
     "девяноста": 90, "ста": 100,
 }
+#: Порядковые (именительный мужского рода; «ё» → «е»): «двадцать первый» - это двадцать один. Модель на «и после
+#: каждого числа добавляй слово шаг» переписала счёт как «Первый шаг, второй шаг, … сороковой шаг» (живой робот 11.12,
+#: 22:13Z) - без этой таблицы код не видел в правке ни одного числа.
+_ORDINAL_MASCULINE: Dict[int, str] = {
+    1: "первый", 2: "второй", 3: "третий", 4: "четвертый", 5: "пятый", 6: "шестой", 7: "седьмой", 8: "восьмой",
+    9: "девятый", 10: "десятый", 11: "одиннадцатый", 12: "двенадцатый", 13: "тринадцатый", 14: "четырнадцатый",
+    15: "пятнадцатый", 16: "шестнадцатый", 17: "семнадцатый", 18: "восемнадцатый", 19: "девятнадцатый",
+    20: "двадцатый", 30: "тридцатый", 40: "сороковой", 50: "пятидесятый", 60: "шестидесятый", 70: "семидесятый",
+    80: "восьмидесятый", 90: "девяностый", 100: "сотый",
+}
+
+
+def _genders(word: str) -> Tuple[str, str, str]:
+    """Порядковое в трёх родах именительного: «первый», «первая», «первое»; «третий» - «третья», «третье»."""
+    return (word, "третья", "третье") if word == "третий" else (word, f"{word[:-2]}ая", f"{word[:-2]}ое")
+
+
+NUMERAL_ORDINAL: Dict[str, int] = {form: value for value, word in _ORDINAL_MASCULINE.items()
+                                   for form in _genders(word)}
 SENTENCE_END = ".!?…"
 #: Слов, кроме чисел, в предложении счёта, которое всё ещё считается единицей счёта (когда счёт уже шёл): «и … шаг — пришли».
 COUNT_FILLER_WORDS = 3
@@ -104,6 +123,23 @@ def count_numbers(text: str) -> Tuple[int, ...]:
             out.append(value)
         i += used or 1
     return tuple(out)
+
+
+def cardinal(text: str) -> str:
+    """Текст, где порядковые числительные (:data:`NUMERAL_ORDINAL`) записаны количественными: «Двадцать первый шаг,
+    сороковой шаг» → «Двадцать один шаг, сорок шаг». Знаки, регистр первой буквы и прочие слова остаются. Порядковых
+    нет - текст как есть."""
+    folded = text.lower().replace("ё", "е")
+    pieces: List[str] = []
+    last = 0
+    for start, end, word in _word_spans(folded):
+        value = NUMERAL_ORDINAL.get(word)
+        if value is None:
+            continue
+        said = NUMERAL_SAY[value]
+        pieces.append(text[last:start] + (said.capitalize() if text[start].isupper() else said))
+        last = end
+    return "".join(pieces) + text[last:]
 
 
 def is_counting(text: str) -> bool:
@@ -369,5 +405,6 @@ def same_performance(new: Sequence[str], old: Sequence[str]) -> bool:
     return words(" ".join(new)) == words(" ".join(old))
 
 
-__all__ = ["NUMERAL_GENITIVE", "NUMERAL_SAY", "NUMERAL_WORDS", "count_numbers", "count_units", "counting_rest",
-           "cut_like", "drop_said", "is_counting", "is_repeat", "numerals", "said_numbers", "same_performance", "words"]
+__all__ = ["NUMERAL_GENITIVE", "NUMERAL_ORDINAL", "NUMERAL_SAY", "NUMERAL_WORDS", "cardinal", "count_numbers",
+           "count_units", "counting_rest", "cut_like", "drop_said", "is_counting", "is_repeat", "numerals",
+           "said_numbers", "same_performance", "words"]

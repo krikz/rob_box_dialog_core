@@ -31,7 +31,7 @@ from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.command import Command, Performance
-from rob_box_dialog.plan.repeats import NUMERAL_GENITIVE, NUMERAL_SAY, NUMERAL_WORDS, SENTENCE_END, words
+from rob_box_dialog.plan.repeats import NUMERAL_GENITIVE, NUMERAL_SAY, NUMERAL_WORDS, SENTENCE_END, cardinal, words
 
 _VALUE: Dict[str, int] = {**NUMERAL_WORDS, **NUMERAL_GENITIVE}
 #: Слова границ просьбы о счёте: «от M», «до N».
@@ -241,10 +241,13 @@ def counts_aloud(segments: Sequence[str]) -> str:
 
 
 def told_count(cmd: Command) -> str:
-    """Счёт в ответе модели: речь-счёт или выступление-счёт (:func:`counts_aloud`) одной строкой; не счёт - ``""``."""
-    if cmd.speech and is_count(cmd.speech):
-        return cmd.speech
-    return counts_aloud(cmd.perform.segments) if cmd.perform is not None else ""
+    """Счёт в ответе модели: речь-счёт или выступление-счёт (:func:`counts_aloud`) одной строкой; не счёт - ``""``.
+    Порядковые читаются количественными (``plan.repeats.cardinal``): на «добавляй слово шаг» модель пишет и «Первый
+    шаг, второй шаг, … сороковой шаг» (живой робот 11.12, 22:13Z) - это тот же счёт в другой форме."""
+    speech = cardinal(cmd.speech or "")
+    if speech and is_count(speech):
+        return speech
+    return counts_aloud([cardinal(segment) for segment in cmd.perform.segments]) if cmd.perform is not None else ""
 
 
 def _sentence(number: int, form: Sequence[str]) -> str:
