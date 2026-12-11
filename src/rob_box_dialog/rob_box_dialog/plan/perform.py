@@ -50,8 +50,8 @@ from rob_box_dialog.command import Performance
 from rob_box_dialog.plan.backing import Backing, BackingTrack, MusicStop
 from rob_box_dialog.plan.estimate import SpeechRate
 from rob_box_dialog.plan.plan_events import PlanEvent
-from rob_box_dialog.plan.repeats import drop_said, same_performance
-from rob_box_dialog.plan.segments import FIXED, HEARD, Line, SegmentList, segment_rows
+from rob_box_dialog.plan.repeats import cut_like, drop_said, same_performance
+from rob_box_dialog.plan.segments import FIXED, HEARD, Line, Row, SegmentList, segment_rows
 from rob_box_dialog.plan.sync import BeatGrid, beat_offset_ms, next_bar
 
 _LOG = logging.getLogger(__name__)
@@ -297,10 +297,20 @@ class SpeechSide:
         rows = fresh
         if not rows:
             return [], reason or "edit_late"
+        rows = self._cut_like_replaced(rows, first_no)
         _, numbers = self.lines.replace_tail(first_no, rows)
         self._log(f"{LOG_MARK} правка — сегменты {numbers} заменены")
         out: List[Effect] = [*self.release(), *self.feed()]
         return out + [self._event("segment_replaced", no, reason="edit") for no in numbers], ""
+
+    def _cut_like_replaced(self, rows: List[Row], first_no: int) -> List[Row]:
+        """Правка счёта - в нарезке заменяемых сегментов (:func:`~.repeats.cut_like`, #4342): прежняя версия сегмента,
+        что прозвучит на границе вместо не успевшей правки (О7), называет те же числа, что новая."""
+        cut = cut_like(rows, [line.text for line in self.lines.lines if line.no >= first_no], kn.SEGMENT_MAX_CHARS)
+        if cut != rows:
+            self._log(f"{LOG_MARK} правка счёта: нарезка по числам прежних сегментов — {len(cut)} сегм. "
+                      f"вместо {len(rows)}")
+        return cut
 
 
 class MusicSide:

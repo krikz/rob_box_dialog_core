@@ -226,6 +226,98 @@ def drop_said(rows: Sequence[Tuple[str, str, str]], said: Sequence[str]) -> List
     return []
 
 
+def count_units(text: str) -> List[Tuple[int, str]]:
+    """Счёт по единицам: ``(число, кусок текста от него до следующего числа)``, знаки остаются при своём куске
+    («Шесть шагов, семь шагов.» → (6, «Шесть шагов,»), (7, «семь шагов.»)). Слова до первого числа - у первой
+    единицы. Составное - одна единица. Чисел нет - ``[]``."""
+    spans = _word_spans(text.lower().replace("ё", "е"))
+    tokens = tuple(word for _, _, word in spans)
+    starts: List[Tuple[int, int]] = []
+    i = 0
+    while i < len(spans):
+        value, used = _compound_at(tokens, i)
+        if used:
+            starts.append((value, spans[i][0]))
+        i += used or 1
+    ends = [start for _, start in starts[1:]] + [len(text)]
+    cuts = [0] + [start for _, start in starts[1:]]
+    return [(value, text[begin:end].strip()) for (value, _), begin, end in zip(starts, cuts, ends)]
+
+
+def _counts_only(text: str) -> bool:
+    """Сегмент - только счёт: числа - не меньше половины слов («Сорок шаг.», «Двадцать один, двадцать два.»)."""
+    spoken = numerals(text)
+    return bool(spoken) and len(spoken) * 2 >= len(words(text))
+
+
+def _count_lead(texts: Sequence[str]) -> int:
+    """Сколько ведущих сегментов - только счёт (:func:`_counts_only`)."""
+    return next((i for i, text in enumerate(texts) if not _counts_only(text)), len(texts))
+
+
+def _rising(numbers: Sequence[int]) -> bool:
+    return all(later > earlier for earlier, later in zip(numbers, numbers[1:]))
+
+
+#: Единица счёта правки: число, её кусок текста и номер строки правки, откуда она.
+_Unit = Tuple[int, str, int]
+
+
+def _by_old_segments(units: Sequence[_Unit], old: Sequence[str]) -> List[List[_Unit]]:
+    """Единицы правки по прежним сегментам счёта ``old``: в группе - единицы с числами своего сегмента. Прежние
+    сегменты в конце, которых правка не называет, снимаются (правка короче); не названный посреди - ``[]``: не
+    раскладывается. Не по возрастанию (правка или прежний счёт) - тоже ``[]``."""
+    if not _rising([number for number, _, _ in units]) or not _rising([n for text in old for n in count_numbers(text)]):
+        return []
+    named = [[unit for unit in units if unit[0] in frozenset(count_numbers(text))] for text in old]
+    while named and not named[-1]:
+        named.pop()
+    return named if all(named) else []
+
+
+def _beyond(units: Sequence[_Unit], known: FrozenSet[int]) -> Tuple[bool, List[List[_Unit]]]:
+    """Единицы с числами сверх прежнего счёта ``known`` - группами по строкам правки (её нарезка остаётся).
+    ``(можно ли раскладывать, группы)``: число не из прежнего счёта посреди него - нельзя."""
+    groups: List[List[_Unit]] = []
+    for unit in (unit for unit in units if unit[0] not in known):
+        if unit[0] < max(known):
+            return False, []
+        if groups and groups[-1][0][2] == unit[2]:
+            groups[-1].append(unit)
+        else:
+            groups.append([unit])
+    return True, groups
+
+
+def cut_like(rows: Sequence[Tuple[str, str, str]], old: Sequence[str],
+             limit: int = 0) -> List[Tuple[str, str, str]]:
+    """Правка счёта - той же нарезкой по числам, что у заменяемых сегментов ``old`` (#4342, живой робот 11.12).
+
+    Правка сегмента, не синтезированная к границе, уступает прежней версии (О7). Модель режет счёт по-своему: прежний
+    счёт шёл по десять чисел, правка «добавляй слово шаг» пришла по пять. Прежний «одиннадцать … двадцать» прозвучал
+    на границе, за ним новый «Шестнадцать шаг … Двадцать шаг» - пять чисел дважды. Здесь единицы счёта правки
+    (:func:`count_units`) раскладываются по сегментам так, чтобы новая и прежняя версия одного номера называли одни и
+    те же числа: какая бы ни прозвучала на границе, счёт идёт подряд.
+
+    Не трогается (``rows`` как есть): правка или прежние сегменты - не счёт по возрастанию; правка не называет ни
+    одного числа прежнего сегмента, за которым ещё есть названные; новый сегмент вышел бы длиннее ``limit`` (0 - без
+    предела). Числа правки сверх прежних - сегментами в нарезке правки; концовка без чисел («Вот и всё.») - за ними.
+    Голос и эмоция сегмента - первой его единицы."""
+    lead = _count_lead([text for text, _, _ in rows])
+    counted = old[:_count_lead(old)]
+    units = [(number, piece, index) for index, (text, _, _) in enumerate(rows[:lead])
+             for number, piece in count_units(text)]
+    named = _by_old_segments(units, counted) if units and counted else []
+    known = frozenset(n for text in counted for n in count_numbers(text))
+    fits, extra = _beyond(units, known) if named else (False, [])
+    if not fits:
+        return list(rows)
+    cut = [(" ".join(piece for _, piece, _ in group), *rows[group[0][2]][1:]) for group in [*named, *extra]]
+    if limit and any(len(text) > limit for text, _, _ in cut):
+        return list(rows)
+    return [*cut, *rows[lead:]]
+
+
 def counting_rest(text: str) -> Tuple[str, ...]:
     """Слова текста без чисел: форма счёта («шаг», «шага», «шагов»). Пустой кортеж — голый счёт, сравнивать нечего.
 
@@ -262,5 +354,5 @@ def same_performance(new: Sequence[str], old: Sequence[str]) -> bool:
     return words(" ".join(new)) == words(" ".join(old))
 
 
-__all__ = ["NUMERAL_GENITIVE", "NUMERAL_SAY", "NUMERAL_WORDS", "count_numbers", "counting_rest", "drop_said",
-           "is_counting", "is_repeat", "numerals", "said_numbers", "same_performance", "words"]
+__all__ = ["NUMERAL_GENITIVE", "NUMERAL_SAY", "NUMERAL_WORDS", "count_numbers", "count_units", "counting_rest",
+           "cut_like", "drop_said", "is_counting", "is_repeat", "numerals", "said_numbers", "same_performance", "words"]
