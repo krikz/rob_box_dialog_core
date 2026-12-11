@@ -6,10 +6,12 @@
 * речью «Один шаг, два шага, три шага, четыре шага, пять шагов.» (марафон 25.11) - правка звучала поверх счёта;
 * выступлением с единицы до сорока по пять чисел (живой робот 11.12, 18:44Z) - на границе прозвучали обе версии;
 * выступлением только до двадцати (живой робот 11.12, 20:20Z) - всё присланное уже звучало, правка отклонена, «шаг»
-  не прозвучал.
+  не прозвучал;
+* выступлением порядковыми «Первый шаг, второй шаг, … сороковой шаг» (живой робот 11.12, 22:13Z, ядро 0.7.43) - код
+  не увидел в правке чисел, сегменты модели легли как есть, и счёт пошёл с начала.
 
 По ADR-0150 §5.6.4 (решение О7) речь во время речи правится на границе сегмента: звучащий дочитывается, не отданные
-на звучание заменяются, рвёт речь только стоп-слово. Поэтому решает код (ADR-0148): на любой из трёх ответов он сам
+на звучание заменяются, рвёт речь только стоп-слово. Поэтому решает код (ADR-0148): на любой из этих ответов он сам
 строит сегменты идущего счёта в форме правки (``counting.reformed``) и отдаёт их владельцу выступления правкой
 (``edit_pending``); сказанное снимает владелец. Числа - идущего ряда, от модели - только форма.
 
@@ -30,7 +32,7 @@ from rob_box_dialog.address import VOICE, Addressed
 from rob_box_dialog.command import Command, Performance
 from rob_box_dialog.plan.perform import Say, repeats_said
 from rob_box_dialog.plan.plan_events import PlanEvent
-from rob_box_dialog.plan.repeats import drop_said
+from rob_box_dialog.plan.repeats import cardinal, drop_said
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session
 from rob_box_dialog.turn import Answer, TurnEngine
@@ -65,6 +67,22 @@ EDIT_WHOLE = Command(edit_pending=True, perform=Performance(
 #: Ответ модели выступлением до двадцати (живой робот 11.12, 20:20Z): правка урезана, флага правки нет.
 EDIT_SHORT = Command(perform=Performance(
     "poem", (_steps(range(1, 11), ", "), _steps(range(11, 21), ", ")), backing="none"))
+
+
+#: Ответ модели порядковыми, дословно из лога (живой робот 11.12, 22:13Z): выступление без флага правки.
+EDIT_ORDINAL = Command(perform=Performance("poem", (
+    "Первый шаг, второй шаг, третий шаг, четвёртый шаг, пятый шаг, шестой шаг, седьмой шаг, восьмой шаг, девятый шаг, "
+    "десятый шаг.",
+    "Одиннадцатый шаг, двенадцатый шаг, тринадцатый шаг, четырнадцатый шаг, пятнадцатый шаг, шестнадцатый шаг, "
+    "семнадцатый шаг, восемнадцатый шаг, девятнадцатый шаг, двадцатый шаг.",
+    "Двадцать первый шаг, двадцать второй шаг, двадцать третий шаг, двадцать четвёртый шаг, двадцать пятый шаг, "
+    "двадцать шестой шаг, двадцать седьмой шаг, двадцать восьмой шаг, двадцать девятый шаг, тридцатый шаг.",
+    "Тридцать первый шаг, тридцать второй шаг, тридцать третий шаг, тридцать четвёртый шаг, тридцать пятый шаг, "
+    "тридцать шестой шаг, тридцать седьмой шаг, тридцать восьмой шаг, тридцать девятый шаг, сороковой шаг.",
+), backing="none"))
+#: Тот же счёт, как его строит код по порядковой правке: число и слово «шаг», как сказала модель.
+PLAIN_STEPS = tuple(" ".join(f"{counting.say(n).capitalize()} шаг." for n in range(first, first + 10))
+                    for first in (1, 11, 21, 31))
 
 
 class Ports:
@@ -168,6 +186,18 @@ def test_tail_of_the_model_phrase_is_not_a_form():
     assert not counting.formed("Шесть, семь, восемь лет.") and not counting.formed("Один, два, три.")
 
 
+def test_ordinals_are_read_as_the_same_numbers():
+    """«Двадцать первый» - это двадцать один: порядковая правка - тот же счёт, числа ряда строит код."""
+    assert cardinal("Двадцать первый шаг, тридцатый шаг, сороковой шаг.") == (
+        "Двадцать один шаг, тридцать шаг, сорок шаг.")
+    assert cardinal("Четвёртый шаг. Третья ступенька, второе окно.") == "Четыре шаг. Три ступенька, два окно."
+    assert cardinal("Один шаг, два шага.") == "Один шаг, два шага."
+    told = counting.told_count(EDIT_ORDINAL)
+    assert list(counting.said_numbers(told)) == list(range(1, 41))
+    assert counting.reformed(SEGMENTS, told) == PLAIN_STEPS
+    assert counting.told_count(Command(speech="Первый шаг, второй шаг, третий шаг.")) == "Один шаг, два шаг, три шаг."
+
+
 def test_count_written_one_number_per_sentence_drops_what_was_said_whatever_the_form_length():
     """Форма в два слова: чисел меньше половины слов, но это ряд счёта по числу в предложении - сказанное снимается."""
     edit = "Один большой шаг, два больших шага, три больших шага, четыре больших шага, пять больших шагов."
@@ -203,6 +233,13 @@ def test_any_answer_of_the_model_becomes_one_edit_of_the_segments_in_the_new_for
         asyncio.run(engine.run(Addressed(N807, VOICE)))
         assert _edits(ports) == [(STEPS, "none")], answer
         assert ports.said == [] and ports.stops == [] and ports.cancels == [], answer
+
+
+def test_edit_in_ordinals_is_the_same_edit_of_the_segments():
+    engine, ports = _engine(COUNT, EDIT_ORDINAL)
+    _counting(engine)
+    asyncio.run(engine.run(Addressed(N807, VOICE)))
+    assert _edits(ports) == [(PLAIN_STEPS, "none")] and ports.said == []
 
 
 def test_count_the_model_gave_with_a_single_number_segment_is_edited_too():
@@ -370,6 +407,14 @@ def test_real_block_reads_the_sounding_segment_to_the_end_and_goes_on_in_the_new
         assert ports.stops == [] and ports.cancels == [] and ports.said == [], answer
         assert sim.block.ended and sim.block.end_reason == "done", answer
         assert [event.segment_no for event in sim.events("segment_replaced")] == [3, 4], answer
+
+
+def test_real_block_does_not_count_from_one_again_when_the_model_answers_in_ordinals():
+    """Живой робот 11.12, 22:13Z: после «… двадцать» прозвучало «Первый шаг, … сороковой шаг» - счёт с начала."""
+    _, ports, sim = _edit_while_segment_sounds(EDIT_ORDINAL, 2, 4.0)
+    assert [heard.text for heard in sim.segments_heard()] == [SEGMENTS[0], SEGMENTS[1], PLAIN_STEPS[2], PLAIN_STEPS[3]]
+    assert _numbers_heard(sim) == list(range(1, 41)) and _heard_whole(sim)
+    assert ports.stops == [] and ports.cancels == [] and ports.said == []
 
 
 def test_real_block_takes_the_edit_from_the_next_segment_when_it_is_not_yet_given_to_the_voice():
