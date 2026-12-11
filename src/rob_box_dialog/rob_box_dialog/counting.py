@@ -247,18 +247,37 @@ def sentenced(cmd: Command, text: str) -> Optional[Command]:
     return None if speech == cmd.speech else replace(cmd, speech=speech)
 
 
+def _agreement(number: int) -> str:
+    """Как число согласует слово после себя: «один шаг» / «два шага» / «пять шагов»; 11-14 - как «пять»."""
+    if 11 <= number % 100 <= 14:
+        return "many"
+    return {1: "one", 2: "few", 3: "few", 4: "few"}.get(number % 10, "many")
+
+
+def _forms(items: Sequence[Item]) -> Tuple[Dict[int, Tuple[str, ...]], Dict[str, Tuple[str, ...]], Tuple[str, ...]]:
+    """Формы правки: у числа своя; у чисел того же согласования - самая частая среди них («пятнадцать» берёт форму
+    от «пять», а не от «два»); и самая частая в правке - когда такого согласования в ней нет."""
+    by_number = {i.number: i.form for i in items}
+    by_agreement: Dict[str, Counter] = {}
+    for item in items:
+        by_agreement.setdefault(_agreement(item.number), Counter())[item.form] += 1
+    common = Counter(i.form for i in items).most_common(1)
+    return (by_number, {kind: seen.most_common(1)[0][0] for kind, seen in by_agreement.items()},
+            common[0][0] if common else ())
+
+
 def continued(sounding: str, spoken_chars: int, edit: str) -> str:
     """Продолжение звучащего счёта ``sounding`` после правки ``edit`` («Один шаг, два шага…»): числа, что не
     прозвучали (часть фразы элемента кончилась не дальше ``spoken_chars``), в форме из правки - у числа своя, иначе
-    самая частая форма правки. Сказанное не повторяется, счёт не начинается заново; всё прозвучало - «»."""
+    форма чисел того же согласования (правка до пяти, счёт до сорока: «Пятнадцать шагов.», «Двадцать один шаг.»),
+    иначе самая частая форма правки. Сказанное не повторяется, счёт не начинается заново; всё прозвучало - «»."""
     rest = [i.number for i in series(sounding).items if i.end > spoken_chars]
     told = series(edit)
-    forms = {i.number: i.form for i in told.items}
-    common = Counter(i.form for i in told.items).most_common(1)
-    fallback = common[0][0] if common else ()
+    by_number, by_agreement, fallback = _forms(told.items)
     if not rest:
         return ""
-    return " ".join([*(_sentence(n, forms.get(n, fallback)) for n in rest), *([told.trailer] if told.trailer else [])])
+    forms = (by_number[n] if n in by_number else by_agreement.get(_agreement(n), fallback) for n in rest)
+    return " ".join([*(_sentence(n, form) for n, form in zip(rest, forms)), *([told.trailer] if told.trailer else [])])
 
 
 def _genitive(number: int) -> str:
