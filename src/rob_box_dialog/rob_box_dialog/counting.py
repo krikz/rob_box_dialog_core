@@ -16,8 +16,10 @@ n802 марафона М9: «посчитай вслух от одного до 
 Счёт речью - ряд элементов: число и слова его формы («Четыре шаг»), :func:`series`. Код пишет его по предложению на
 число (:func:`sentenced`), чтобы владелец речи резал реплику на границе числа. Правка звучащего счёта («и после
 каждого числа добавляй слово шаг», #4207) - правка формы элемента: от модели код берёт только форму, а числа - те, что
-ещё не прозвучали по ``spoken_chars`` владельца речи (:func:`continued`). Разбор - по словам и таблицам, без регексов.
-Модуль чистый: без ROS и I/O.
+ещё не прозвучали по ``spoken_chars`` владельца речи (:func:`continued`). Счёт, что звучит выступлением, правится
+сегментами плана (ADR-0150 §5.6.4, решение О7; #4342): его сегменты в форме правки уходят владельцу выступления
+(:func:`reformed`), звучащий сегмент дочитывается, сказанное снимает владелец. Разбор - по словам и таблицам, без
+регексов. Модуль чистый: без ROS и I/O.
 """
 
 from __future__ import annotations
@@ -228,6 +230,23 @@ def is_count(text: str) -> bool:
     return _counts(series(text).items)
 
 
+def counts_aloud(segments: Sequence[str]) -> str:
+    """Счёт, что идёт сегментами выступления: их текст одной строкой, если это ряд счёта (:func:`is_count`) и числа -
+    не меньше половины слов. «Сорок.» последним сегментом и концовка «И двадцать. Вот и всё, Саша.» - счёт; сказка, где
+    герой считает «две, три», - нет. Не счёт - ``""``."""
+    whole = " ".join(segments)
+    tokens = words(whole)
+    numbers = sum(1 for token in tokens if token.isdigit() or token in _VALUE)
+    return whole if is_count(whole) and numbers * 2 >= len(tokens) else ""
+
+
+def told_count(cmd: Command) -> str:
+    """Счёт в ответе модели: речь-счёт или выступление-счёт (:func:`counts_aloud`) одной строкой; не счёт - ``""``."""
+    if cmd.speech and is_count(cmd.speech):
+        return cmd.speech
+    return counts_aloud(cmd.perform.segments) if cmd.perform is not None else ""
+
+
 def _sentence(number: int, form: Sequence[str]) -> str:
     return " ".join((say(number).capitalize(), *form)) + "."
 
@@ -256,14 +275,30 @@ def _agreement(number: int) -> str:
 
 def _forms(items: Sequence[Item]) -> Tuple[Dict[int, Tuple[str, ...]], Dict[str, Tuple[str, ...]], Tuple[str, ...]]:
     """Формы правки: у числа своя; у чисел того же согласования - самая частая среди них («пятнадцать» берёт форму
-    от «пять», а не от «два»); и самая частая в правке - когда такого согласования в ней нет."""
-    by_number = {i.number: i.form for i in items}
+    от «пять», а не от «два»); и самая частая в правке - когда такого согласования в ней нет. Форма длиннее обычной
+    для этой правки («пять шагов и так далее» при форме в одно слово) режется до обычной длины: хвост фразы модели -
+    не слова формы."""
+    width = Counter(len(i.form) for i in items).most_common(1)[0][0] if items else 0
+    cut = [i._replace(form=i.form[:width]) for i in items]
+    by_number = {i.number: i.form for i in cut}
     by_agreement: Dict[str, Counter] = {}
-    for item in items:
+    for item in cut:
         by_agreement.setdefault(_agreement(item.number), Counter())[item.form] += 1
-    common = Counter(i.form for i in items).most_common(1)
+    common = Counter(i.form for i in cut).most_common(1)
     return (by_number, {kind: seen.most_common(1)[0][0] for kind, seen in by_agreement.items()},
             common[0][0] if common else ())
+
+
+def _row_forms(numbers: Sequence[int], told: Series) -> List[Tuple[str, ...]]:
+    """Форма каждого числа ``numbers`` по правке ``told``: у числа своя, иначе форма чисел того же согласования, иначе
+    самая частая форма правки (:func:`_forms`)."""
+    by_number, by_agreement, fallback = _forms(told.items)
+    return [by_number[n] if n in by_number else by_agreement.get(_agreement(n), fallback) for n in numbers]
+
+
+def formed(edit: str) -> bool:
+    """Правка несёт слова формы («Один шаг, два шага»), а не голые числа («Шесть, семь, восемь.»)."""
+    return any(_forms(series(edit).items)[0].values())
 
 
 def continued(sounding: str, spoken_chars: int, edit: str) -> str:
@@ -273,16 +308,36 @@ def continued(sounding: str, spoken_chars: int, edit: str) -> str:
     иначе самая частая форма правки. Сказанное не повторяется, счёт не начинается заново; всё прозвучало - «»."""
     rest = [i.number for i in series(sounding).items if i.end > spoken_chars]
     told = series(edit)
-    by_number, by_agreement, fallback = _forms(told.items)
     if not rest:
         return ""
-    forms = (by_number[n] if n in by_number else by_agreement.get(_agreement(n), fallback) for n in rest)
-    return " ".join([*(_sentence(n, form) for n, form in zip(rest, forms)), *([told.trailer] if told.trailer else [])])
+    sentences = [_sentence(n, form) for n, form in zip(rest, _row_forms(rest, told))]
+    return " ".join([*sentences, *([told.trailer] if told.trailer else [])])
+
+
+def reformed(segments: Sequence[str], edit: str) -> Tuple[str, ...]:
+    """Счёт, что идёт сегментами ``segments``, целиком в форме правки ``edit`` (#4342): те же числа в тех же
+    сегментах, предложение на число; концовка правки («Вот и всё.») - последним сегментом; сегмент без чисел (концовка
+    прежнего счёта) в новый ряд не идёт.
+
+    Так правка счёта-выступления ложится на план сегментов (ADR-0150 §5.6.4, О7): числа - идущего ряда, от модели -
+    только форма, прислала она счёт целиком или урезала. Что из ряда уже отдано на звучание, знает владелец
+    выступления: сказанное он снимает сам (``plan.repeats.drop_said``), а новая и прежняя версия одного сегмента
+    называют одни числа - какая ни прозвучит на границе, счёт идёт подряд. Форма та же, что уже идёт, и концовки
+    нет - ``()``: править нечего."""
+    told = series(edit)
+    rows = [series(segment).items for segment in segments]
+    numbers = [item.number for items in rows for item in items]
+    forms = dict(zip(numbers, _row_forms(numbers, told)))
+    if not told.trailer and all(forms[item.number] == item.form for items in rows for item in items):
+        return ()
+    count = [" ".join(_sentence(item.number, forms[item.number]) for item in items) for items in rows if items]
+    return tuple(count + ([told.trailer] if told.trailer else []))
 
 
 def _genitive(number: int) -> str:
     return next(word for word, value in NUMERAL_GENITIVE.items() if value == number)
 
 
-__all__ = ["Item", "Series", "asked_range", "continued", "count_text", "counted", "full_count", "is_count", "owed",
-           "promised", "reached", "said_numbers", "say", "sentenced", "series", "short_count"]
+__all__ = ["Item", "Series", "asked_range", "continued", "count_text", "counted", "counts_aloud", "formed",
+           "full_count", "is_count", "owed", "promised", "reached", "reformed", "said_numbers", "say", "sentenced",
+           "series", "short_count", "told_count"]

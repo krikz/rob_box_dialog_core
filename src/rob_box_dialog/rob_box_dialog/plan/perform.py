@@ -50,7 +50,7 @@ from rob_box_dialog.command import Performance
 from rob_box_dialog.plan.backing import Backing, BackingTrack, MusicStop
 from rob_box_dialog.plan.estimate import SpeechRate
 from rob_box_dialog.plan.plan_events import PlanEvent
-from rob_box_dialog.plan.repeats import cut_like, drop_said, same_performance
+from rob_box_dialog.plan.repeats import counting_rest, cut_like, drop_said, same_performance
 from rob_box_dialog.plan.segments import FIXED, HEARD, Line, Row, SegmentList, segment_rows
 from rob_box_dialog.plan.sync import BeatGrid, beat_offset_ms, next_bar
 
@@ -696,9 +696,15 @@ class PerformBlock:
 
 
 def repeats_said(block: PerformBlock, perf: Performance) -> bool:
-    """Присланные сегменты целиком повторяют уже сказанное блоком (:func:`.repeats.drop_said`): «посчитай ещё раз»."""
+    """Присланные сегменты целиком повторяют уже сказанное блоком (:func:`.repeats.drop_said`): «посчитай ещё раз».
+    Те же числа с новыми словами («Один шаг…» после «Один…») - не повтор просьбы, а правка формы, что опоздала
+    (#4342): её отклоняет выступление («дочитаю как было»), нового счёта с единицы она не начинает."""
     rows = segment_rows(perf)
-    return bool(rows) and not drop_said(rows, block.lines.said())
+    said = block.lines.said()
+    if not rows or drop_said(rows, said):
+        return False
+    known = frozenset(counting_rest(" ".join(said)))
+    return all(word in known for text, _, _ in rows for word in counting_rest(text))
 
 
 def repeats_whole(block: PerformBlock, perf: Performance) -> bool:

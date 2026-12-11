@@ -190,17 +190,32 @@ def _word_spans(folded: str) -> List[Tuple[int, int, str]]:
     return spans
 
 
+def _count_row(sentences: Sequence[str]) -> bool:
+    """Предложения - ряд счёта по числу в предложении: их не меньше двух, в каждом ровно одно число (составное - одно),
+    числа идут подряд (вверх или вниз), слов сверх числа - не больше ``COUNT_FILLER_WORDS``. Так счёт пишет код
+    (``counting.reformed``, #4342), и форма в два слова («Один большой шаг. Два больших шага.») - всё ещё счёт, хотя
+    чисел в нём меньше половины слов. Рассказ («Жили-были три медведя. Они пошли гулять.») - нет."""
+    values = [count_numbers(sentence) for sentence in sentences]
+    if len(values) < 2 or any(len(nums) != 1 for nums in values):
+        return False
+    steps = {later[0] - earlier[0] for earlier, later in zip(values, values[1:])}
+    extra = (len(words(sentence)) - len(numerals(sentence)) for sentence in sentences)
+    return len(steps) == 1 and steps <= {1, -1} and all(count <= COUNT_FILLER_WORDS for count in extra)
+
+
 def _unsaid_part(text: str, said_nums: FrozenSet[int], counting: bool) -> str:
     """Счёт, где есть и новые числа: ведущие числа-повторы отрезаются по словам, а по предложениям убирается их форма
     («Двадцать — шаг. Все дошли.» после «двадцать» → «Все дошли.»); концовка счёт не отменяет. Счёт уже шёл в снятых
-    ведущих сегментах (``counting``) - хватает одного числа в сегменте («Девятнадцать — шаг.»), иначе нужно два.
-    Не счёт - как есть; всё предложения-повторы - ``""``."""
+    ведущих сегментах (``counting``) или сегмент сам - ряд счёта по числу в предложении (:func:`_count_row`) - хватает
+    одного числа в сегменте («Девятнадцать — шаг.»), иначе нужно два. Не счёт - как есть; всё предложения-повторы -
+    ``""``."""
     part = _unsaid_count_prefix(text, said_nums)
     if part:
         return part
+    sentences = _sentences(text)
+    counting = counting or _count_row(sentences)
     if len(count_numbers(text)) < (1 if counting else 2):
         return text
-    sentences = _sentences(text)
     skip = 0
     for sentence in sentences:
         nums = count_numbers(sentence)
