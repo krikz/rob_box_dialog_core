@@ -576,7 +576,18 @@ def note_heard(log: TurnLog, turn_id: str, speech_id: str, text: str, spoken_cha
     return log.spoken(speech_id, spoken_chars) or ""
 
 
+def voiced_text(log: TurnLog, turn_id: str) -> str:
+    """Всё, что прозвучало в ходе, по порядку, одной строкой: реплики хода (``TurnLog.spoken``) и сегменты его
+    выступления (:func:`note_heard`); заглушки ожидания - не ответ. Хода нет в окне - «».
+
+    Функция модуля, не метод: ``TurnLog`` на пороге бюджета класса (ADR-0145)."""
+    turn = log._turns.get(turn_id)
+    if turn is None:
+        return ""
+    return " ".join(e.content for e in turn.entries if e.role == ASSISTANT and e.voiced and not e.filler)
+
+
 __all__ = ["AGGREGATE_MARK", "ASSISTANT", "OnOutcome", "PERFORM_CLASS", "PERFORM_DONE", "PERFORM_INTERRUPTED",
            "PERFORM_STARTED", "PERFORM_STOPPED", "PERFORM_TOOL", "TOOL", "TurnAggregate", "TurnLog", "USER",
            "WindowEntry", "drop_proactive", "note_heard", "note_proactive", "perform_status",
-           "phrase_label", "results_of", "speaker_label"]
+           "phrase_label", "results_of", "speaker_label", "voiced_text"]
