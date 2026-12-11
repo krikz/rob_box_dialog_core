@@ -1,7 +1,8 @@
-"""#4342: правка счёта, что звучит выступлением, ложится на план сегментов - речь не рвётся, числа не повторяются.
+"""#4342: счёт вслух идёт сегментами, и правка его формы ложится на план сегментов - речь не рвётся, числа не
+повторяются.
 
-Акт 8 марафона, n806 → n807: «посчитай вслух от одного до сорока» - счёт до сорока в речь не влезает и идёт
-выступлением из сегментов. На «и после каждого числа добавляй слово шаг» модель отвечает как придётся:
+Акт 8 марафона, n806 → n807: «посчитай вслух от одного до сорока», посреди счёта - «и после каждого числа добавляй
+слово шаг». Модель отвечает на правку как придётся:
 
 * речью «Один шаг, два шага, три шага, четыре шага, пять шагов.» (марафон 25.11) - правка звучала поверх счёта;
 * выступлением с единицы до сорока по пять чисел (живой робот 11.12, 18:44Z) - на границе прозвучали обе версии;
@@ -11,9 +12,10 @@
   не увидел в правке чисел, сегменты модели легли как есть, и счёт пошёл с начала.
 
 По ADR-0150 §5.6.4 (решение О7) речь во время речи правится на границе сегмента: звучащий дочитывается, не отданные
-на звучание заменяются, рвёт речь только стоп-слово. Поэтому решает код (ADR-0148): на любой из этих ответов он сам
-строит сегменты идущего счёта в форме правки (``counting.reformed``) и отдаёт их владельцу выступления правкой
-(``edit_pending``); сказанное снимает владелец. Числа - идущего ряда, от модели - только форма.
+на звучание заменяются, рвёт речь только стоп-слово. Поэтому решает код (ADR-0148): счёт вслух он строит выступлением
+по ``COUNT_PER_SEGMENT`` чисел в сегменте (``counting.staged``), а на любой из этих ответов сам строит сегменты идущего
+счёта в форме правки (``counting.reformed``) и отдаёт их владельцу выступления правкой (``edit_pending``); сказанное
+снимает владелец. Числа - идущего ряда, от модели - только форма.
 
 Здесь - чистые функции, ход целиком на двойнике портов и тот же ход с настоящим автоматом выступления
 (``PerformBlock``) и фейковым владельцем речи (``perform_sim``); правку автомату отдаёт двойник хоста, как
@@ -39,9 +41,14 @@ from rob_box_dialog.turn import Answer, TurnEngine
 
 N806 = "посчитай вслух от одного до сорока спокойно"
 N807 = "и после каждого числа добавляй слово шаг"
-#: Счёт до сорока, как его строит код: четыре сегмента по десять чисел, предложение на число.
-SEGMENTS = tuple(counting.count_text(range(first, first + 10)) for first in (1, 11, 21, 31))
-COUNT = Command(perform=Performance("poem", SEGMENTS, backing="none"))
+PER = kn.COUNT_PER_SEGMENT
+FIRSTS = tuple(range(1, 41, PER))
+#: Счёт до сорока, как его строит код: сегменты по ``COUNT_PER_SEGMENT`` чисел, предложение на число.
+SEGMENTS = tuple(counting.count_text(range(first, first + PER)) for first in FIRSTS)
+#: Ответ модели на просьбу о счёте (живой робот 11.12, 20:20Z): выступление по десять чисел через запятую.
+COUNT = Command(perform=Performance("poem", tuple(
+    ", ".join(counting.say(n) for n in range(first, first + 10)).capitalize() + "." for first in (1, 11, 21, 31)),
+    backing="none"))
 
 
 def _form(number):
@@ -58,7 +65,7 @@ def _steps(numbers, sep=". "):
 
 
 #: Сегменты того же счёта в форме правки - то, что код отдаёт владельцу выступления.
-STEPS = tuple(_steps(range(first, first + 10)) for first in (1, 11, 21, 31))
+STEPS = tuple(_steps(range(first, first + PER)) for first in FIRSTS)
 #: Ответ модели речью (марафон 25.11): счёт с единицы до пяти.
 EDIT_SPEECH = Command(speech="Один шаг, два шага, три шага, четыре шага, пять шагов.")
 #: Ответ модели выступлением целиком (живой робот 11.12, 18:44Z): до сорока, по пять чисел, свой флаг правки.
@@ -67,8 +74,6 @@ EDIT_WHOLE = Command(edit_pending=True, perform=Performance(
 #: Ответ модели выступлением до двадцати (живой робот 11.12, 20:20Z): правка урезана, флага правки нет.
 EDIT_SHORT = Command(perform=Performance(
     "poem", (_steps(range(1, 11), ", "), _steps(range(11, 21), ", ")), backing="none"))
-
-
 #: Ответ модели порядковыми, дословно из лога (живой робот 11.12, 22:13Z): выступление без флага правки.
 EDIT_ORDINAL = Command(perform=Performance("poem", (
     "Первый шаг, второй шаг, третий шаг, четвёртый шаг, пятый шаг, шестой шаг, седьмой шаг, восьмой шаг, девятый шаг, "
@@ -81,8 +86,8 @@ EDIT_ORDINAL = Command(perform=Performance("poem", (
     "тридцать шестой шаг, тридцать седьмой шаг, тридцать восьмой шаг, тридцать девятый шаг, сороковой шаг.",
 ), backing="none"))
 #: Тот же счёт, как его строит код по порядковой правке: число и слово «шаг», как сказала модель.
-PLAIN_STEPS = tuple(" ".join(f"{counting.say(n).capitalize()} шаг." for n in range(first, first + 10))
-                    for first in (1, 11, 21, 31))
+PLAIN_STEPS = tuple(" ".join(f"{counting.say(n).capitalize()} шаг." for n in range(first, first + PER))
+                    for first in FIRSTS)
 
 
 class Ports:
@@ -120,6 +125,13 @@ class Ports:
         return {"status": "done"} if edit else {"status": "pending", "block_id": f"perform-{turn_id}"}
 
 
+class NoOwnerPorts(Ports):
+    """Агент без владельца выступлений (оператор): сегменты звучат репликами хода."""
+
+    def perform(self, turn_id, epoch, perf, edit):
+        return None
+
+
 def _engine(*answers, ports=Ports):
     made = ports([Answer(cmd, "deepseek") for cmd in answers])
     ids = iter(f"t{n}" for n in range(1, 100))
@@ -129,6 +141,11 @@ def _engine(*answers, ports=Ports):
 def _edits(ports):
     """Правки, что ушли владельцу выступления: ``(сегменты, подложка)``."""
     return [(perf.segments, perf.backing) for _, perf, edit in ports.performs if edit]
+
+
+def _starts(ports):
+    """Выступления, что ушли владельцу стартом: ``(ход, сегменты)``."""
+    return [(turn, perf.segments) for turn, perf, edit in ports.performs if not edit]
 
 
 # -- чистые функции ----------------------------------------------------------------------------------------------------
@@ -158,7 +175,7 @@ def test_reformed_keeps_the_numbers_and_the_segments_and_takes_only_the_form():
 
 
 def test_reformed_mirrors_the_segments_of_a_count_the_model_cut_itself():
-    """Живой робот 11.12, 20:21Z: модель отдала счёт сегментами 1-20, 21-30, 31-40 - правка режется так же."""
+    """Счёт без границы в просьбе («считай вслух») идёт сегментами модели - правка режется так же."""
     own = (", ".join(counting.say(n) for n in range(1, 21)).capitalize() + ".",
            ", ".join(counting.say(n) for n in range(21, 31)).capitalize() + ".",
            "Тридцать один, тридцать два, тридцать три, тридцать четыре, тридцать пять, тридцать шесть, тридцать семь, "
@@ -204,8 +221,8 @@ def test_count_written_one_number_per_sentence_drops_what_was_said_whatever_the_
     rows = [(text, "", "") for text in counting.reformed(SEGMENTS, edit)]
     assert rows[0][0].startswith("Один большой шаг. Два больших шага. Три больших шага.")
     left = drop_said(rows, SEGMENTS[:2])
-    assert [text for text, _, _ in left] == [rows[2][0], rows[3][0]]
-    assert drop_said(rows, [SEGMENTS[0], "Одиннадцать. Двенадцать."])[0][0].startswith("Тринадцать больших шагов.")
+    assert [text for text, _, _ in left] == [text for text, _, _ in rows[2:]]
+    assert drop_said(rows, [SEGMENTS[0], "Шесть. Семь."])[0][0].startswith("Восемь больших шагов.")
     story = [("Жили-были три медведя. Они пошли гулять.", "", "")]
     assert drop_said(story, ["Один. Два. Три."]) == story  # рассказ с числом - не счёт
 
@@ -217,10 +234,11 @@ def _counting(engine):
     asyncio.run(engine.run(Addressed(N806, VOICE)))
 
 
-def test_count_to_forty_goes_to_the_performance_owner_not_to_speech():
+def test_count_aloud_goes_to_the_performance_owner_in_segments_of_the_code():
+    """Модель отдала счёт по десять чисел через запятую - владельцу он уходит сегментами кода, предложение на число."""
     engine, ports = _engine(COUNT)
     _counting(engine)
-    assert [(turn, perf.segments, edit) for turn, perf, edit in ports.performs] == [("t1", SEGMENTS, False)]
+    assert _starts(ports) == [("t1", SEGMENTS)] and len(SEGMENTS) == 40 // PER
     assert ports.said == [] and engine.log.performing()
 
 
@@ -242,12 +260,14 @@ def test_edit_in_ordinals_is_the_same_edit_of_the_segments():
     assert _edits(ports) == [(PLAIN_STEPS, "none")] and ports.said == []
 
 
-def test_count_the_model_gave_with_a_single_number_segment_is_edited_too():
+def test_count_without_a_bound_keeps_the_segments_of_the_model_and_is_edited_too():
+    """«Считай вслух» без «до N»: сколько чисел, решила модель - её сегменты остаются, правка режется по ним."""
     own = Command(perform=Performance("poem", ("Один, два, три, четыре, пять.", "Шесть, семь, восемь, девять.",
                                                "Десять."), backing="none"))
     engine, ports = _engine(own, EDIT_SPEECH)
-    asyncio.run(engine.run(Addressed("посчитай до десяти", VOICE)))
+    asyncio.run(engine.run(Addressed("считай вслух, сколько захочешь", VOICE)))
     asyncio.run(engine.run(Addressed(N807, VOICE)))
+    assert _starts(ports) == [("t1", own.perform.segments)]
     assert _edits(ports) == [((_steps(range(1, 6)), _steps(range(6, 10)), "Десять шагов."), "none")]
 
 
@@ -285,10 +305,13 @@ def test_story_performance_is_not_a_count_and_is_not_edited():
 
 
 def test_new_count_request_over_a_count_performance_is_not_an_edit():
+    """«Посчитай до трёх» посреди счёта - новая просьба: её счёт уходит владельцу новым выступлением, а что с идущим,
+    решает он (ADR-0150 §5.6.2, ``perform × perform``)."""
     engine, ports = _engine(COUNT, Command(speech="Один. Два. Три."))
     _counting(engine)
     asyncio.run(engine.run(Addressed("посчитай до трёх", VOICE)))
-    assert _edits(ports) == [] and ports.said == [("Один. Два. Три.", "sentence")]
+    assert _edits(ports) == [] and ports.said == []
+    assert _starts(ports) == [("t1", SEGMENTS), ("t2", ("Один. Два. Три.",))]
 
 
 def test_new_performance_forgets_the_count_of_the_previous_one():
@@ -296,7 +319,7 @@ def test_new_performance_forgets_the_count_of_the_previous_one():
     story = Command(perform=Performance("tale", ("Жил-был ёж.", "И всё."), backing="none"))
     engine, ports = _engine(COUNT, story, EDIT_SPEECH)
     _counting(engine)
-    engine.log.performance_ended("t1", "done", 4)
+    engine.log.performance_ended("t1", "done", len(SEGMENTS))
     asyncio.run(engine.run(Addressed("расскажи сказку про ежа", VOICE)))
     asyncio.run(engine.run(Addressed(N807, VOICE)))
     assert _edits(ports) == [] and ports.said == [(EDIT_SPEECH.speech, "sentence")]
@@ -305,22 +328,22 @@ def test_new_performance_forgets_the_count_of_the_previous_one():
 def test_count_that_ended_is_not_edited_and_is_not_restarted_by_the_code():
     engine, ports = _engine(COUNT, EDIT_SPEECH)
     _counting(engine)
-    engine.log.performance_ended("t1", "done", 4)
+    engine.log.performance_ended("t1", "done", len(SEGMENTS))
     asyncio.run(engine.run(Addressed(N807, VOICE)))
     assert _edits(ports) == [] and ports.said == [(EDIT_SPEECH.speech, "sentence")]
 
 
-def test_count_that_sounds_as_one_line_is_still_cut_at_the_number_when_the_model_answers_with_a_performance():
-    """Счёт репликой (до двадцати влезает в речь) сегментов не имеет - правило #4207: режется на границе числа.
-    Раньше оно видело только ответ речью: выступление модели начиналось после счёта с единицы."""
-    line = counting.count_text(range(1, 21))
-    engine, ports = _engine(Command(speech=line), EDIT_SHORT)
-    asyncio.run(engine.run(Addressed("посчитай вслух от одного до двадцати", VOICE)))
+def test_count_of_an_agent_without_a_performance_owner_sounds_by_segments_and_is_never_cut():
+    """У агента без владельца выступлений сегменты счёта звучат репликами. Править их на границе некому: ответ модели
+    встаёт за ними в очередь владельца речи (ADR-0150 §5.6.2, ``speech × speech``), звучащую реплику никто не режет -
+    правило «резать счёт на границе числа» (#4207, 04.11) снято решением Шифу 11.12."""
+    engine, ports = _engine(COUNT, EDIT_SPEECH, ports=NoOwnerPorts)
+    _counting(engine)
+    assert ports.said == [(segment, "sentence") for segment in SEGMENTS]
     engine.speech_started("sp1")
     asyncio.run(engine.run(Addressed(N807, VOICE)))
-    assert ports.cancels == [("sp1", "as_requested")] and ports.performs == [] and len(ports.said) == 1
-    engine.speech_ended("sp1", len("Один. Два. Три. Четыре."))
-    assert ports.said[1] == (_steps(range(5, 21)), "sentence")
+    assert ports.cancels == [] and ports.stops == []
+    assert ports.said[len(SEGMENTS):] == [(EDIT_SPEECH.speech, "sentence")]
 
 
 # -- настоящий автомат выступления: правка на границе сегмента, речь не рвётся ----------------------------------------
@@ -398,45 +421,46 @@ def _edit_while_segment_sounds(answer, number, into_s, synth_s=None):
 
 
 def test_real_block_reads_the_sounding_segment_to_the_end_and_goes_on_in_the_new_form():
-    """Три ответа модели, правка посреди второго сегмента: он дочитан целиком, третий и четвёртый звучат в новой
-    форме. Каждое число от одного до сорока - один раз, подряд; ни одна звучавшая реплика не оборвана."""
+    """Три ответа модели, правка под конец третьего сегмента (четвёртый уже отдан на звучание): оба дочитаны целиком,
+    с пятого счёт идёт в новой форме. Каждое число от одного до сорока - один раз, подряд; ни одна звучавшая реплика
+    не оборвана."""
     for answer in (EDIT_SPEECH, EDIT_WHOLE, EDIT_SHORT):
-        _, ports, sim = _edit_while_segment_sounds(answer, 2, 4.0)
-        assert [heard.text for heard in sim.segments_heard()] == [SEGMENTS[0], SEGMENTS[1], STEPS[2], STEPS[3]], answer
+        _, ports, sim = _edit_while_segment_sounds(answer, 3, 4.0)
+        assert [heard.text for heard in sim.segments_heard()] == [*SEGMENTS[:4], *STEPS[4:]], answer
         assert _numbers_heard(sim) == list(range(1, 41)) and _heard_whole(sim), answer
         assert ports.stops == [] and ports.cancels == [] and ports.said == [], answer
         assert sim.block.ended and sim.block.end_reason == "done", answer
-        assert [event.segment_no for event in sim.events("segment_replaced")] == [3, 4], answer
+        assert [event.segment_no for event in sim.events("segment_replaced")] == [5, 6, 7, 8], answer
 
 
 def test_real_block_does_not_count_from_one_again_when_the_model_answers_in_ordinals():
     """Живой робот 11.12, 22:13Z: после «… двадцать» прозвучало «Первый шаг, … сороковой шаг» - счёт с начала."""
-    _, ports, sim = _edit_while_segment_sounds(EDIT_ORDINAL, 2, 4.0)
-    assert [heard.text for heard in sim.segments_heard()] == [SEGMENTS[0], SEGMENTS[1], PLAIN_STEPS[2], PLAIN_STEPS[3]]
+    _, ports, sim = _edit_while_segment_sounds(EDIT_ORDINAL, 3, 4.0)
+    assert [heard.text for heard in sim.segments_heard()] == [*SEGMENTS[:4], *PLAIN_STEPS[4:]]
     assert _numbers_heard(sim) == list(range(1, 41)) and _heard_whole(sim)
     assert ports.stops == [] and ports.cancels == [] and ports.said == []
 
 
 def test_real_block_takes_the_edit_from_the_next_segment_when_it_is_not_yet_given_to_the_voice():
-    """Правка в начале первого сегмента: второй ещё не отдан на звучание - «шаг» идёт уже с одиннадцати."""
-    _, _, sim = _edit_while_segment_sounds(EDIT_SPEECH, 1, 0.5)
-    assert [heard.text for heard in sim.segments_heard()] == [SEGMENTS[0], STEPS[1], STEPS[2], STEPS[3]]
+    """Правка в начале третьего сегмента: четвёртый ещё не отдан на звучание - «шаг» идёт уже с шестнадцати."""
+    _, _, sim = _edit_while_segment_sounds(EDIT_SPEECH, 3, 1.0)
+    assert [heard.text for heard in sim.segments_heard()] == [*SEGMENTS[:3], *STEPS[3:]]
     assert _numbers_heard(sim) == list(range(1, 41)) and _heard_whole(sim)
 
 
 def test_real_block_plays_the_old_version_when_the_edit_is_not_synthesised_by_the_boundary():
-    """О7: правка третьего сегмента не успела к границе - звучит прежняя версия, четвёртый - уже в новой форме. Числа
-    те же в тех же сегментах, поэтому счёт идёт подряд, какая бы версия ни прозвучала."""
-    slow_third = lambda text: 60.0 if text == STEPS[2] else 0.1  # noqa: E731
-    _, _, sim = _edit_while_segment_sounds(EDIT_SHORT, 2, 4.0, synth_s=slow_third)
-    assert [heard.text for heard in sim.segments_heard()] == [SEGMENTS[0], SEGMENTS[1], SEGMENTS[2], STEPS[3]]
+    """О7: правка пятого сегмента не успела к границе - звучит прежняя версия, шестой - уже в новой форме. Числа те же
+    в тех же сегментах, поэтому счёт идёт подряд, какая бы версия ни прозвучала."""
+    slow_fifth = lambda text: 60.0 if text == STEPS[4] else 0.1  # noqa: E731
+    _, _, sim = _edit_while_segment_sounds(EDIT_SHORT, 3, 4.0, synth_s=slow_fifth)
+    assert [heard.text for heard in sim.segments_heard()] == [*SEGMENTS[:5], *STEPS[5:]]
     assert _numbers_heard(sim) == list(range(1, 41)) and _heard_whole(sim)
 
 
 def test_real_block_refuses_an_edit_that_came_when_everything_is_given_to_the_voice():
     """Правка на последнем сегменте: править нечего. Выступление говорит об этом одну фразу и дочитывает; счёт с
     единицы в новой форме не начинается (решение Шифу 04.11: «с единицы заново не считаем»)."""
-    _, ports, sim = _edit_while_segment_sounds(EDIT_SPEECH, 4, 1.0)
+    _, ports, sim = _edit_while_segment_sounds(EDIT_SPEECH, len(SEGMENTS), 1.0)
     assert [heard.text for heard in sim.segments_heard()] == list(SEGMENTS)
     assert [heard.text for heard in sim.heard if heard.key] == [phrases.text("perform.edit_rejected")]
     assert _numbers_heard(sim) == list(range(1, 41)) and _heard_whole(sim)
@@ -446,9 +470,9 @@ def test_real_block_refuses_an_edit_that_came_when_everything_is_given_to_the_vo
 def test_real_block_edits_a_count_with_a_form_of_two_words():
     answer = Command(speech="Один большой шаг, два больших шага, три больших шага, четыре больших шага, "
                             "пять больших шагов.")
-    _, _, sim = _edit_while_segment_sounds(answer, 2, 4.0)
+    _, _, sim = _edit_while_segment_sounds(answer, 3, 4.0)
     heard = [heard.text for heard in sim.segments_heard()]
-    assert heard[:2] == [SEGMENTS[0], SEGMENTS[1]] and heard[2].startswith("Двадцать один большой шаг. Двадцать два")
+    assert heard[:4] == list(SEGMENTS[:4]) and heard[4].startswith("Двадцать один большой шаг. Двадцать два")
     assert _numbers_heard(sim) == list(range(1, 41)) and _heard_whole(sim)
 
 

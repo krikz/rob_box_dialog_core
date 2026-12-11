@@ -204,8 +204,8 @@ class Ports(Protocol):
 
     def say(self, turn_id: str, epoch: int, text: str, voice: Optional[str] = None,
             emotion: Optional[str] = None, boundary: str = "none") -> str:
-        """Реплика владельцу речи; ``boundary="sentence"`` - отмена режет её на конце предложения (счёт, #4207).
-        Порт без ``boundary`` зовётся прежним вызовом (:func:`send_speech`)."""
+        """Реплика владельцу речи; ``boundary="sentence"`` - отмена («хватит») режет её на конце предложения (счёт,
+        #4207). Порт без ``boundary`` зовётся прежним вызовом (:func:`send_speech`)."""
         ...
 
     def stage(self, turn_id: str, epoch: int, stage: str, status: str, reason: str = "",
@@ -217,8 +217,8 @@ class Ports(Protocol):
         ...
 
     def cancel_speech(self, epoch: int, reason: str, boundary: str = "as_requested", speech_id: str = "") -> None:
-        """Отмена речи эпохи хода; ``speech_id`` - ровно этой реплики (правка счёта, :func:`count_edit`). Порт без
-        ``speech_id`` правку звучащего счёта не поддерживает."""
+        """Отмена речи эпохи хода; ``speech_id`` - ровно этой реплики (ход его не называет: счёт правится сегментами
+        плана, :func:`count_edit`; параметр остаётся у порта для хостов)."""
         ...
 
     def stop_perform(self, how: str, keep_backing: bool = False) -> bool:
@@ -1114,31 +1114,30 @@ def reread_reason(turn: "_Turn", cmd: Command, fresh: Command, last: bool) -> st
     return kn.VIOLATION_QUERY_REPEAT
 
 
-def counted_in_full(log: Any, turn: "_Turn", cmd: Command) -> Command:
-    """Счёт, урезанный моделью, - числами кода (``counting.full_count``, #4314 n802: «до сорока» → «Один… Десять.»)."""
-    full = counting.full_count(cmd, turn.text)
+def counted_in_full(log: Any, turn: "_Turn", cmd: Command, agent: str = kn.AGENTS[0]) -> Command:
+    """Счёт, о котором просил человек: вслух - выступлением по сегментам (``counting.staged``: их планировщик правит
+    на границе, ADR-0150 §5.6.4), у агента с текстовым каналом - текстом (``counting.full_count``). Урезанный моделью
+    (#4314 n802: «до сорока» → «Один… Десять.») - числами кода. Не счёт - команда как есть."""
+    asked = counting.asked_range(turn.text)
+    owed = asked is not None and not cmd.edit_pending and counting.owed(cmd, asked)
+    build = counting.full_count if agent == kn.TEXT_CHANNEL_AGENT else counting.staged
+    full = build(cmd, turn.text)
     if full is None:
-        return counting.sentenced(cmd, turn.text) or cmd  # счёт речью - по числу в предложении (#4207)
-    reached = counting.reached(cmd)
-    upto = f"до {max(reached)}" if reached else "обещан без чисел"
-    log.warning(f"{LOG_MARK} счёт урезан моделью ({upto}): числа строит код {counting.asked_range(turn.text)} "
-                f"turn={turn.turn_id}")
+        return cmd
+    if owed:
+        reached = counting.reached(cmd)
+        upto = f"до {max(reached)}" if reached else "обещан без чисел"
+        log.warning(f"{LOG_MARK} счёт урезан моделью ({upto}): числа строит код {asked} turn={turn.turn_id}")
     return full
 
 
 def send_speech(ports: Any, turn_id: str, epoch: int, text: str, voice: Optional[str],
                 emotion: Optional[str]) -> str:
-    """Реплика владельцу речи. Счёт («Один. Два. …», ``counting.is_count``) - с ``boundary=sentence``: отмена (правка
-    счёта, «хватит») дочитывает звучащее число, а не режет его посередине (#4207)."""
+    """Реплика владельцу речи. Счёт («Один. Два. …», ``counting.is_count``) - с ``boundary=sentence``: отмена
+    («хватит») дочитывает звучащее число, а не режет его посередине (#4207)."""
     if counting.is_count(text) and _accepts(ports.say, "boundary"):
         return ports.say(turn_id, epoch, text, voice, emotion, boundary="sentence")
     return ports.say(turn_id, epoch, text, voice, emotion)
-
-
-def _sounding_count(engine: "TurnEngine", turn: "_Turn") -> Optional[str]:
-    """``speech_id`` последнего звучащего счёта прошлого хода (``TurnLog.sounding``); нет - ``None``."""
-    counts = [sid for sid, owner, text in engine.log.sounding() if owner != turn.turn_id and counting.is_count(text)]
-    return counts[-1] if counts else None
 
 
 def note_perform_count(engine: "TurnEngine", turn_id: str, cmd: Command, taken: bool) -> None:
@@ -1163,27 +1162,18 @@ def _performing_count(engine: "TurnEngine", turn: "_Turn") -> Optional[str]:
 
 
 def count_edit(engine: "TurnEngine", turn: "_Turn", cmd: Command) -> Command:
-    """Правка звучащего счёта (#4207, n807: «и после каждого числа добавляй слово шаг»). Модель на неё присылает счёт
-    с начала («Один шаг, два шага…») - речью или выступлением, целиком или урезанно, - и он звучал повтором после
-    старого. Решает код (ADR-0148): числа - идущего ряда, от модели - только форма.
+    """Правка идущего счёта (#4207, #4342; n807: «и после каждого числа добавляй слово шаг»). Модель на неё присылает
+    счёт с начала («Один шаг, два шага…», «Первый шаг, второй шаг…») - речью или выступлением, целиком или урезанно, -
+    и он звучал повтором после старого. Решает код (ADR-0148): числа - идущего ряда, от модели - только форма.
 
-    Счёт звучит выступлением (#4342) - правка ложится на план сегментов (:func:`_merge_count_edit`; ADR-0150 §5.6.4,
-    О7): звучащий сегмент дочитывается, не отданные на звучание заменяются, речь не рвётся. Счёт звучит репликой - у
-    неё сегментов нет, и по решению Шифу 04.11 она режется на границе звучащего числа (``cancel_speech`` по её
-    ``speech_id``, реплика счёта отдана с ``boundary=sentence``), а продолжение строится, когда владелец речи скажет,
-    сколько прозвучало (:func:`continue_count`, ``counting.continued``).
+    Счёт вслух идёт выступлением (``counting.staged``), и правка ложится на план сегментов (:func:`_merge_count_edit`;
+    ADR-0150 §5.6.4, О7): звучащий сегмент дочитывается, не отданные на звучание заменяются, речь не рвётся. Реплику
+    никто не режет: правило «резать счёт-реплику на границе числа» (04.11) снято решением Шифу 11.12.
     Новая просьба о счёте («посчитай до тридцати») - не правка; речь при громких действиях не звучит (§4.1) - и не
-    правит. Не правка - команда как есть."""
+    правит. Счёт-выступление не идёт или это не правка - команда как есть."""
     told = counting.told_count(cmd)
     if not told or loud_actions(cmd) or counting.asked_range(turn.text) is not None:
         return cmd
-    sid = _sounding_count(engine, turn)
-    if sid is not None and _accepts(engine._ports.cancel_speech, "speech_id"):
-        engine._count_edits[sid] = (turn, told, cmd.voice, cmd.expression.emotion)
-        engine._ports.cancel_speech(turn.epoch, "count_edit", "as_requested", speech_id=sid)
-        engine._log.info(f"{LOG_MARK} правка счёта: звучащий {sid[:8]} режу на границе числа, продолжение - по "
-                         f"spoken_chars, форма из правки turn={turn.turn_id}")
-        return replace(cmd, speech=None, perform=None, edit_pending=False)
     owner = _performing_count(engine, turn)
     return cmd if owner is None else _merge_count_edit(engine, turn, cmd, owner, told)
 
@@ -1208,20 +1198,6 @@ def _merge_count_edit(engine: "TurnEngine", turn: "_Turn", cmd: Command, owner: 
                    perform=Performance(kind="poem", segments=segments, backing="none"))
 
 
-def continue_count(engine: "TurnEngine", speech_id: str, said: Optional[Tuple[str, str]], spoken_chars: int) -> None:
-    """Счёт, который правили (:func:`count_edit`), отзвучал (``cancelled`` на границе числа или ``finished``):
-    продолжение - числа, что не прозвучали по ``spoken_chars``, в новой форме. Всё прозвучало - молчим: счёт не
-    повторяется."""
-    edit = engine._count_edits.pop(speech_id, None)
-    if edit is None or said is None:
-        return
-    turn, told, voice, emotion = edit
-    text = counting.continued(said[1], spoken_chars, told)
-    engine._log.info(f"{LOG_MARK} правка счёта: прозвучало {spoken_chars} из {len(said[1])} знаков, продолжение "
-                     f"{text[:80]!r} turn={turn.turn_id}")
-    engine._say(turn, text, voice, emotion)
-
-
 def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) -> Tuple[Command, FrozenSet[str]]:
     """Команда к исполнению и имена, которыми нельзя звать собеседника (:func:`foreign_keys`): без повторов
     исполненного (:func:`unrepeated`) и прочитанного (:func:`unreread`) в ходе; счёт, урезанный моделью, - числами
@@ -1232,7 +1208,7 @@ def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) ->
     log, snapshot = engine._log, pickup_parties.own_snapshot(engine.session.snapshot, turn.speaker)
     cmd = unconfirmed_by_model(log, turn, cmd)
     cmd = unasked_aloud(log, turn, snapshot.agent, cmd)
-    fresh = counted_in_full(log, turn, unreread(log, turn, unrepeated(log, turn, cmd)))
+    fresh = counted_in_full(log, turn, unreread(log, turn, unrepeated(log, turn, cmd)), snapshot.agent)
     fresh = switched_theme(log, snapshot, turn, fresh)  # просьба сменить тему сета - действием кода (#4347)
     fresh = their_photos(engine, log, turn, fresh)  # «пришли их» без id (#4505)
     fresh = corrected_ambulance(log, turn, fresh)  # сирена/мигалка: ambulance → police_lights (#4694)
@@ -2518,8 +2494,6 @@ class TurnEngine:
         self._log = log or _LOG
         self._window = WindowGuard()
         self._generated = track_ref.GeneratedTopic(clock)  # тема последнего заказа генерации: «песня про енота» (n707)
-        #: Правки звучащего счёта (:func:`count_edit`): ``speech_id`` старого счёта → (ход, правка, голос, эмоция).
-        self._count_edits: Dict[str, Tuple[Any, str, Optional[str], Optional[str]]] = {}
         #: Счёт, что звучит выступлением (:func:`note_perform_count`): ход, чей старт открыл выступление, → сегменты
         #: счёта в форме, в которой он идёт сейчас (после правки - в новой, :func:`_merge_count_edit`).
         self._perform_counts: Dict[str, Tuple[str, ...]] = {}
@@ -2580,7 +2554,6 @@ class TurnEngine:
         part = self.log.spoken(speech_id, spoken_chars)
         if said is not None and part:
             self._event_raw("speech_spoken", said[0], text=part, data={"spoken_chars": int(spoken_chars)})
-        continue_count(self, speech_id, said, spoken_chars)  # правленый счёт - дальше в новой форме (#4207)
 
     async def _tier1(self, turn: _Turn, command: Tier1Command, snap: SessionSnapshot, parsed: str) -> None:
         """Tier-1 кодом: сессия — здесь, действия — владельцам, речь и движение — через порты. 0 вызовов LLM.

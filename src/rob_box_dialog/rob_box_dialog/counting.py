@@ -1,24 +1,21 @@
-"""Счёт вслух до N строит код, если модель урезала его (#4314 К1, ADR-0148: решает код).
+"""Счёт вслух по просьбе человека: числа и сегменты строит код (ADR-0148), правит его планировщик (ADR-0150 §5.6).
 
-n802 марафона М9: «посчитай вслух от одного до сорока» - модель ответила «Считаю, Саша. Один… Десять.» и молча
-урезала счёт до десяти. Сколько чисел просили, код знает из слов человека (:func:`asked_range`); до скольких модель
-досчитала - из слов команды (:func:`reached`). Не досчитала - числа строит код (:func:`full_count`): весь счёт
-влезает в речь (``SPEECH_MAX_CHARS``) - речью, иначе выступлением ``poem`` по ``COUNT_PER_SEGMENT`` чисел в сегменте
-(в пределах схемы ``SEGMENTS_MAX`` × ``SEGMENT_MAX_CHARS``). Дальше ``COUNT_MAX`` код не считает и говорит об этом
-сам (``COUNT_CAPPED_PHRASE``). Пределы и глаголы - в :mod:`.knowledge`, числительные - в :mod:`.plan.repeats`.
+Сколько чисел просили, код знает из слов человека (:func:`asked_range`); до скольких модель досчитала - из слов
+команды (:func:`reached`). n802 марафона М9: «посчитай вслух от одного до сорока» - модель ответила «Считаю, Саша.
+Один… Десять.» и молча урезала счёт. Пообещала и не начала («Считаю до семидесяти, слушай внимательно.», #4339;
+:func:`promised`) - то же: числа строит код, слова модели не звучат (в них её граница, что может быть выше
+``COUNT_MAX``). Дальше ``COUNT_MAX`` код не считает и говорит об этом сам (``COUNT_CAPPED_PHRASE``). Модель отказалась
+считать или переспросила - её ответ остаётся: код не считает за неё то, чего она не начинала.
 
-Модель отказалась считать или переспросила (в ответе меньше двух чисел, обещания счёта нет) - её ответ остаётся: код
-не считает за неё то, чего она не начинала. Пообещала счёт и не начала («Считаю до семидесяти, слушай внимательно.»,
-#4339; :func:`promised`, глаголы - ``knowledge.COUNT_PROMISE_VERBS``) - числа строит код, а слова модели не звучат:
-в них её граница («до семидесяти»), что может быть выше ``COUNT_MAX``. Правка идущего выступления (``edit_pending``) -
-не новый счёт.
+Счёт вслух идёт выступлением по сегментам (:func:`staged`): ``COUNT_PER_SEGMENT`` чисел в сегменте, предложение на
+число. Сегмент - то, что планировщик умеет править на границе (решение О7): звучащий дочитывается, не отданные на
+звучание заменяются, речь не рвётся. Правка формы («и после каждого числа добавляй слово шаг», #4207, #4342) - это
+сегменты идущего счёта в форме правки (:func:`reformed`): числа - идущего ряда, от модели - только слова формы
+(:func:`series`), сказанное снимает владелец выступления. Решение Шифу 11.12.2026: счёт ведёт планировщик, как
+оптимально; прежнее правило «реплику счёта резать на границе числа» (#4207, 04.11) снято - у сегментов оно не нужно.
 
-Счёт речью - ряд элементов: число и слова его формы («Четыре шаг»), :func:`series`. Код пишет его по предложению на
-число (:func:`sentenced`), чтобы владелец речи резал реплику на границе числа. Правка звучащего счёта («и после
-каждого числа добавляй слово шаг», #4207) - правка формы элемента: от модели код берёт только форму, а числа - те, что
-ещё не прозвучали по ``spoken_chars`` владельца речи (:func:`continued`). Счёт, что звучит выступлением, правится
-сегментами плана (ADR-0150 §5.6.4, решение О7; #4342): его сегменты в форме правки уходят владельцу выступления
-(:func:`reformed`), звучащий сегмент дочитывается, сказанное снимает владелец. Разбор - по словам и таблицам, без
+У агента с текстовым каналом (чат) счёт - текст: урезанный моделью достраивает код (:func:`full_count`), как раньше.
+Пределы и глаголы - в :mod:`.knowledge`, числительные - в :mod:`.plan.repeats`. Разбор - по словам и таблицам, без
 регексов. Модуль чистый: без ROS и I/O.
 """
 
@@ -165,7 +162,8 @@ def counted(asked: Tuple[int, int]) -> Tuple[Tuple[int, ...], bool]:
 
 def full_count(cmd: Command, text: str) -> Optional[Command]:
     """Команда со счётом, построенным кодом, когда реплика ``text`` просила счёт до N, а модель досчитала меньше или
-    только пообещала (:func:`owed`); иначе ``None`` - команда модели остаётся."""
+    только пообещала (:func:`owed`); иначе ``None`` - команда модели остаётся. Так счёт идёт у агента с текстовым
+    каналом: весь влезает в речь - текстом; счёт вслух - :func:`staged`."""
     asked = asked_range(text)
     if asked is None or cmd.edit_pending or not owed(cmd, asked):
         return None
@@ -254,19 +252,40 @@ def _sentence(number: int, form: Sequence[str]) -> str:
     return " ".join((say(number).capitalize(), *form)) + "."
 
 
-def sentenced(cmd: Command, text: str) -> Optional[Command]:
-    """Счёт речью, о котором просила реплика ``text``, - по предложению на число («Один, два» → «Один. Два.»): так
-    владелец речи режет его на границе числа (``boundary=sentence``), а прогресс ``spoken_chars`` говорит, какое число
-    прозвучало (#4207). Текст до и после счёта остаётся; не счёт с начала просьбы («Раз, два, три» - «раз» не число
-    таблиц) или уже так - ``None``."""
+def _own_count(cmd: Command, asked: Tuple[int, int]) -> Optional[Series]:
+    """Счёт, что модель досчитала сама (речью или выступлением), как ряд: с числа, о котором просили, подряд. Не счёт с
+    начала просьбы («Раз, два, три… сорок!» - «раз» не число таблиц, ряд с пропуском) - ``None``."""
+    row = series(cmd.speech or " ".join(cmd.perform.segments if cmd.perform is not None else ()))
+    return row if _counts(row.items) and row.items[0].number == asked[0] else None
+
+
+def staged(cmd: Command, text: str) -> Optional[Command]:
+    """Счёт вслух, о котором просила реплика ``text``, - выступлением по сегментам: ``COUNT_PER_SEGMENT`` чисел в
+    сегменте, предложение на число. Короткий счёт - тоже (один-два сегмента): у реплики сегментов нет, и править её
+    на границе планировщику нечем (ADR-0150 §5.6.4, О7; решение Шифу 11.12).
+
+    Модель не досчитала или только пообещала (:func:`owed`) - числа строит код до ``COUNT_MAX``, её слова не звучат.
+    Досчитала сама - числа и слова формы её («Один шаг. Два шага.»), слова до счёта идут в первый сегмент, после счёта
+    - последним сегментом. Отказ, переспрос, правка идущего выступления и реплика без просьбы о счёте - ``None``:
+    команда модели остаётся."""
     asked = asked_range(text)
-    if asked is None or not cmd.speech or cmd.edit_pending:
+    if asked is None or cmd.edit_pending:
         return None
-    lead, items, trailer = series(cmd.speech)
-    if not _counts(items) or items[0].number != asked[0]:
-        return None
-    speech = " ".join(part for part in (lead, *(_sentence(i.number, i.form) for i in items), trailer) if part)
-    return None if speech == cmd.speech else replace(cmd, speech=speech)
+    if owed(cmd, asked):
+        numbers, capped = counted(asked)
+        lead = phrases.text(kn.COUNT_CAPPED_PHRASE, top=_genitive(kn.COUNT_MAX)) if capped else ""
+        sentences, trailer = [_sentence(n, ()) for n in numbers], ""
+    else:
+        row = _own_count(cmd, asked)
+        if row is None:
+            return None
+        lead, trailer = row.lead, row.trailer
+        sentences = [_sentence(item.number, item.form) for item in row.items]
+    step = kn.COUNT_PER_SEGMENT
+    segments = [" ".join(sentences[i:i + step]) for i in range(0, len(sentences), step)]
+    segments[0] = " ".join(part for part in (lead, segments[0]) if part)
+    return replace(cmd, speech=None, ask=None,
+                   perform=Performance(kind="poem", segments=tuple(segments + ([trailer] if trailer else []))))
 
 
 def _agreement(number: int) -> str:
@@ -304,19 +323,6 @@ def formed(edit: str) -> bool:
     return any(_forms(series(edit).items)[0].values())
 
 
-def continued(sounding: str, spoken_chars: int, edit: str) -> str:
-    """Продолжение звучащего счёта ``sounding`` после правки ``edit`` («Один шаг, два шага…»): числа, что не
-    прозвучали (часть фразы элемента кончилась не дальше ``spoken_chars``), в форме из правки - у числа своя, иначе
-    форма чисел того же согласования (правка до пяти, счёт до сорока: «Пятнадцать шагов.», «Двадцать один шаг.»),
-    иначе самая частая форма правки. Сказанное не повторяется, счёт не начинается заново; всё прозвучало - «»."""
-    rest = [i.number for i in series(sounding).items if i.end > spoken_chars]
-    told = series(edit)
-    if not rest:
-        return ""
-    sentences = [_sentence(n, form) for n, form in zip(rest, _row_forms(rest, told))]
-    return " ".join([*sentences, *([told.trailer] if told.trailer else [])])
-
-
 def reformed(segments: Sequence[str], edit: str) -> Tuple[str, ...]:
     """Счёт, что идёт сегментами ``segments``, целиком в форме правки ``edit`` (#4342): те же числа в тех же
     сегментах, предложение на число; концовка правки («Вот и всё.») - последним сегментом; сегмент без чисел (концовка
@@ -341,6 +347,6 @@ def _genitive(number: int) -> str:
     return next(word for word, value in NUMERAL_GENITIVE.items() if value == number)
 
 
-__all__ = ["Item", "Series", "asked_range", "continued", "count_text", "counted", "counts_aloud", "formed",
-           "full_count", "is_count", "owed", "promised", "reached", "reformed", "said_numbers", "say", "sentenced",
-           "series", "short_count", "told_count"]
+__all__ = ["Item", "Series", "asked_range", "count_text", "counted", "counts_aloud", "formed", "full_count",
+           "is_count", "owed", "promised", "reached", "reformed", "said_numbers", "say", "series", "short_count",
+           "staged", "told_count"]
