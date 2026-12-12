@@ -9,7 +9,9 @@
 * выступлением только до двадцати (живой робот 11.12, 20:20Z) - всё присланное уже звучало, правка отклонена, «шаг»
   не прозвучал;
 * выступлением порядковыми «Первый шаг, второй шаг, … сороковой шаг» (живой робот 11.12, 22:13Z, ядро 0.7.43) - код
-  не увидел в правке чисел, сегменты модели легли как есть, и счёт пошёл с начала.
+  не увидел в правке чисел, сегменты модели легли как есть, и счёт пошёл с начала;
+* речью «Восемь, шаг. Девять, шаг.» (акт 8 на слух 12.12, запуск 48921012113, ядро 0.7.46) - слово после запятой код
+  формой не счёл: робот досчитал до сорока голыми числами и сказал «шаг.» отдельной репликой в конце.
 
 По ADR-0150 §5.6.4 (решение О7) речь во время речи правится на границе сегмента: звучащий дочитывается, не отданные
 на звучание заменяются, рвёт речь только стоп-слово. Поэтому решает код (ADR-0148): счёт вслух он строит выступлением
@@ -88,6 +90,8 @@ EDIT_ORDINAL = Command(perform=Performance("poem", (
 #: Тот же счёт, как его строит код по порядковой правке: число и слово «шаг», как сказала модель.
 PLAIN_STEPS = tuple(" ".join(f"{counting.say(n).capitalize()} шаг." for n in range(first, first + PER))
                     for first in FIRSTS)
+#: Ответ модели речью, дословно из лога (акт 8 на слух 12.12, запуск 48921012113): слово формы после запятой.
+EDIT_COMMA = Command(speech="Восемь, шаг. Девять, шаг.")
 
 
 class Ports:
@@ -203,6 +207,27 @@ def test_tail_of_the_model_phrase_is_not_a_form():
     assert not counting.formed("Шесть, семь, восемь лет.") and not counting.formed("Один, два, три.")
 
 
+def test_form_after_a_comma_is_a_form_when_it_repeats():
+    """«Восемь, шаг. Девять, шаг.»: слово после запятой - форма числа, а не концовка счёта."""
+    told = counting.series(EDIT_COMMA.speech)
+    assert [(item.number, item.form) for item in told.items] == [(8, ("шаг",)), (9, ("шаг",))]
+    assert told.trailer == "" and counting.formed(EDIT_COMMA.speech)
+    assert counting.told_count(EDIT_COMMA) == EDIT_COMMA.speech
+    assert counting.reformed(SEGMENTS, EDIT_COMMA.speech) == PLAIN_STEPS
+    assert counting.reformed(SEGMENTS, "Один, шаг, два, шаг, три, шаг.") == PLAIN_STEPS
+
+
+def test_words_after_a_comma_said_once_stay_the_closing_words():
+    """«Один, два, три, вот и всё.»: слова после запятой встретились один раз - это концовка, как раньше."""
+    told = counting.series("Один, два, три, вот и всё.")
+    assert [(item.number, item.form) for item in told.items] == [(1, ()), (2, ()), (3, ())]
+    assert told.trailer == "вот и всё." and not counting.formed("Один, два, три, вот и всё.")
+    assert counting.reformed(("Один шаг. Два шага.", "Три шага."), "Один, два, три, вот и всё.") == (
+        "Один. Два.", "Три.", "вот и всё.")
+    # слово после точки - не форма, сколько бы раз ни повторилось
+    assert [item.form for item in counting.series("Один. Шаг. Два. Шаг.").items] == [(), ()]
+
+
 def test_ordinals_are_read_as_the_same_numbers():
     """«Двадцать первый» - это двадцать один: порядковая правка - тот же счёт, числа ряда строит код."""
     assert cardinal("Двадцать первый шаг, тридцатый шаг, сороковой шаг.") == (
@@ -255,6 +280,15 @@ def test_any_answer_of_the_model_becomes_one_edit_of_the_segments_in_the_new_for
 
 def test_edit_in_ordinals_is_the_same_edit_of_the_segments():
     engine, ports = _engine(COUNT, EDIT_ORDINAL)
+    _counting(engine)
+    asyncio.run(engine.run(Addressed(N807, VOICE)))
+    assert _edits(ports) == [(PLAIN_STEPS, "none")] and ports.said == []
+
+
+def test_edit_with_the_form_after_a_comma_is_the_same_edit_of_the_segments():
+    """Акт 8 на слух 12.12: на «…добавляю слово шаг» модель ответила «Восемь, шаг. Девять, шаг.» - владельцу уходит
+    весь ряд со словом при каждом числе, отдельного сегмента «шаг.» в правке нет."""
+    engine, ports = _engine(COUNT, EDIT_COMMA)
     _counting(engine)
     asyncio.run(engine.run(Addressed(N807, VOICE)))
     assert _edits(ports) == [(PLAIN_STEPS, "none")] and ports.said == []
@@ -437,6 +471,15 @@ def test_real_block_does_not_count_from_one_again_when_the_model_answers_in_ordi
     """Живой робот 11.12, 22:13Z: после «… двадцать» прозвучало «Первый шаг, … сороковой шаг» - счёт с начала."""
     _, ports, sim = _edit_while_segment_sounds(EDIT_ORDINAL, 3, 4.0)
     assert [heard.text for heard in sim.segments_heard()] == [*SEGMENTS[:4], *PLAIN_STEPS[4:]]
+    assert _numbers_heard(sim) == list(range(1, 41)) and _heard_whole(sim)
+    assert ports.stops == [] and ports.cancels == [] and ports.said == []
+
+
+def test_real_block_says_the_word_with_every_number_when_the_model_puts_it_after_a_comma():
+    """Акт 8 на слух 12.12 (запуск 48921012113): после правки звучало «Двадцать шесть. … Сорок.» и в конце «шаг.»."""
+    _, ports, sim = _edit_while_segment_sounds(EDIT_COMMA, 3, 4.0)
+    heard = [segment.text for segment in sim.segments_heard()]
+    assert heard == [*SEGMENTS[:4], *PLAIN_STEPS[4:]] and "шаг." not in heard
     assert _numbers_heard(sim) == list(range(1, 41)) and _heard_whole(sim)
     assert ports.stops == [] and ports.cancels == [] and ports.said == []
 

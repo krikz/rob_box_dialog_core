@@ -204,16 +204,30 @@ def _clause_items(clause: str, end: int) -> List[Item]:
 
 def series(text: str) -> Series:
     """Счёт реплики по элементам (:class:`Item`): «Считаю. Один шаг, два шага. Пришли.» - lead «Считаю.», (1, шаг),
-    (2, шага), trailer «Пришли.». Слова части фразы перед её первым числом в форму не идут."""
+    (2, шага), trailer «Пришли.». Слова части фразы перед её первым числом в форму не идут.
+
+    Форма через запятую - тоже форма, если повторяется: «Восемь, шаг. Девять, шаг.» - (8, шаг), (9, шаг). Так модель
+    ответила на правку «после каждого числа добавляй слово шаг» 12.12.2026 (запуск 48921012113): «шаг» после запятой
+    уходил в концовку, и робот досчитал голыми числами, сказав «шаг.» отдельной репликой в конце. Слова после запятой,
+    что встретились один раз («Один, два, три, вот и всё.»), формой не становятся - это концовка, как раньше."""
     items: List[Item] = []
+    loose: List[Tuple[int, Tuple[str, ...], int]] = []  # часть фразы без чисел сразу за «число,»: чей элемент, слова, конец
     first = last = 0
     for start, end in _clauses(text):
         found = _clause_items(text[start:end], end)
+        tokens = tuple(words(text[start:end]))
+        if not found and tokens and items and not items[-1].form and last == start - 1 and text[last] == ",":
+            loose.append((len(items) - 1, tokens, end))
         first = first if items or not found else start
         last = end if found else last
         items += found
     if not items:
         return Series(text.strip(), (), "")
+    repeated = {form for form, seen in Counter(tokens for _, tokens, _ in loose).items() if seen > 1}
+    for index, tokens, end in loose:
+        if tokens in repeated:
+            items[index] = items[index]._replace(form=tokens, end=end)
+            last = max(last, end)
     return Series(text[:first].strip(), tuple(items), text[last:].lstrip(_CLAUSE_ENDS + " ").strip())
 
 
