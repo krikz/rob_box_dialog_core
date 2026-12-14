@@ -348,7 +348,8 @@ def _driven(drive: bool) -> Tuple[str, ...]:
 
 def available_tools(snapshot: SessionSnapshot, caps: Optional[Any] = None, agent: str = "personality",
                     text: str = "", carry: Sequence[str] = (),
-                    asked: Sequence[str] = (), moving: bool = False) -> Tuple[ToolCatalogEntry, ...]:
+                    asked: Sequence[str] = (), moving: bool = False,
+                    at_stop: bool = False) -> Tuple[ToolCatalogEntry, ...]:
     """Тулы хода (≤ ``TOOLS_VISIBLE_MAX``) из среза агента: всегда-видимые, затем группы по приоритету.
 
     ``caps`` — возможности провайдера (``tools=False`` — тулов нет вовсе); ``None`` — не известны, тулы есть.
@@ -359,15 +360,19 @@ def available_tools(snapshot: SessionSnapshot, caps: Optional[Any] = None, agent
     Глагол движения в реплике (:func:`motion_named`) ставит тулы движения своей группы туда же, перед группами: на
     «поезжай к лестнице, потом включи музыку» группа музыки (6 схем) занимала срез целиком, поездки в нём не было, и
     музыка заиграла на месте (стенд этажа 14.12.2026, 12:34:56Z, rob_box_project#5756).
+    ``at_stop`` — ход остановки маршрута (``knowledge.STOP_SOURCE``, rob_box_project#5756 шаг 2): тулы зрения
+    ``knowledge.STOP_TURN_TOOLS`` стоят сразу за всегда-видимыми (поручение «глянь, там ли …» по словам их не
+    открывает), а тулов движения в срезе нет при любых словах поручения: дальше везёт маршрут, а не этот ход.
     """
     if snapshot.top("Silence") is not None or (caps is not None and not getattr(caps, "tools", True)):
         return ()
     allowed = set(tools_for(agent_spec(agent), snapshot.owners)) | set(kn.SPEECH_CHANNEL_TOOLS)
     names: List[str] = []
-    drive = motion_named(text)
+    drive = motion_named(text) and not at_stop
     grouped = tuple(t for g in groups_for(snapshot, text, carry, asked, agent) for t in kn.TOOL_GROUPS[g].tools)
     on_the_way = (kn.STOP_TOOL,) if moving else ()
-    for name in kn.TOOLS_ALWAYS + on_the_way + _driven(drive) + kn.ALOUD_TOOLS + grouped:
+    seeing = kn.STOP_TURN_TOOLS if at_stop else ()
+    for name in kn.TOOLS_ALWAYS + seeing + on_the_way + _driven(drive) + kn.ALOUD_TOOLS + grouped:
         if name in kn.MOTION_TOOLS and not drive:
             continue
         if name in allowed and name not in names and len(names) < kn.TOOLS_VISIBLE_MAX:
