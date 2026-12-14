@@ -301,10 +301,11 @@ def _dropped_speech(cmd: Optional[Command], actions: Sequence[str]) -> str:
 
 
 def _stops_note(cmd: Optional[Command]) -> str:
-    """Сколько действий команды несут реплику остановки (``ToolCall.say``, rob_box_project#5756) - для строки лога;
-    ни одного - пусто."""
+    """Сколько действий команды несут реплику остановки (``ToolCall.say``, rob_box_project#5756) и поручение по
+    приезде (``ToolCall.then``, шаг 2) - для строки лога; ни одного - пусто."""
     stops = sum(1 for a in cmd.actions if a.say) if cmd is not None else 0
-    return f" stop_speech={stops}" if stops else ""
+    briefs = sum(1 for a in cmd.actions if a.then) if cmd is not None else 0
+    return (f" stop_speech={stops}" if stops else "") + (f" stop_brief={briefs}" if briefs else "")
 
 
 def log_line(provider: str, mode: CommandMode, result: Result, verdict: str) -> str:
