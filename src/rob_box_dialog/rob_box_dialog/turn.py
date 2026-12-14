@@ -2475,8 +2475,9 @@ async def reply_at_stop(engine: "TurnEngine", chain_run: ChainRun,
         while not _halted(engine, chain_run) and session.snapshot.top("Silence") is None:
             idle = chain_run.begun == chain_run.ended
             if idle and chain_run.ended > seen:
-                await words_out(engine, chain_run, chain_run.answered)
-                return chain_run.answered
+                answered = chain_run.answered  # ход, что начнётся, пока слова звучат, - уже следующая реплика
+                await words_out(engine, chain_run, answered)
+                return answered
             if idle and waited >= seconds + kn.STOP_REPLY_STT_LAG_S:
                 return None
             await asyncio.sleep(kn.STOP_SPEECH_POLL_S)
