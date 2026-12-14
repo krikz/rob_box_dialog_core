@@ -3039,7 +3039,7 @@ CALENDAR: Tuple[CalendarTheme, ...] = (
 
 #: Кадры стека сцен сессии.
 SCENE_KINDS: Tuple[str, ...] = ("Silence", "Persona", "DJ", "OperatorHold", "Identity", "GreetingReply", "PerformAsk",
-                                "ToolAsk")
+                                "ToolAsk", "StopTalk")
 #: Кадры вопроса робота: их истечение снимает и ``pending_ask`` сессии (имя; «выключить и зачитать?», О9′).
 ASK_SCENES: Tuple[str, ...] = ("Identity", "PerformAsk")
 #: Кто кладёт кадр ``Silence``/``OperatorHold``: пользовательскую тишину снимает не оператор, и наоборот.
@@ -4215,6 +4215,30 @@ VIOLATION_STOP_BRIEF = "stop_brief_alone"
 STOP_BRIEF_HINT = (f"поручение по приезде (поле {STOP_BRIEF_FIELD}) — короткая заметка до {STOP_BRIEF_MAX_CHARS}"
                    " знаков и только у поездки к точке; в команде — поездки и действия, запрос данных (list_waypoints и"
                    " другие query) — отдельной командой ДО неё")
+#: Разговор на остановке (rob_box_project#5756, шаг 2б; слова владельца 14.12.2026: «объехать кабинеты и продать»,
+#: «ездить по кабинетам, общаться»): ход остановки сказал слова - вереница не едет дальше сразу, а ждёт ответа. Кадр
+#: сессии с окном ответа кладёт вереница (``turn.reply_at_stop``), когда слова робота отзвучали: фраза БЕЗ вейка,
+#: что кончилась в окне, - ход (``address.STOP_REPLY``), а не бэклог: человек в кабинете отвечает роботу, а не зовёт
+#: его по имени. Робот ответил - окно открывается заново; никто не ответил - маршрут едет дальше.
+STOP_TALK_SCENE = "StopTalk"
+#: Источник хода-ответа на остановке (``_Turn.source``): реплика - слова человека (Tier-1 их разбирает: «стоп» без
+#: вейка маршрут гасит), а ход - как ход остановки: зрение в срезе, движения нет, промолчать можно (слова не роботу).
+STOP_REPLY_SOURCE = "stop_reply"
+#: Ходы на остановке маршрута: ход по приезде и ответы людей там.
+STOP_SOURCES: Tuple[str, ...] = (STOP_SOURCE, STOP_REPLY_SOURCE)
+#: Пометка кода перед словами человека в запросе хода-ответа: модель видит, что это ответ на остановке, а не команда
+#: с обращением. В окно истории идут сами слова.
+STOP_REPLY_NOTE = "[на остановке тебе ответили] {text}"
+#: Окно ответа после слов робота с вопросом («?» в реплике): то же, что у вопроса об имени и приветствия.
+STOP_REPLY_WINDOW_S = float(REPLY_WINDOW_S)
+#: Окно ответа после слов без вопроса («Фёдор Иванович, вас ждут в мастерской.» - «Хорошо, иду.») и после реплики,
+#: на которую робот промолчал: короче - ответа может и не быть, а робот стоит.
+STOP_REPLY_WINDOW_AFTER_WORDS_S = 6.0
+#: Запас на распознавание: фраза кончилась в окне, а её текст приходит позже. Вереница ждёт окно и этот запас.
+STOP_REPLY_STT_LAG_S = 3.0
+#: Сколько реплик людей робот выслушает на одной остановке: дальше маршрут едет (и от эха собственной речи, если оно
+#: дошло до распознавания, разговор сам с собой не бесконечен).
+STOP_TALK_REPLIES_MAX = 6
 PERFORM_KINDS: Tuple[str, ...] = ("rap", "song", "tale", "poem")
 PERFORM_BACKINGS: Tuple[str, ...] = ("beat", "calm", "none")
 #: Подложка выступления по виду (решение Шифу 28.10: «на сказку необязательно музыку включать», «на анекдот
@@ -5020,7 +5044,11 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " need is there → `passed`. Call a person by a name only when the camera data gives that name. Asked"
                " in the note to report — tell what you saw and said at the earlier stops (they are in the conversation"
                " above); that is a report, not a false claim. Do not start trips in that turn: the route goes on by"
-               " itself."),
+               " itself. After your words at a stop the robot waits a little for an answer (longer after a question)."
+               f" A turn that starts with «{STOP_REPLY_NOTE.split('{')[0].strip()}» is what a person there said"
+               " without calling you: answer briefly, as in a talk, and keep to your task; the words are not for you"
+               " → `passed`. To end the talk say goodbye without a question — nobody answers, and the route goes"
+               " on."),
     PromptRule("register", (AGENTS[0],),
                "A person introduces themselves («давай знакомиться», «меня зовут Саша», «я Борис», «запомни меня как"
                " …») → `register_speaker(name=\"<имя из реплики>\")` FIRST, then greet. Take the name from the"

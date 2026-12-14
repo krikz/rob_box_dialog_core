@@ -10,7 +10,6 @@ LLM нет: ответы модели - заготовки, владельцы -
 """
 
 import asyncio
-from types import SimpleNamespace
 
 import pytest
 
@@ -20,24 +19,24 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.address import VOICE, Addressed
 from rob_box_dialog.command import Command, Invalid, ToolCall, parse, validate
-from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session
 from rob_box_dialog.tools_view import available_tools, stop_slice
-from rob_box_dialog.turn import Answer, TurnEngine, settle, stop_note
+from rob_box_dialog.turn import Answer, settle, stop_note
+from stop_stand import LOOK, SPEAK, TRIP, Checked, Ports, engine_for, look, trip, until, words  # noqa: E402
 
-TRIP, SPEAK, LOOK = "navigate_to_waypoint", kn.SPEECH_CHANNEL_TOOLS[0], kn.STOP_TURN_TOOLS[0]
 TOOLS = [TRIP, "navigate_to_coordinates", "list_waypoints", "play_sound", "memory_save", LOOK, SPEAK]
 BRIEF = "Глянь, там ли Фёдор Иванович. Если там - скажи ему зайти в мастерскую."
 REPORT = "Доложи, передал ли ты Фёдору Ивановичу."
 ERRAND = "Робот, едь до кафедры, глянь, Фёдор Иванович там? Если там, передай, чтобы шёл в мастерскую, и возвращайся"
-SEEN = {"people": [{"name": "Фёдор Иванович", "face_px": 61}]}
 
 
-def trip(name, then=None):
-    item = {"tool": TRIP, "args": {"waypoint": name}}
-    if then is not None:
-        item[kn.STOP_BRIEF_FIELD] = then
-    return item
+@pytest.fixture(autouse=True)
+def _short_reply_windows(monkeypatch):
+    """После слов хода остановки вереница ждёт ответа человека (шаг 2б, ``test_issue_5756_stop_talk.py``). Здесь
+    никто не отвечает: окно - один шаг опроса, чтобы тесты поручения не стояли по-настоящему."""
+    monkeypatch.setattr(kn, "STOP_REPLY_WINDOW_S", 0.0)
+    monkeypatch.setattr(kn, "STOP_REPLY_WINDOW_AFTER_WORDS_S", 0.0)
+    monkeypatch.setattr(kn, "STOP_REPLY_STT_LAG_S", 0.0)
 
 
 def errand(speech=None):
@@ -203,76 +202,6 @@ def test_usual_turn_with_the_same_words_is_sliced_as_before():
 # --- ход остановки ----------------------------------------------------------------------------------------------------
 
 
-class Ports:
-    """Модель - заготовки по порядку вызовов. Поездка отвечает ``done``, кроме ``outcome`` (точка → (статус,
-    причина)); запрос зрения отдаёт ``seen``. Реплика по умолчанию отзвучала сразу; ``speech="held"`` - звучит, пока
-    тест не скажет ``finish``."""
-
-    def __init__(self, answers, outcome=None, speech="at_once", seen=None):
-        self.answers, self.outcome, self.speech = list(answers), dict(outcome or {}), speech
-        self.seen = dict(SEEN if seen is None else seen)
-        self.engine = None
-        self.log, self.asked, self.sounding, self.stages = [], [], [], []
-
-    async def ask(self, messages, tools, timeout_s):
-        self.asked.append((list(messages), [getattr(t, "name", None) or t["function"]["name"] for t in tools]))
-        self.log.append(("ask", messages[-1]["content"].splitlines()[-1]))
-        return self.answers.pop(0)
-
-    async def execute(self, actions, snapshot, turn_id):
-        out = []
-        for n, call in enumerate(actions):
-            cls = kn.TOOL_CLASSES[call.tool]
-            if cls == "query":
-                self.log.append(("look", call.tool))
-                out.append(ActionResult(f"{turn_id}/{n}", snapshot.epoch, snapshot.agent, call.tool, cls, "done",
-                                        None, dict(self.seen)))
-                continue
-            name = call.args.get("waypoint") or call.tool
-            self.log.append(("go", name))
-            status, reason = self.outcome.get(name, ("done", None))
-            out.append(ActionResult(f"{turn_id}/{n}", snapshot.epoch, snapshot.agent, call.tool, cls, status, reason,
-                                    dict(call.args)))
-        return out
-
-    def say(self, turn_id, epoch, text, voice=None, emotion=None):
-        speech_id = f"sp{len([row for row in self.log if row[0] == 'say']) + 1}"
-        self.log.append(("say", text))
-        if self.speech == "at_once":
-            asyncio.get_running_loop().call_soon(self.engine.speech_ended, speech_id, len(text))
-        else:
-            self.sounding.append((speech_id, text))
-        return speech_id
-
-    def finish(self):
-        while self.sounding:
-            speech_id, text = self.sounding.pop(0)
-            self.engine.speech_ended(speech_id, len(text))
-
-    def stage(self, turn_id, epoch, stage, status, reason="", **kwargs):
-        self.stages.append((turn_id, stage, status, kwargs.get("source", "")))
-
-    def cancel_speech(self, epoch, reason, boundary="as_requested"):
-        while self.sounding:
-            self.engine.speech_ended(self.sounding.pop(0)[0], 0)
-
-    def stop_perform(self, how):
-        return False
-
-    def intent(self, turn_id, epoch, kind):
-        self.log.append(("intent", kind))
-
-    def perform(self, turn_id, epoch, perf, edit):
-        return None
-
-
-def engine_for(ports, session=None):
-    ids = iter(f"t{n}" for n in range(1, 100))
-    engine = TurnEngine(session or Session("personality"), ports, system_prompt="Ты робот.", new_id=lambda: next(ids))
-    ports.engine = engine
-    return engine
-
-
 def drive(ports, text=ERRAND, session=None):
     async def main():
         engine = engine_for(ports, session)
@@ -281,22 +210,6 @@ def drive(ports, text=ERRAND, session=None):
         return engine, agg
 
     return asyncio.run(main())
-
-
-async def until(check, ticks=400):
-    for _ in range(ticks):
-        if check():
-            return True
-        await asyncio.sleep(0.005)
-    return False
-
-
-def look():
-    return Answer(parse({"actions": [{"tool": LOOK}]}), "stub")
-
-
-def words(text):
-    return Answer(parse({"speech": text}), "stub")
 
 
 PLAN = "Еду на кафедру, гляну Фёдора Ивановича."
@@ -491,21 +404,6 @@ def test_next_turn_of_a_person_sees_the_note_and_the_words_of_the_stop():
 
 
 # --- проверка команды в ходе остановки: как её судит мост --------------------------------------------------------
-
-
-class Checked(Ports):
-    """Заготовка проходит проверку моста, как на роботе: форма хода - текущая, тулы - срез этого хода. Нарушения
-    ходов копятся в ``judged`` по порядку вызовов модели; невалидный ответ заменяется честным молчанием."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.judged = []
-
-    async def ask(self, messages, tools, timeout_s):
-        answer = await super().ask(messages, tools, timeout_s)
-        checked = validate(answer.result, self.asked[-1][1], SimpleNamespace(agent="personality"))
-        self.judged.append([] if isinstance(checked, Command) else [v.reason for v in checked.all])
-        return Answer(checked if isinstance(checked, Command) else Command(speech="Не понял."), "stub")
 
 
 def stop_verdict(said):
