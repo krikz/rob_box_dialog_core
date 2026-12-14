@@ -107,7 +107,7 @@ from rob_box_dialog import action_chain
 from rob_box_dialog.address import GREETING_WAKE, VOICE, WORDLESS, Addressed
 from rob_box_dialog.agents import agent_spec, allows_tier1, tools_for
 from rob_box_dialog.command import (Command, Expression, Form, Invalid, Performance, Result, ToolCall, current_form,
-                                    explain, fit_speech, loud_actions, turn_form)
+                                    explain, fit_speech, loud_actions, plans_trip, turn_form)
 from rob_box_dialog.context import build_context
 from rob_box_dialog.deadline import TIMEOUT_PHRASE, DeadlineExpired, ProviderFailed, TurnDeadline, latency_line
 from rob_box_dialog.execute import full_wait, promising, wait_s
@@ -289,6 +289,7 @@ class _Turn:
     replacing: bool = False  # ход заказал новую музыку, пока играла прежняя (#4313): фразы ожидания - по этому факту
     waiting: str = "llm"  # чего ждёт ход: ответа LLM или события владельца (класс действия) — фразы В31
     promising: bool = False  # ход ждёт окно старта поездки: «Еду к точке …» скажет исход, не промежуточная фраза (#5632)
+    trip_voiced: bool = False  # речь модели сказана планом поездки: обещание кода «Еду к точке …» не звучит (#5789)
     retried: int = 0  # повторы модели за ответ не тот (``VIOLATION_SILENT_ANSWER``, ``…_REMOTE_OWED``)
     pushed: int = 0  # повторы за словами на последней итерации (``SPEECH_PUSHES_MAX``)
     expression: Optional[Expression] = None  # экспрессия исполненной команды — красит рефлекс ``done``
@@ -2176,6 +2177,31 @@ def promises_trip(actions: Sequence[ToolCall]) -> bool:
     return promising() and any(a.tool in kn.LATE_SPOKEN_TOOLS for a in actions)
 
 
+def voice_trip_plan(engine: "TurnEngine", turn: _Turn, cmd: Command, runnable: Sequence[ToolCall]) -> Command:
+    """Речь модели рядом с одной поездкой (``command.plans_trip``) звучит сразу, до вызова тула: это план поездки
+    («Еду в деканат.»), а не слова о сделанном (rob_box_project#5789). Обещание кода «Еду к точке …» после окна
+    старта тогда не звучит (:func:`unsaid_trips`) - оно уже сказано; отказ за окно старта («Не знаю точку …») и
+    поздний итог («Приехал на точку …») говорит код, как раньше. Возвращает команду без сказанной речи. У агента с
+    текстовым каналом речь - текст в чат рядом с фразой кода: там ничего не меняется. Поездка в этом ходе уже
+    исполнена (повтор, :func:`unrepeated`) - плана нет."""
+    if (engine.session.snapshot.agent == kn.TEXT_CHANNEL_AGENT or not plans_trip(cmd)
+            or not any(call.tool in kn.LATE_SPOKEN_TOOLS for call in runnable)):
+        return cmd
+    engine._say(turn, cmd.speech, cmd.voice, cmd.expression.emotion)
+    turn.trip_voiced = True
+    return replace(cmd, speech=None)
+
+
+def unsaid_trips(turn: _Turn, results: Sequence[ActionResult]) -> Sequence[ActionResult]:
+    """Исходы без обещания поездки (``pending`` тула ``LATE_SPOKEN_TOOLS``), которое ход уже сказал речью модели
+    (``_Turn.trip_voiced``): «Еду в деканат.» и следом «Еду к точке деканат.» - одно и то же дважды. Речь модели
+    прозвучала - значит, и простой успех тихого действия рядом молчит, как рядом с любой звучащей речью
+    (``respond.audible``)."""
+    if not turn.trip_voiced:
+        return results
+    return [r for r in audible(results, True) if not (r.status == "pending" and r.tool in kn.LATE_SPOKEN_TOOLS)]
+
+
 def close_passed(engine: "TurnEngine", turn: _Turn, cmd: Command) -> None:
     """Модель выбрала промолчать (``passed``). Решение Шифу 22.10: на адресованную реплику (вейк, окно ответа,
     Telegram) молчать нельзя — код мычит; ``passed`` из бэклога (подхват накопленного) — тихо."""
@@ -2812,6 +2838,7 @@ class TurnEngine:
             start_chain(self, turn, fresh, runnable, snap)
             return None
         note_owed(turn, runnable)
+        fresh = voice_trip_plan(self, turn, fresh, runnable)  # «Еду в деканат.» звучит до поездки, не после (#5789)
         results = await self._execute(turn, runnable, snap)
         if self._stale(turn, "results"):
             return None
@@ -2830,8 +2857,8 @@ class TurnEngine:
         (:func:`_close_unread`), без грусти, если это ответ по данным (:func:`query_emotion`)."""
         turn.expression = command_face(cmd.expression, results, turn.text, earlier=turn.expression,
                                        wake_words=turn.wake_words)
-        outcome = _spoken_outcome(
-            cmd, unsaid_stops(turn, results), self.session.snapshot.agent, self.log.performing(), turn.text)
+        outcome = _spoken_outcome(cmd, unsaid_trips(turn, unsaid_stops(turn, results)), self.session.snapshot.agent,
+                                  self.log.performing(), turn.text)
         outcome = replace_timeout_outcome(self, turn, results, outcome)  # прежний сет звучит - не «не заиграла» (#4479)
         if outcome:  # провал - грустно, вопрос тула («Удалить «X»?») - эмоцией вопроса, иначе лицом модели
             self._say(turn, outcome, None, outcome_emotion(results, cmd.expression.emotion))

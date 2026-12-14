@@ -39,7 +39,7 @@ from rob_box_dialog import action_chain
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import (NOT_RUN, Busy, Command, Expression, Invalid, Result, current_form, explain,
                                     fit_speech, form_schema, is_empty, is_query_data, loud_actions, overlong_only,
-                                    parse, to_args, validate, words_only)
+                                    parse, plans_trip, to_args, validate, words_only)
 from rob_box_dialog.command import ToolCall as CommandCall
 from rob_box_dialog.degrade import CommandMode, select_mode
 from rob_box_dialog.speech_channel import FieldChannel, ModeRequest
@@ -293,10 +293,11 @@ def model_call(result: Result) -> Optional[ToolCall]:
 def _dropped_speech(cmd: Optional[Command], actions: Sequence[str]) -> str:
     """Речь команды, которая не прозвучит: рядом громкое действие (с тихим ``QUIET_WITH_SPEECH_TOOLS`` она звучит,
     #4320), и команда не вереница - речь вереницы звучит планом до шагов (ADR-0165 §3; стенд 14.12.2026: строка лога
-    писала ``speech_dropped=1`` про план «Объеду три точки…», который робот сказал). Иначе - пусто."""
+    писала ``speech_dropped=1`` про план «Объеду три точки…», который робот сказал) - и не план одной поездки
+    (``command.plans_trip``, rob_box_project#5789). Иначе - пусто."""
     if cmd is None or not cmd.speech or not actions or not loud_actions(cmd):
         return ""
-    return "" if action_chain.runs_as_chain(cmd.actions) else cmd.speech
+    return "" if action_chain.runs_as_chain(cmd.actions) or plans_trip(cmd) else cmd.speech
 
 
 def _stops_note(cmd: Optional[Command]) -> str:
