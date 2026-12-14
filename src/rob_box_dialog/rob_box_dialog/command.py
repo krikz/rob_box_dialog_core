@@ -867,6 +867,17 @@ def loud_actions(cmd: Command) -> Tuple[ToolCall, ...]:
     return tuple(a for a in cmd.actions if a.tool not in kn.QUIET_WITH_SPEECH_TOOLS)
 
 
+def plans_trip(cmd: Command) -> bool:
+    """``speech`` рядом с одной поездкой к цели (``knowledge.LATE_SPOKEN_TOOLS``) - её короткий план: «Еду в
+    деканат.» звучит сразу, до поездки, как план вереницы до шагов, а не отбивается как речь при действиях
+    (rob_box_project#5789, сеанс владельца на стенде этажа 14.12.2026: так модель отвечала на каждую вторую простую
+    команду поездки, код отбивал ответ ``speech_with_actions``, спрашивал заново и сам говорил «Еду к точке
+    деканат.» - через 4,8 с после реплики вместо 1,7 с). Поездка - единственное громкое действие команды; со словами
+    остановки (``ToolCall.say``) команда и так вереница."""
+    loud = loud_actions(cmd)
+    return bool(cmd.speech and len(loud) == 1 and loud[0].tool in kn.LATE_SPOKEN_TOOLS and not loud[0].say)
+
+
 def _salvage(cmd: Command, available: Collection[str], agent: str) -> Tuple[ToolCall, ...]:
     """Действия отвергнутой команды, валидные по одному: тул виден, аргументы по схеме, не ``query`` (данные некому
     вернуть)."""
@@ -1177,9 +1188,10 @@ def _check_speech_with_actions(cmd: Command, agent: str) -> None:
 
 def _speech_is_dropped(cmd: Command, agent: str) -> bool:
     """``speech`` команды не прозвучит: рядом громкие действия без ``perform`` (:func:`_check_speech_with_actions`).
-    Вереница (``action_chain.runs_as_chain``) - исключение: её ``speech`` звучит до шагов как план (ADR-0165 §3)."""
+    Вереница (``action_chain.runs_as_chain``) - исключение: её ``speech`` звучит до шагов как план (ADR-0165 §3).
+    Одна поездка - тоже: речь рядом с ней звучит до поездки как её план (:func:`plans_trip`)."""
     return bool(cmd.speech and loud_actions(cmd) and cmd.perform is None and agent != kn.TEXT_CHANNEL_AGENT
-                and not action_chain.runs_as_chain(cmd.actions))
+                and not action_chain.runs_as_chain(cmd.actions) and not plans_trip(cmd))
 
 
 def _check_promises(cmd: Command, agent: str, form: Form) -> None:
@@ -1280,8 +1292,9 @@ def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy()) -> None:
     что сделали бы слова правдой. Речь, что не прозвучит (:func:`_speech_is_dropped`), ничего не утверждает."""
     if _speech_is_dropped(cmd, agent):
         return
-    # план вереницы звучит до шагов: «удалил» в нём - неправда, даже если тул в команде есть (ADR-0165 §3, §9.1)
-    chain = action_chain.runs_as_chain(cmd.actions)
+    # план вереницы звучит до шагов: «удалил» в нём - неправда, даже если тул в команде есть (ADR-0165 §3, §9.1);
+    # план одной поездки - так же: «Приехал в деканат.» до поездки - неправда (rob_box_project#5789)
+    chain = action_chain.runs_as_chain(cmd.actions) or plans_trip(cmd)
     # «еду» планом вереницы с поездкой законно; в веренице без единого тула движения - те же слова без действия
     going = unkept_going_claims(cmd, busy.driving)
     broken = (action_chain.plan_claims(cmd.speech) or going) if chain else unkept_done_claims(cmd, busy.driving)
