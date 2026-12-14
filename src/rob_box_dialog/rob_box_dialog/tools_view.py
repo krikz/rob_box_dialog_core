@@ -348,8 +348,7 @@ def _driven(drive: bool) -> Tuple[str, ...]:
 
 def available_tools(snapshot: SessionSnapshot, caps: Optional[Any] = None, agent: str = "personality",
                     text: str = "", carry: Sequence[str] = (),
-                    asked: Sequence[str] = (), moving: bool = False,
-                    at_stop: bool = False) -> Tuple[ToolCatalogEntry, ...]:
+                    asked: Sequence[str] = (), moving: bool = False) -> Tuple[ToolCatalogEntry, ...]:
     """Тулы хода (≤ ``TOOLS_VISIBLE_MAX``) из среза агента: всегда-видимые, затем группы по приоритету.
 
     ``caps`` — возможности провайдера (``tools=False`` — тулов нет вовсе); ``None`` — не известны, тулы есть.
@@ -360,19 +359,15 @@ def available_tools(snapshot: SessionSnapshot, caps: Optional[Any] = None, agent
     Глагол движения в реплике (:func:`motion_named`) ставит тулы движения своей группы туда же, перед группами: на
     «поезжай к лестнице, потом включи музыку» группа музыки (6 схем) занимала срез целиком, поездки в нём не было, и
     музыка заиграла на месте (стенд этажа 14.12.2026, 12:34:56Z, rob_box_project#5756).
-    ``at_stop`` — ход остановки маршрута (``knowledge.STOP_SOURCE``, rob_box_project#5756 шаг 2): тулы зрения
-    ``knowledge.STOP_TURN_TOOLS`` стоят сразу за всегда-видимыми (поручение «глянь, там ли …» по словам их не
-    открывает), а тулов движения в срезе нет при любых словах поручения: дальше везёт маршрут, а не этот ход.
     """
     if snapshot.top("Silence") is not None or (caps is not None and not getattr(caps, "tools", True)):
         return ()
     allowed = set(tools_for(agent_spec(agent), snapshot.owners)) | set(kn.SPEECH_CHANNEL_TOOLS)
     names: List[str] = []
-    drive = motion_named(text) and not at_stop
+    drive = motion_named(text)
     grouped = tuple(t for g in groups_for(snapshot, text, carry, asked, agent) for t in kn.TOOL_GROUPS[g].tools)
     on_the_way = (kn.STOP_TOOL,) if moving else ()
-    seeing = kn.STOP_TURN_TOOLS if at_stop else ()
-    for name in kn.TOOLS_ALWAYS + seeing + on_the_way + _driven(drive) + kn.ALOUD_TOOLS + grouped:
+    for name in kn.TOOLS_ALWAYS + on_the_way + _driven(drive) + kn.ALOUD_TOOLS + grouped:
         if name in kn.MOTION_TOOLS and not drive:
             continue
         if name in allowed and name not in names and len(names) < kn.TOOLS_VISIBLE_MAX:
@@ -380,7 +375,26 @@ def available_tools(snapshot: SessionSnapshot, caps: Optional[Any] = None, agent
     return tuple(get_tool(name) for name in names)
 
 
+def stop_slice(offered: Sequence[ToolCatalogEntry], snapshot: SessionSnapshot,
+               agent: str = "personality") -> Tuple[ToolCatalogEntry, ...]:
+    """Срез хода остановки маршрута (``knowledge.STOP_SOURCE``, rob_box_project#5756 шаг 2) из среза хода
+    ``offered``: тулы зрения ``knowledge.STOP_TURN_TOOLS`` стоят сразу за всегда-видимыми (поручение «глянь, там ли
+    …» по словам их не открывает), а тулов движения нет при любых словах поручения: дальше везёт маршрут, а не этот
+    ход. Не больше ``TOOLS_VISIBLE_MAX``: лишнее уходит с хвоста. Пустой срез (тишина, провайдер без тулов) остаётся
+    пустым. Отдельная функция, а не параметр :func:`available_tools`: его подпись - шов, который подменяют стенды
+    вариантов понимания (``scripts/dialog/understanding_variants.py`` робота)."""
+    if not offered:
+        return ()
+    allowed = set(tools_for(agent_spec(agent), snapshot.owners))
+    still = [tool.name for tool in offered if tool.name not in kn.MOTION_TOOLS]
+    seeing = [name for name in kn.STOP_TURN_TOOLS if name in allowed]
+    head = [name for name in still if name in kn.TOOLS_ALWAYS]
+    rest = [name for name in still if name not in kn.TOOLS_ALWAYS and name not in seeing]
+    names = (head + seeing + rest)[:kn.TOOLS_VISIBLE_MAX]
+    return tuple(get_tool(name) for name in names)
+
+
 __all__ = ["asked_groups", "available_tools", "catalogs_asked", "command_groups", "face_asked", "groups_for",
            "library_asked", "motion_led", "motion_named", "motion_refusal", "music_asked", "needs_words", "requested_groups",
-           "robot_asked", "show_asked", "silence_asked", "silent_asked", "speech_asked", "voice_asked",
+           "robot_asked", "show_asked", "silence_asked", "silent_asked", "speech_asked", "stop_slice", "voice_asked",
            "voice_named", "widen_for"]

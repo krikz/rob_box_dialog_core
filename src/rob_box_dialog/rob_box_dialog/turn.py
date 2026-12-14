@@ -125,7 +125,8 @@ from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
 from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form,
                                   music_stop_claimed, same_stop_rest)
 from rob_box_dialog.tools_view import (abilities_asked, available_tools, catalogs_asked, library_asked, music_asked,
-                                       needs_words, robot_asked, show_asked, speech_asked, voice_asked, voice_named)
+                                       needs_words, robot_asked, show_asked, speech_asked, stop_slice, voice_asked,
+                                       voice_named)
 from rob_box_dialog.turn_log import (PERFORM_STARTED, SPEECH_OVER, SPEECH_SOUNDING, TOOL, USER, TurnAggregate,
                                      TurnLog, note_started, pending_fillers, phrase_label, results_of, speaker_label,
                                      speech_state)
@@ -2372,6 +2373,12 @@ async def speech_out(engine: "TurnEngine", chain_run: ChainRun, speech_id: str, 
     return waited, sounded
 
 
+def stop_tools(turn: _Turn, offered: Sequence[Any], snap: SessionSnapshot) -> Sequence[Any]:
+    """Срез тулов хода: у хода остановки (``knowledge.STOP_SOURCE``) - ``tools_view.stop_slice`` поверх обычного
+    среза, у остальных - как есть."""
+    return stop_slice(offered, snap, snap.agent) if turn.source == kn.STOP_SOURCE else offered
+
+
 def stop_note(step: "action_chain.Step") -> str:
     """Реплика хода остановки - пометка кода (``knowledge.STOP_NOTE``): куда приехал (имя точки из вызова) и что
     модель себе поручила. Слов человека в таком ходе нет."""
@@ -2384,7 +2391,7 @@ async def brief_at_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action
     кафедры, глянь, Фёдор Иванович там? если там - передай, чтобы он шёл сюда»): шаг сделан - робот приехал, и модель
     получает ход, в котором реплика - пометка кода :func:`stop_note`, а не слова человека. Ход обычный (срок, проверка
     команды, запросы данных, речь), со своими отличиями: в срезе всегда тулы зрения и нет движения
-    (``tools_view.available_tools``), Tier-1 и вопрос тула по пометке не разбираются, промолчать можно
+    (``tools_view.stop_slice``), Tier-1 и вопрос тула по пометке не разбираются, промолчать можно
     (:func:`may_pass`). Собеседник хода по правам - тот, кто дал задание. Следующий шаг вереницы ждёт, пока слова хода
     отзвучат (:func:`speech_out`). Вереницу погасили или тишина (В4) - хода нет. ``True`` - ход что-то сказал: итог
     вереницы такую остановку сделанной не перечисляет."""
@@ -2864,8 +2871,8 @@ class TurnEngine:
         carry = self._carry[1] if self._carry[0] == turn.source else ()
         offered = available_tools(snap, None, snap.agent, turn.text, carry=carry,
                                   asked=tool_ask.asked_tools(self.session),
-                                  moving=bool(trips_in_flight(self._ports)),
-                                  at_stop=turn.source == kn.STOP_SOURCE)
+                                  moving=bool(trips_in_flight(self._ports)))
+        offered = stop_tools(turn, offered, snap)  # ход остановки: зрение есть всегда, движения нет (#5756)
         tools = form_tools(offered, current_form(), snap.agent, snap.owners)
         messages: List[Any] = self._messages(turn, snap)
         if await read_memory_condition(self, turn, snap, messages):

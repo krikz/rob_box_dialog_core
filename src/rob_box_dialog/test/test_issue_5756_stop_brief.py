@@ -22,7 +22,7 @@ from rob_box_dialog.address import VOICE, Addressed
 from rob_box_dialog.command import Command, Invalid, ToolCall, parse, validate
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session
-from rob_box_dialog.tools_view import available_tools
+from rob_box_dialog.tools_view import available_tools, stop_slice
 from rob_box_dialog.turn import Answer, TurnEngine, settle, stop_note
 
 TRIP, SPEAK, LOOK = "navigate_to_waypoint", kn.SPEECH_CHANNEL_TOOLS[0], kn.STOP_TURN_TOOLS[0]
@@ -160,10 +160,38 @@ def names(tools):
 def test_stop_turn_always_sees_the_camera_and_never_the_wheels():
     snap = Session("personality").snapshot
     note = kn.STOP_NOTE.format(place="кафедра", brief="поезжай обратно и возвращайся, как увидишь его")
-    seen = names(available_tools(snap, None, "personality", note, at_stop=True))
+    usual = available_tools(snap, None, "personality", note)
+    assert set(names(usual)) & set(kn.MOTION_TOOLS), "слова поручения открыли обычному срезу движение"
+    seen = names(stop_slice(usual, snap, "personality"))
     assert set(kn.STOP_TURN_TOOLS) <= set(seen) and SPEAK in seen
     assert not set(seen) & set(kn.MOTION_TOOLS), "дальше везёт маршрут, а не ход остановки"
-    assert len(seen) <= kn.TOOLS_VISIBLE_MAX
+    always = [name for name in seen if name in kn.TOOLS_ALWAYS]
+    assert seen[:len(always) + len(kn.STOP_TURN_TOOLS)] == always + list(kn.STOP_TURN_TOOLS), "зрение - сразу за всегда-видимыми"
+
+
+def test_stop_slice_keeps_the_limit_and_an_empty_slice_empty():
+    snap = Session("personality").snapshot
+    crowded = available_tools(snap, None, "personality", "включи музыку погромче и расскажи, что ты видишь")
+    assert len(crowded) == kn.TOOLS_VISIBLE_MAX, "срез хода полон - зрению нужно место"
+    seen = names(stop_slice(crowded, snap, "personality"))
+    assert len(seen) <= kn.TOOLS_VISIBLE_MAX and set(kn.STOP_TURN_TOOLS) <= set(seen)
+    assert stop_slice((), snap, "personality") == ()
+
+
+def test_camera_already_in_the_slice_moves_forward_and_is_not_doubled():
+    snap = Session("personality").snapshot
+    usual = names(available_tools(snap, None, "personality", "привет"))
+    assert LOOK in usual and usual.index(LOOK) > len(kn.TOOLS_ALWAYS), "зрение в обычном срезе есть, но не впереди"
+    seen = names(stop_slice(available_tools(snap, None, "personality", "привет"), snap, "personality"))
+    assert sorted(seen) == sorted(usual), "тул зрения, уже бывший в срезе, не двоится, остальные на месте"
+    assert seen.index(LOOK) == len([name for name in seen if name in kn.TOOLS_ALWAYS])
+
+
+def test_stop_slice_does_not_invent_the_camera_for_a_product_without_it(neutral_core):
+    snap = Session("personality").snapshot
+    usual = available_tools(snap, None, "personality", "привет")
+    assert names(usual) == [SPEAK], "у ядра без профиля тулов продукта нет - в срезе один канал речи"
+    assert names(stop_slice(usual, snap, "personality")) == [SPEAK]
 
 
 def test_usual_turn_with_the_same_words_is_sliced_as_before():
