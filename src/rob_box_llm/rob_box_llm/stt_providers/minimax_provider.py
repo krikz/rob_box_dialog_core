@@ -7,9 +7,11 @@
 
 Исходник добавлял MiniMax Speech-to-Text как новый ``STTProvider``-совместимый адаптер к
 STT-цепочке робота. Контракт ``transcribe()`` + ``MiniMaxSTT*Error`` + ``ensure_wav_container`` —
-ровно то, что использует хост колонки (``rob_box_station/scripts/station_stt.py``). Цепочка
-``select_recognition`` и ошибки ``STTAuthError``/``STTQuotaError`` из ``rob_box_voice.stt_fallback``
-в ядро НЕ переносятся: их держит робот (там импорт остаётся прежним):
+ровно то, что использует хост колонки (``rob_box_station/scripts/station_stt.py``) и узел распознавания
+робота (``rob_box_voice.stt_node``: ``transcribe(audio, language=)`` - язык фразы для грипа, rob_box_project#4932;
+своей копии провайдера у робота больше нет). Цепочка ``select_recognition`` и ошибки
+``STTAuthError``/``STTQuotaError`` из ``rob_box_voice.stt_fallback`` в ядро НЕ переносятся: их держит робот,
+``MiniMaxSTT*Error`` в них переводит сам узел:
 
 * ``name: str``                        — provider tag for metrics/logs
 * ``recognize(audio_bytes) -> str | None`` — return text or ``None`` on failure
@@ -479,12 +481,17 @@ class MiniMaxSTTProvider:
             return None
         return response.text
 
-    def transcribe(self, audio_bytes: bytes) -> MiniMaxSTTResponse:
+    def transcribe(
+        self, audio_bytes: bytes, language: Optional[str] = None
+    ) -> MiniMaxSTTResponse:
         """POST ``audio_bytes`` to MiniMax and return the parsed response.
 
         Raises :class:`MiniMaxSTTError` subclasses on failure. The
         :meth:`recognize` wrapper downgrades these to ``None`` so the
         STT chain can keep flowing.
+
+        ``language`` — код этой фразы (грип робота, rob_box_project#4932: узел распознавания робота берёт провайдер
+        из ядра). ``None`` оставляет язык, с которым создан клиент.
         """
         if not audio_bytes:
             raise MiniMaxSTTError("audio_bytes is empty")
@@ -501,8 +508,9 @@ class MiniMaxSTTProvider:
             "model": self._model,
             "response_format": "json",
         }
-        if self._language:
-            data["language"] = self._language
+        call_language = self._language if language is None else language
+        if call_language:
+            data["language"] = call_language
 
         headers = {"Authorization": f"Bearer {self._api_key}"}
 

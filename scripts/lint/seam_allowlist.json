@@ -1,7 +1,6 @@
 {
   "version": 1,
   "publishers_without_local_subscriber": {
-    "/dialog/mind": "#5895: лента «что в голове у робота» (src/rob_box_voice/rob_box_voice/core/mind_feed.py) — издают dialog_node и avatar_supervisor; потребитель — экран мостика (rob_box_quest, vector4) через белый список шлюза площадки, до него — `ros2 topic echo /dialog/mind`. Запись удалить, когда экран влит в монорепо (как и там). Издатели — в чекауте робота; гард ядра видит их после наложения чекаута (rob_box_project#5901).",
     "/diff_drive_controller/cmd_vel_unstamped": "Подписчик — diff_drive_controller (ros2_controllers, внешний C++), вход моторов; на роботе в него пишет twist_mux (docker/main/scripts/twist_mux/start_twist_mux.sh). Публикует ещё замер привода сима src/rob_box_sim/rob_box_sim/turn_calibration.py (#4495): только в контейнере gazebo, где контроллер — Gazebo.",
     "/cmd_vel_voice": "Потребитель — twist_mux (внешний скомпилированный ROS2-узел, не Python/не в src/), арбитрирует источники скорости. Конфиг: docker/main/config/twist_mux/twist_mux.yaml.",
     "/cmd_vel_web": "Потребитель — twist_mux, см. /cmd_vel_voice. Конфиг: docker/main/config/twist_mux/twist_mux.yaml (topic: cmd_vel_web).",
