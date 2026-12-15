@@ -123,6 +123,24 @@ def test_transcribe_success():
     assert client.calls[0]["files"]["file"][0] == "audio.wav"
 
 
+def test_transcribe_language_per_call_overrides_the_client_language():
+    """Язык фразы (грип робота, rob_box_project#4932): ``language=`` этого вызова берёт верх над языком клиента;
+    ``None`` оставляет язык клиента; без языка у клиента и вызова поля нет вовсе."""
+    client = _Client(200, {"text": "hello"})
+    provider = MiniMaxSTTProvider(api_key="test-key", language="ru")
+    provider._client = client
+    provider.transcribe(SILENCE, language="en")
+    provider.transcribe(SILENCE)
+    assert [call["data"].get("language") for call in client.calls] == ["en", "ru"]
+    bare_client = _Client(200, {"text": "hello"})
+    bare = MiniMaxSTTProvider(api_key="test-key", language=None)
+    bare._client = bare_client
+    bare.transcribe(SILENCE)
+    bare.transcribe(SILENCE, language="kk")
+    assert ["language" in call["data"] for call in bare_client.calls] == [False, True]
+    assert bare_client.calls[1]["data"]["language"] == "kk"
+
+
 def test_transcribe_typed_errors():
     with pytest.raises(MiniMaxSTTAuthError):
         _provider(_Client(401, {"error": "x"})).transcribe(SILENCE)
