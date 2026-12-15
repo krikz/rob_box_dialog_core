@@ -61,6 +61,7 @@
     "~/scene": "Отладочный вход face_node (src/rob_box_animations/rob_box_animations/face_node.py): оператор показывает сцену руками — `ros2 topic pub --once /face_node/scene std_msgs/msg/String \"{data: 'happy:5'}\"`. Писателя в коде нет и не будет."
   },
   "action_tools_without_event_source": {
+    "personality_task": "Публикация синхронная: сам тул (rob_box_mcp_tools/tools/personality_task.py) после «да» оператора отдаёт задание личности репликой оператора в /voice/stt/utterance, фразу «Отправил личности задание (N знаков).» строит по этому факту. Владельца со своим событием нет; как идёт задание - доска задач /dialog/tasks (#5917).",
     "topic_publish": "Публикация синхронная: сам тул (rob_box_mcp_tools/topic_publish.py) публикует и в том же вызове читает у издателя число сопоставленных подписчиков, фразу «Опубликовал … подписчиков N» строит по этому факту. Отдельного владельца со своим событием нет, ждать нечего (#4516)."
   }
 }
