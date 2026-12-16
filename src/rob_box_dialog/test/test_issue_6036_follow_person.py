@@ -23,7 +23,7 @@ from rob_box_dialog.execute import wait_s
 from rob_box_dialog.owners import OWNERS, owner_of
 from rob_box_dialog.respond import ActionResult, phrase_from_result, phrase_key
 from rob_box_dialog.session import SessionSnapshot
-from rob_box_dialog.tools_view import _driven, available_tools, groups_for, motion_named
+from rob_box_dialog.tools_view import _driven, available_tools, follow_named, groups_for, motion_named
 from rob_box_dialog.turn import trip_view
 from test_issue_5632_long_trips import SNAP, WINDOW_S, Ports, Trips, _answer, _engine, _settled, _texts
 
@@ -80,9 +80,17 @@ def test_follow_is_a_motion_by_the_persons_words_with_a_late_outcome():
     "следуйте за мной", "последуй за Васей", "можешь следовать за мной",
 ])
 def test_follow_words_put_the_tool_into_the_slice_before_the_groups(text):
-    assert motion_named(text)
+    assert motion_named(text) and follow_named(text)
     assert kn.MOTION_GROUP in groups_for(_snap(), text)
-    assert FOLLOW in _driven(True) and FOLLOW not in _driven(False)
+    assert FOLLOW in _driven(True, follow=True) and FOLLOW not in _driven(False, follow=True)
+
+
+@pytest.mark.parametrize("text", ["поезжай к лестнице, потом включи музыку", "подъедь ко мне", "едь в точку зал"])
+def test_a_trip_without_following_words_leaves_the_follow_at_the_tail(text):
+    """Слежение перед группами - только по просьбе ехать следом: иначе на «поезжай …, потом включи музыку» оно заняло бы
+    место заказа музыки (срез не больше 12 тулов)."""
+    assert motion_named(text) and not follow_named(text)
+    assert FOLLOW not in _driven(True, follow_named(text)) and kn.APPROACH_TOOL in _driven(True)
 
 
 @pytest.mark.parametrize("text", [
@@ -288,6 +296,15 @@ def follow_visible(monkeypatch):
     """Тул в срезе голоса, как у робота после включения (в каталоге пакета он пока скрыт, как в каталоге робота)."""
     tools_for = tools_view.tools_for
     monkeypatch.setattr(tools_view, "tools_for", lambda spec, owners=None: (*tools_for(spec, owners), FOLLOW))
+
+
+def test_with_the_follow_visible_a_trip_and_music_keep_their_places(follow_visible):
+    """Каталог робота показывает слежение (после включения): срез «поезжай к лестнице, потом включи музыку» - с поездкой
+    и заказом музыки; «иди за мной» - со слежением перед группами."""
+    trip = [tool.name for tool in available_tools(_snap(), text="Робот, поезжай к лестнице, потом включи музыку")]
+    assert {"navigate_to_waypoint", "request_music"} <= set(trip) and len(trip) <= kn.TOOLS_VISIBLE_MAX
+    follow_me = [tool.name for tool in available_tools(_snap(), text="Робот, иди за мной и включи музыку")]
+    assert FOLLOW in follow_me and follow_me.index(FOLLOW) < follow_me.index("stop_music")
 
 
 def test_follow_me_says_going_at_once_and_the_loss_when_it_happens(follow_visible):
