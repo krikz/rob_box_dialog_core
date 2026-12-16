@@ -35,9 +35,17 @@ def asked(text: str, words: kn.RepeatWords) -> bool:
     return found
 
 
-def active(snapshot: SessionSnapshot) -> bool:
-    """Режим включён: в сессии есть кадр «наедине»."""
-    return snapshot.top(kn.ALONE_SCENE) is not None
+def active(snapshot: SessionSnapshot, now: Optional[float] = None) -> bool:
+    """Режим включён: в сессии есть кадр «наедине» и (если даны часы) его срок не вышел. Хост ТАРС ``Session.expire``
+    не зовёт - срок проверяется здесь, по часам сессии."""
+    frame = snapshot.top(kn.ALONE_SCENE)
+    return frame is not None and (now is None or frame.ttl_until is None or frame.ttl_until > now)
+
+
+def until(snapshot: SessionSnapshot, now: Optional[float] = None) -> Optional[float]:
+    """Когда режим кончится сам (часы сессии), или ``None`` - режима нет. Для темы режима хоста."""
+    frame = snapshot.top(kn.ALONE_SCENE)
+    return frame.ttl_until if frame is not None and active(snapshot, now) else None
 
 
 def command(text: str, snapshot: SessionSnapshot) -> Optional[str]:
@@ -57,8 +65,12 @@ def apply(session: Session, kind: str) -> None:
 
 
 def touch(session: Session) -> None:
-    """Адресованная реплика в режиме продлевает его срок; режима нет - ничего (события сессии нет)."""
-    session.arm_scene(kn.ALONE_SCENE, kn.ALONE_IDLE_S)
+    """Адресованная реплика в режиме продлевает его срок. Срок вышел, а кадр хост не снял - снять, а не оживить
+    режим через час тишины; режима нет - ничего (события сессии нет)."""
+    if active(session.snapshot, session.now()):
+        session.arm_scene(kn.ALONE_SCENE, kn.ALONE_IDLE_S)
+    else:
+        session.pop_scene(kn.ALONE_SCENE)
 
 
-__all__ = ["active", "apply", "asked", "command", "touch"]
+__all__ = ["active", "apply", "asked", "command", "touch", "until"]

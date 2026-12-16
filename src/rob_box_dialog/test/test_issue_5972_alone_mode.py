@@ -136,3 +136,21 @@ def test_entry_inside_the_mode_keeps_one_frame():
     _run(engine, "мы наедине")
     _run(engine, "мы одни")
     assert [f.kind for f in session.snapshot.scenes].count(kn.ALONE_SCENE) == 1
+
+
+
+def test_a_turn_after_the_silence_does_not_revive_the_mode_without_expire():
+    """Хост ТАРС ``Session.expire`` не зовёт: через 10 минут тишины кадр ещё лежит - реплика его снимает, а не
+    продлевает, и тема режима (``alone.until``) уже «выключен»."""
+    clock = Clock()
+    session, make = _operator(clock)
+    ports = Ports([Answer(Command(speech="Слушаю."), "fake", 1, 10)])
+    engine = make(ports)
+    _run(engine, "мы наедине")
+    assert alone.until(session.snapshot, clock.now) == clock.now + kn.ALONE_IDLE_S
+
+    clock.now += kn.ALONE_IDLE_S + 1
+    assert not alone.active(session.snapshot, clock.now) and alone.until(session.snapshot, clock.now) is None
+    _run(engine, "который час")
+
+    assert session.snapshot.top(kn.ALONE_SCENE) is None
