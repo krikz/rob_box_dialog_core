@@ -4,6 +4,7 @@ name: "Core CI"
 #
 # Ставит ядро в ЧИСТЫЙ venv (ни ROS, ни src/ в sys.path) на трёх версиях Python и гоняет:
 #   * тесты пакетов ядра против поставленного пакета (и rob_box_music - отдельным шагом, xdist);
+#   * порог покрытия провайдера TTS MiniMax (85%) - на модуле из venv;
 #   * tests/unit/dialog (сухой стенд и консоль: фейковая LLM за настоящим мостом команд) и dry_marathon.py --list;
 #   * тесты гардов (scripts/lint) и сами гарды (scripts/ci/core_guards.sh).
 # 3.10 - Python робота (ROS Humble), 3.11/3.12 - колонка и консоль на Windows.
@@ -89,6 +90,18 @@ jobs:
           ( cd src/rob_box_harness && "$VENV/bin/pytest" -v -p no:cacheprovider --import-mode=importlib \
               -o asyncio_mode=auto test )
           echo "::endgroup::"
+
+      - name: TTS provider coverage gate (minimax_tts >= 85%)
+        # rob_box_project «G: TTS Provider Tests + Coverage» гонял это на копии src/rob_box_llm; копию уберут
+        # (rob_box_project#4932 шаг 3) - порог живёт здесь. Покрытие меряется на модуле из venv (--cov по имени
+        # модуля). Ключи MiniMax пустые: тест утечки ключа в журнал не должен найти настоящий.
+        env:
+          MINIMAX_API_KEY: ""
+          MINIMAX_GROUP_ID: ""
+        run: |
+          "$VENV/bin/python" -m pip install pytest-cov
+          ( cd src/rob_box_llm && "$VENV/bin/pytest" -p no:cacheprovider test -k 'minimax or tts_conformance' \
+              --cov=rob_box_llm.providers.minimax_tts --cov-report=term-missing --cov-fail-under=85 )
 
       - name: Music tests from the installed package
         # rob_box_project#4932: тесты rob_box_music идут здесь - в CI робота копию ядра (и эти тесты) уберут (шаг 3).
