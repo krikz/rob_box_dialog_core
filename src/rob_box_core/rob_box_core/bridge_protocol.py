@@ -759,12 +759,12 @@ COMMANDS: tuple[CommandSpec, ...] = (
         payload=_p({
             "cmd": "face_list",
             "ts_ms": "int",
-            "filter": {"type": "literal", "values": ["today", "all"], "optional": True},
+            "filter": {"type": "literal", "values": ["today", "all", "unnamed"], "optional": True},
             "offset": "int?",
         }),
         subprotocol="any",
         description=(
-            "Список лиц у владельца лиц (`People.srv` OP_LIST): сегодня (по умолчанию) или все. "
+            "Список лиц у владельца лиц (`People.srv` OP_LIST): сегодня (по умолчанию), все или без имени. "
             "offset — номер первой строки страницы (0, 30, 60…; страница — 30 строк владельца, "
             "rob_box_project#6051). Ответ — событие face_list, когда служба ответит (или срок 8 с)."
         ),
