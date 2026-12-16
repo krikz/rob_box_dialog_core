@@ -3,7 +3,7 @@ name: "Core CI"
 # Ядро диалога РОББОКСа (ADR-0167). Перенесено из rob_box_project «G: Dialog Core Package» (ADR-0167 Ш2).
 #
 # Ставит ядро в ЧИСТЫЙ venv (ни ROS, ни src/ в sys.path) на трёх версиях Python и гоняет:
-#   * тесты пакетов ядра против поставленного пакета;
+#   * тесты пакетов ядра против поставленного пакета (и rob_box_music - отдельным шагом, xdist);
 #   * tests/unit/dialog (сухой стенд и консоль: фейковая LLM за настоящим мостом команд) и dry_marathon.py --list;
 #   * тесты гардов (scripts/lint) и сами гарды (scripts/ci/core_guards.sh).
 # 3.10 - Python робота (ROS Humble), 3.11/3.12 - колонка и консоль на Windows.
@@ -89,6 +89,16 @@ jobs:
           ( cd src/rob_box_harness && "$VENV/bin/pytest" -v -p no:cacheprovider --import-mode=importlib \
               -o asyncio_mode=auto test )
           echo "::endgroup::"
+
+      - name: Music tests from the installed package
+        # rob_box_project#4932: тесты rob_box_music идут здесь - в CI робота копию ядра (и эти тесты) уберут (шаг 3).
+        # Из корня репо через -c: каталог пакета не попадает в sys.path ни у pytest, ни у воркеров xdist (`python -c`
+        # кладёт в путь текущий каталог) - код только из venv. test_theme.py берёт библиотеку мелодий
+        # rob_box_mcp_tools, test_sample_pack_catalogs.py - замки resource_pack: это файлы робота с шага overlay.
+        run: |
+          "$VENV/bin/python" -m pip install pytest-xdist
+          ( cd / && "$VENV/bin/python" -c "import rob_box_music as m; assert '/src/' not in m.__file__, m.__file__; print(m.__file__)" )
+          "$VENV/bin/pytest" -c src/rob_box_music/pytest.ini -p no:cacheprovider -n 4 src/rob_box_music/test
 
       - name: Dry stand and console from the installed package
         run: |
