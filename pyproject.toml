@@ -117,7 +117,8 @@ name = "rob-box-dialog-core"
 # 0.7.83: задание личности от ТАРС (rob_box_project#5917, слово владельца 15.12.2026: обсудить задание и подтвердить, либо «сразу кидать»): тул personality_task в каталоге (только оператор), класс action.local, вопрос тула needs_task_confirmation - «да, отправляй» исполняет код (tool_ask); ToolQuestion.direct - слова человека «сразу отправь» в той же реплике: confirm модели не снимается (unconfirmed_by_model); группа слов task («задани», «личност», «поручи»); фразы task.sent / task.kept / local.rejected.*.
 # 0.7.84: раздельные голоса личности и ТАРС в протоколе шлема (rob_box_project, слово владельца 15.12.2026 «я хочу сам менять голос тарсу и личности»): необязательное agent (personality | operator) в set_voice, voice_set_ack, voice_set_nack; operator_voice в voice_list - голос ТАРС, null - говорит голосом личности. Без поля - личность, как раньше.
 # 0.7.85: вид исхода поездки localization_guard (rob_box_project#5379): цель снял сторож локализации (#5912) - «Не доехал до точки {target}: потерял, где нахожусь на карте, — стою.», а не «движение отменили». Поздний итог звучит: тишина своего стопа только у canceled.
-version = "0.7.85"
+# 0.7.86: двадцать фраз со сценами лица (face_scene_cases.json) - данные пакета rob_box_dialog (face_scene.CASES_FILE), а не файл тестов: тест лица робота (rob_box_animations) читает их из стоящего пакета, без копии ядра в чекауте (rob_box_project#4932 шаг 1).
+version = "0.7.86"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
@@ -170,6 +171,7 @@ exclude = ["*.test", "*.test.*"]
 rob_box_mcp_tools = "src/rob_box_mcp_tools/rob_box_mcp_tools"
 
 [tool.setuptools.package-data]
+"rob_box_dialog" = ["data/*.json"]
 "rob_box_dialog.phrases" = ["*.yaml"]
 "rob_box_dialog.prompts" = ["*.txt"]
 "rob_box_harness.core.data" = ["*.yaml"]
