@@ -272,10 +272,13 @@ def motion_led(text: str) -> bool:
     реплики - первым словом после служебных ``MOTION_LEAD_FILLER`` («теперь поедет в аудиторию 207», «а теперь едет на
     кафедру») - и не перед частицей вопроса: «автобус едет в парк» и «едет ли автобус» - не команда. Та же подмена
     словом «есть» (``MOTION_SLIP_FORM``: «теперь есть на кафедру и спроси…») - команда, только когда сразу за ним
-    назван путь (``words.names_where_to``): «есть в столовой кто-нибудь» и «есть хочу» - не езда."""
+    назван путь (``words.names_where_to``): «есть в столовой кто-нибудь» и «есть хочу» - не езда. «За мной!» той же
+    головой (``FOLLOW_LEAD_WORDS``, rob_box_project#6036) - просьба ехать следом; «повторяй за мной» - нет."""
     words = name_tokens(text or "")
     head = next((index for index, word in enumerate(words) if word not in kn.MOTION_LEAD_FILLER), len(words))
     tokens = words[head:]
+    if tuple(tokens[:2]) in kn.FOLLOW_LEAD_WORDS:
+        return True
     if tokens[:1] == (kn.MOTION_SLIP_FORM,):
         return names_where_to(tokens[1:])
     if not tokens or tokens[0] not in kn.MOTION_LEAD_FORMS:
