@@ -23,7 +23,9 @@ from rob_box_dialog.meeting import (
     MeetingGreeter,
     MeetingMarker,
     greet_on_meeting,
+    load_seen,
     parse_meeting_marker,
+    save_seen,
     time_of_day_greeting,
     unprompted_quiet,
 )
@@ -304,3 +306,85 @@ class TestEpithetOnMarker:
         phrase = m.meet(MeetingMarker(encounter_count=3, **base))
         assert phrase is not None and 'Денис' in phrase
         assert 'Бородач' not in phrase
+
+
+
+class TestMemorySurvivesRestart:
+    """15.12.2026: «Сколько лет, сколько зим» Денчику после каждого перезапуска ``voice-assistant`` (07:49, 09:24, 12:19,
+    13:47 — через 1,5–3 ч). Память «когда видели» — в файле ``seen_file``, новый процесс читает её."""
+
+    WALL = time.struct_time((2026, 12, 15, 10, 0, 0, 1, 349, 0))
+
+    def _process(self, clock: _Clock, path) -> MeetingGreeter:
+        return MeetingGreeter(clock=clock, wall_clock=lambda: self.WALL, seen_file=str(path))
+
+    @staticmethod
+    def _meet(greeter: MeetingGreeter, marker: MeetingMarker):
+        return greet_on_meeting(greeter, marker, idle=True, allowed=lambda met: True, speak=lambda phrase: None)
+
+    def test_restart_after_hour_and_half_is_silent_and_20_hours_greets(self, tmp_path) -> None:
+        clock = _Clock()
+        path = tmp_path / "meeting_seen.json"
+        assert self._meet(self._process(clock, path), _marker(count=440)) is not None  # памяти ещё нет
+        clock.now += 1.5 * HOUR
+        assert self._meet(self._process(clock, path), _marker(count=441)) is None  # перезапуск: помнит
+        clock.now += 20 * HOUR
+        assert self._meet(self._process(clock, path), _marker(count=442)) is not None
+
+    def test_silent_sighting_is_remembered_too(self, tmp_path) -> None:
+        clock = _Clock()
+        path = tmp_path / "meeting_seen.json"
+        first = self._process(clock, path)
+        assert self._meet(first, _marker(count=5)) is not None
+        clock.now += 19 * HOUR
+        assert self._meet(first, _marker(count=6)) is None  # видели, молча
+        clock.now += 2 * HOUR  # 21 ч от приветствия, 2 ч от встречи молча
+        assert self._meet(self._process(clock, path), _marker(count=7)) is None
+
+    def test_file_holds_wall_time_of_each_person(self, tmp_path) -> None:
+        clock = _Clock()
+        path = tmp_path / "meeting_seen.json"
+        greeter = self._process(clock, path)
+        self._meet(greeter, _marker(count=5))
+        clock.now += 60
+        self._meet(greeter, _marker(name='', person_id='stranger', count=1))
+        assert load_seen(str(path)) == {'p1': 1000.0, 'stranger': 1060.0}
+        assert not (tmp_path / "meeting_seen.json.tmp").exists()
+
+    @pytest.mark.parametrize('content', [None, '', 'не json', '[1, 2]', '{"seen": [1]}',
+                                         '{"seen": {"p1": "вчера"}}', '{"seen": {"p1": true}}',
+                                         '{"seen": {"p1": -5}}'])
+    def test_no_memory_keeps_rule_without_memory(self, tmp_path, content) -> None:
+        path = tmp_path / "meeting_seen.json"
+        if content is not None:
+            path.write_text(content, encoding="utf-8")
+        greeter = self._process(_Clock(), path)
+        assert self._meet(greeter, _marker(count=1)) is None
+        assert self._meet(greeter, _marker(name='Ольга', person_id='p2', count=5)) is not None
+
+    def test_clock_behind_record_means_unknown_absence(self, tmp_path) -> None:
+        clock = _Clock()
+        path = tmp_path / "meeting_seen.json"
+        save_seen(str(path), {'p1': clock.now + HOUR})  # часы платы ушли назад (#5349)
+        assert self._meet(self._process(clock, path), _marker(count=5)) is not None
+
+    def test_write_failure_does_not_stop_the_greeting(self, tmp_path) -> None:
+        clock = _Clock()
+        path = tmp_path / "нет_каталога" / "meeting_seen.json"
+        said: list = []
+        greeter = self._process(clock, path)
+        phrase = greet_on_meeting(greeter, _marker(count=5), idle=True, allowed=lambda met: True, speak=said.append)
+        assert phrase is not None and said == [phrase]
+        assert save_seen(str(path), {'p1': clock.now}) is False
+
+    def test_file_keeps_most_recent_people(self, tmp_path) -> None:
+        path = tmp_path / "meeting_seen.json"
+        assert save_seen(str(path), {'old': 10.0, 'mid': 20.0, 'new': 30.0}, keep=2) is True
+        assert load_seen(str(path)) == {'new': 30.0, 'mid': 20.0}
+        assert kn.MEETING_SEEN_MAX_PEOPLE >= 100
+
+    def test_without_file_restart_forgets_as_before(self) -> None:
+        clock = _Clock()
+        assert self._meet(MeetingGreeter(clock=clock, wall_clock=lambda: self.WALL), _marker(count=5)) is not None
+        clock.now += 60
+        assert self._meet(MeetingGreeter(clock=clock, wall_clock=lambda: self.WALL), _marker(count=6)) is not None
