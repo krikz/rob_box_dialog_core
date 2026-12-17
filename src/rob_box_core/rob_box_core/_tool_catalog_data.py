@@ -1675,6 +1675,56 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
         'idempotent': False,
         'starts_music': False,
         'execution_type': 'long',
+        'event_source': 'topic:/perception/observe/result',
+        'name': 'observe',
+        'description': 'Понаблюдать за человеком или местом перед роботом и ответить '
+                       'на вопрос по увиденному: курит ли человек, упал ли, открыто ли '
+                       'окно, есть ли мусор. Робот стоит и смотрит до seconds секунд '
+                       '(по умолчанию 45), серию кадров разбирает визуальная модель, '
+                       'ролик наблюдения сохраняется. who - имя знакомого (смотреть на '
+                       'него); пусто - ближайший человек или то, что перед роботом.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'question': {   'type': 'string',
+                                                            'description': 'Закрытый '
+                                                                           'вопрос по '
+                                                                           'увиденному: '
+                                                                           '«Курит ли '
+                                                                           'человек?», '
+                                                                           '«Лежит ли '
+                                                                           'кто-то на '
+                                                                           'полу?».'},
+                                            'who': {   'type': 'string',
+                                                       'description': 'Имя или кличка '
+                                                                      'знакомого в '
+                                                                      'именительном '
+                                                                      'падеже; пусто - '
+                                                                      'ближайший '
+                                                                      'человек или '
+                                                                      'место.',
+                                                       'default': ''},
+                                            'seconds': {   'type': 'number',
+                                                           'description': 'Сколько '
+                                                                          'наблюдать, '
+                                                                          'секунд (по '
+                                                                          'умолчанию '
+                                                                          '45, от 10 '
+                                                                          'до 90).',
+                                                           'default': 45.0,
+                                                           'minimum': 10.0,
+                                                           'maximum': 90.0}},
+                          'required': ['question'],
+                          'additionalProperties': False},
+        'signature': {   'params': ['question', 'who', 'seconds'],
+                         'required': ['question'],
+                         'accepts_kwargs': False},
+        'skill': ()},
+    {   'llm_visible': True,
+        'operator_visible': False,
+        'read_only': False,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'long',
         'event_source': 'srv:/rtabmap/rtabmap/detect_more_loop_closures',
         'name': 'optimize_map',
         'description': 'Оптимизировать карту после завершения картографирования: поиск '
