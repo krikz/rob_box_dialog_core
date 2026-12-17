@@ -21,6 +21,8 @@ TASK = "Проедь кабинеты 101, 102 и 103, в каждом пошу�
 
 
 class _Turn:
+    wake_words = ("тарс",)
+
     def __init__(self, text):
         self.text = text
         self.turn_id = "t1"
@@ -54,6 +56,24 @@ def test_the_models_confirm_is_dropped_unless_the_operator_said_send_now():
     assert direct.actions[0].args["confirm"] is True
     for words in ("без подтверждения кидай личности задание", "не спрашивай, отправляй задание", "отправь сразу"):
         assert unconfirmed_by_model(log, _Turn(words), _model_call()).actions[0].args.get("confirm") is True, words
+
+
+def test_instructions_for_the_personality_do_not_confirm_sending_a_draft():
+    log = logging.getLogger("test")
+    for words in (
+        "исправь черновик пусть распознает лица камеры без вопросов и доложит и то",
+        "пусть личность работает без обсуждения",
+        "не спрашивай людей как их зовут",
+        "подготовь черновик без подтверждения имён",
+        "не отправляй сразу",
+        "в черновике напиши сразу отправь отчёт",
+        "сразу отправься в столовую",
+        "Тарс, не отправляй сразу задание",
+        "Тарс, измени черновик, не спрашивай имена",
+    ):
+        result = unconfirmed_by_model(log, _Turn(words), _model_call())
+        assert "confirm" not in result.actions[0].args, words
+        assert result.actions[0].args["task"] == TASK
 
 
 def test_send_now_words_do_not_confirm_other_tools():

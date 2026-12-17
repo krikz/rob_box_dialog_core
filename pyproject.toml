@@ -154,7 +154,8 @@ name = "rob-box-dialog-core"
 # 0.7.119: каталог моста - face_list.filter += candidates: вкладка «КАНДИДАТЫ» экрана «ЛИЦА» (группы похожих лиц по всей базе, rob_box_project#6103); в событии face_list - поле groups, в строках group/similarity/same_name.
 # 0.7.120: реплика о перемене во внешности знакомого продолжением приветствия (rob_box_project#6101): маркер encounter=remark (meeting.parse_look_remark, LookRemark), look_remark_ok (длина, одна строка, без тем кожи/веса/здоровья - knowledge.LOOK_REMARK_TABOO_*), remark_on_meeting - только в LOOK_REMARK_WINDOW_S после приветствия, один раз; фраза meeting.look_remark.
 # 0.7.121: явное снятие ручного стопа на мостике, команда reset_emergency и событие emergency_lock (#5812).
-version = "0.7.121"
+# 0.7.122: ТАРС проверяет явную команду отправки в начале реплики. «Распознавай лица без вопросов» остаётся частью черновика.
+version = "0.7.122"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
