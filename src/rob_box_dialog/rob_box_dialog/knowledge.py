@@ -1795,9 +1795,17 @@ CONTESTED_SPEAKER_LABEL = "голос знакомый, чей — не увер
 #: ТАРС с меткой «незнакомый голос», и на «давай этого человека назовём Вася» ТАРС ответил «Не знаю, кто ты, поэтому
 #: не запомню» (rob_box_project#5895).
 OPERATOR_SPEAKER_LABEL = "оператор"
+#: Автор реплики в чате Telegram (агент ``TEXT_CHANNEL_AGENT``), когда имени в снимке нет: человек пишет в чат, а не
+#: голос у робота. Чат 17.12.2026 15:40-15:44Z: реплики владельца из его чата шли агенту чата с меткой «незнакомый
+#: голос», хотя промпт чата говорит «человек пишет тебе в чат», а биометрии у текста нет.
+CHAT_SPEAKER_LABEL = "человек в чате"
 #: Метки авторов, что не имена (``foreign_name.name_keys``).
 SPEAKER_LABELS_NOT_NAMES: Tuple[str, ...] = (UNKNOWN_SPEAKER_LABEL, NAMELESS_SPEAKER_LABEL, CONTESTED_SPEAKER_LABEL,
-                                             OPERATOR_SPEAKER_LABEL)
+                                             OPERATOR_SPEAKER_LABEL, CHAT_SPEAKER_LABEL)
+#: Автор реплики без имени по агенту хода (``turn_log.speaker_label``): у ТАРС - оператор, у чата - человек в чате;
+#: у Личности - по голосу (профиль без имени или незнакомый).
+AGENT_SPEAKER_LABELS: Mapping[str, str] = MappingProxyType({OPERATOR_AGENT: OPERATOR_SPEAKER_LABEL,
+                                                            TEXT_CHANNEL_AGENT: CHAT_SPEAKER_LABEL})
 SPEAKER_TAG = "[говорит: {who}] {text}"
 #: Отказы памяти, которых в окне LLM нет вообще: отклонённый факт чужого или неузнанного собеседника, оставшись
 #: в окне даже пометкой, переезжает к следующему («зелёный чай» Саши записан Борису). Модель узнаёт исход из фразы кода.
