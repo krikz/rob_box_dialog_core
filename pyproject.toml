@@ -159,7 +159,8 @@ name = "rob-box-dialog-core"
 # 0.7.124: поворот на месте - «Повернулся.» по данным исхода move_direction (kind=turn, тул rob_box_project#6138), а не «Приехал.» класса (rob_box_project#6137): TOOL_PHRASES[move_direction], ключ motion.turned.
 # 0.7.125: подъезд к названному - доклад тому, кто просил, а не обращение к подъехавшему (стенд HIL 17.12 14:26Z, rob_box_project#6053): approach.arrived_named «Подъехал: передо мной {name}.», approach.turned_named «Повернулся: {name} и так рядом.».
 # 0.7.126: утверждение «передаю/передал/отправил … личности/задание» без тула задания личности - нарушение done_claim (DONE_CLAIMS["handoff"]; чат Telegram 17.12 15:41Z: агент чата дважды соврал «Передаю дословно»).
-version = "0.7.126"
+# 0.7.127: задание личности из чата Telegram - personality_task в каталоге пакета telegram_visible; всегда в срезе он только у ТАРС (knowledge.HANDOFF_ALWAYS_AGENTS), у чата - по словам группы task (чат 17.12.2026: «передай это личности» восемь раз, канала не было).
+version = "0.7.127"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
