@@ -4789,10 +4789,12 @@ OBSERVE_PROMISE = "observe.promise"
 PHRASE_KEYS = PHRASE_KEYS + (OBSERVE_PROMISE,)
 #: Долгие тулы чтения: сколько исполнитель ждёт итог, с (``execute.wait_s``), вместо срока класса ``query``.
 LONG_QUERY_TOOLS: Mapping[str, float] = MappingProxyType({OBSERVE_TOOL: OBSERVE_SECONDS_MAX + OBSERVE_RESULT_SLACK_S})
-#: Тулы зрения, что ход остановки видит всегда: кто в кадре (лица с именем, если узнаны) и наблюдение («глянь, курит
-#: ли там кто» - одним кадром не понять). По словам поручения срез их не открывает, а «глянь, там ли …» без них не
-#: исполнить.
-STOP_TURN_TOOLS: Tuple[str, ...] = ("get_perception_context", OBSERVE_TOOL)
+#: Тулы зрения, что ход остановки видит всегда: кто в кадре (лица с именем, если узнаны). По словам поручения срез
+#: их не открывает, а «глянь, там ли …» без них не исполнить.
+STOP_TURN_TOOLS: Tuple[str, ...] = ("get_perception_context",)
+#: Наблюдение в ходе остановки - сразу за камерой (``tools_view.stop_slice``), когда тул есть у агента: «глянь, курит
+#: ли там кто» одним кадром не понять (rob_box_project#6158).
+STOP_WATCH_TOOLS: Tuple[str, ...] = (OBSERVE_TOOL,)
 #: Движение, которое ход остановки делает сам (rob_box_project#6035, согласовано с vector 16.12.2026 20:07Z): подъехать к
 #: человеку на точке («объехать точки, подъехать к людям, поговорить» - задание владельца личности). Остальные тулы
 #: движения ход остановки не видит: дальше везёт маршрут. Подъезд - одним действием, без вереницы
@@ -5663,10 +5665,10 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " `approach_person` with their name; a stop's `then` cannot drive. A turn that starts with"
                " «[приехал: …» is not a person speaking: you have arrived, and the note is your own task. Look first"
                " (`get_perception_context`; what one glance cannot tell — is someone smoking, lying on the floor —"
-               " `observe` with that closed question, its answer comes back to you), then say what the task asks to"
-               " the people there, as the robot; nobody you need is there → `passed`. To talk to a person you see"
-               " there, you may first drive up to them:"
-               " `approach_person` as the only action of the command (`name` only from the camera data); its outcome"
+               " the observation tool with that closed question, its answer comes back to you), then say what the"
+               " task asks to the people there, as the robot; nobody you need is there → `passed`. To talk to a person"
+               " you see there, you may first drive up to them: `approach_person` as the only action of the command"
+               " (`name` only from the camera data); its outcome"
                " comes back to you, then speak. Call a person by a name only when the camera data gives that name. Asked"
                " in the note to report — tell what you saw and said at the earlier stops (they are in the conversation"
                " above); that is a report, not a false claim. Do not start trips in that turn: the route goes on by"
@@ -5680,7 +5682,7 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " bought, who refused and why, who was rude) → `memory_save` with the place and the person in the"
                " fact. The notes are experience, not a ban: the task still stands for everyone there."),
     PromptRule("observe", (AGENTS[0],),
-               "«Понаблюдай», «посмотри, курит ли он», «не упал ли кто» → `observe(question=…)` with a closed question;"
+               "«Понаблюдай», «посмотри, курит ли он», «не упал ли кто» → the observation tool with a closed question;"
                " the robot watches up to a minute and the answer comes back to you: `yes` — say it and act as asked,"
                " politely; `no` or `unclear` — say you did not see it, never accuse."),
     PromptRule("register", (AGENTS[0],),

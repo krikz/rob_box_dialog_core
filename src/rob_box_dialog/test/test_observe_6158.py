@@ -7,7 +7,8 @@
 ``evidence``, ``at_s``, ``frames``, ``video``. Ядру нужно: класс (данные - модели хода), срок дольше ``query``,
 обещание «Понаблюдаю.» вместо «Секунду, думаю.», место в срезе (слова наблюдения и ход остановки), правило промпта.
 
-LLM нет: ответы модели - заготовки, владельцы тулов - заглушки стенда остановок (``stop_stand``).
+LLM нет: ответы модели - заготовки, владельцы тулов - заглушки стенда остановок (``stop_stand``). Тул в каталоге пакета
+скрыт, как у робота до открытия: здесь он видим (``observe_visible``).
 """
 
 import asyncio
@@ -16,6 +17,7 @@ import pytest
 
 from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
+from rob_box_dialog import tools_view
 from rob_box_dialog.address import VOICE, Addressed
 from rob_box_dialog.command import parse, validate
 from rob_box_dialog.execute import transport_timeouts, wait_s
@@ -33,6 +35,13 @@ SMOKING = {"answer": "yes", "evidence": "подносит сигарету ко 
            "video": "/data/observations/20261217T2030Z_nearest/video.mp4", "question": QUESTION, "who": ""}
 TOLD = "Здесь не курят, потушите, пожалуйста."
 BRIEF = "Глянь, курит ли там кто. Если курит - скажи, что здесь не курят."
+
+
+@pytest.fixture(autouse=True)
+def observe_visible(monkeypatch):
+    """Тул в срезе голоса, как у робота после открытия (в каталогах пакета и робота до пина он скрыт)."""
+    tools_for = tools_view.tools_for
+    monkeypatch.setattr(tools_view, "tools_for", lambda spec, owners=None: (*tools_for(spec, owners), OBSERVE))
 
 
 @pytest.fixture(autouse=True)
@@ -107,6 +116,11 @@ def test_other_words_do_not_offer_the_minute_long_watch(text):
     assert OBSERVE not in [tool.name for tool in available_tools(_snap(), text=text)]
 
 
+def test_without_the_tool_the_stop_slice_is_as_before(monkeypatch):
+    monkeypatch.setattr(tools_view, "tools_for", lambda spec, owners=None: ())
+    assert OBSERVE not in [tool.name for tool in stop_slice(available_tools(_snap(), text="привет"), _snap())]
+
+
 def test_the_stop_turn_sees_the_observation_right_after_the_camera():
     usual = available_tools(_snap(), text=kn.STOP_NOTE.format(place="санузел", brief=BRIEF))
     names = [tool.name for tool in stop_slice(usual, _snap())]
@@ -120,10 +134,12 @@ def test_a_command_with_the_observation_is_valid():
 
 
 def test_prompt_tells_when_to_watch_and_how_to_speak_of_it():
+    """Тул правила называют словами («the observation tool»), а не именем: пока тул скрыт, имя в промпте учило бы
+    модель звать то, чего у неё нет (#1810, ``test_prompt_rules_3711``); когда тул виден, его описание - в срезе."""
     [rule] = [rule for rule in kn.PROMPT_RULES if rule.key == "observe"]
-    assert "`observe(question=" in rule.text and "never accuse" in rule.text
+    assert "observation tool" in rule.text and "never accuse" in rule.text and "`observe" not in rule.text
     [stop] = [rule for rule in kn.PROMPT_RULES if rule.key == "stop"]
-    assert "`observe`" in stop.text and "доложи начальнику" in stop.text
+    assert "observation tool" in stop.text and "доложи начальнику" in stop.text
 
 
 # -- ход: обещание, наблюдение, ответ по данным -------------------------------------------------------------------
