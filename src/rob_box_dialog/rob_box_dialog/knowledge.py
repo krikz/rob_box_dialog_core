@@ -841,7 +841,8 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
         "container_status", "estimate_tts_duration", "faq_search", "get_battery_level", "get_current_pose",
         "get_current_time", "get_music_state", "get_perception_context", "get_robot_status", "get_sound_info",
         "list_maps", "list_tts_voices", "list_waypoints", "listen_for_response", "lookup_melody", "memory_context",
-        "memory_search", "observe", "people_list", "person_photo", "read_logs", "ros2_node_status", "ros_list", "search_melody",
+        "memory_search", "observe", "people_list", "person_photo", "read_logs", "ros2_node_status", "ros_list",
+        "search_melody",
         "search_web", "show_metrics", "topic_echo", "topic_stats", "vesc_telemetry",
     )},
     **{t: "action.local" for t in (
@@ -1665,7 +1666,8 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
     # ``get_perception_context`` и опрос целей Prometheus (``show_metrics``: ``services_up``, задержки LLM/STT/TTS).
     # Wi-Fi и роутера нет ни в одном (``STATE_CLAIMS["wifi"]``): утверждение о них код вырезает (``state_claim``)
     "network": ToolGroup(WIFI_STEMS + INTERNET_STEMS + NETWORK_STEMS, ("get_perception_context", "show_metrics")),
-    # наблюдение (rob_box_project#6158): ответ по серии кадров («курит ли он?»), рядом - снимок кадра (кто перед роботом)
+    # наблюдение (rob_box_project#6158): ответ по серии кадров («курит ли он?»), рядом - снимок кадра (кто перед
+    # роботом)
     "observe": ToolGroup(OBSERVE_STEMS, ("observe", "get_perception_context")),
     # статус - после групп оператора (#4286): слово «статус» общее, предмет («контейнеров», «нод») важнее
     "status": ToolGroup(
@@ -5662,7 +5664,8 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " «[приехал: …» is not a person speaking: you have arrived, and the note is your own task. Look first"
                " (`get_perception_context`; what one glance cannot tell — is someone smoking, lying on the floor —"
                " `observe` with that closed question, its answer comes back to you), then say what the task asks to"
-               " the people there, as the robot; nobody you need is there → `passed`. To talk to a person you see there, you may first drive up to them:"
+               " the people there, as the robot; nobody you need is there → `passed`. To talk to a person you see"
+               " there, you may first drive up to them:"
                " `approach_person` as the only action of the command (`name` only from the camera data); its outcome"
                " comes back to you, then speak. Call a person by a name only when the camera data gives that name. Asked"
                " in the note to report — tell what you saw and said at the earlier stops (they are in the conversation"

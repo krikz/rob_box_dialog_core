@@ -43,7 +43,8 @@ def _short_reply_windows(monkeypatch):
 
 
 class Watching(Ports):
-    """Стенд остановок, где наблюдение отвечает своими данными (``observed``) и пишет в журнал ``("observe", вопрос)``."""
+    """Стенд остановок, где наблюдение отвечает своими данными (``observed``) и пишет в журнал
+    ``("observe", вопрос)``."""
 
     def __init__(self, answers, observed=None, **kwargs):
         super().__init__(answers, **kwargs)
@@ -56,8 +57,9 @@ class Watching(Ports):
         for n, call in enumerate(actions):
             self.log.append(("observe", call.args.get("question")))
             status = "rejected" if self.observed.get("reason") else "done"
-            out.append(ActionResult(f"{turn_id}/{n}", snapshot.epoch, snapshot.agent, call.tool, kn.TOOL_CLASSES[call.tool],
-                                    status, self.observed.get("reason"), {**dict(call.args), **self.observed}))
+            out.append(ActionResult(f"{turn_id}/{n}", snapshot.epoch, snapshot.agent, call.tool,
+                                    kn.TOOL_CLASSES[call.tool], status, self.observed.get("reason"),
+                                    {**dict(call.args), **self.observed}))
         return out
 
 
@@ -158,7 +160,8 @@ def test_at_the_stop_the_robot_watches_then_speaks_to_the_one_there_and_drives_o
     """Сценарий владельца: санузел с поручением «глянь, курит ли там кто», потом начальник с докладом."""
     report = "Доложи Петру Сергеевичу, что было в санузле."
     route = parse({"speech": "Загляну в санузел, потом доложу.", "actions": [
-        trip("санузел", BRIEF), {"tool": kn.APPROACH_TOOL, "args": {"name": "Пётр Сергеевич"}, kn.STOP_BRIEF_FIELD: report},
+        trip("санузел", BRIEF),
+        {"tool": kn.APPROACH_TOOL, "args": {"name": "Пётр Сергеевич"}, kn.STOP_BRIEF_FIELD: report},
     ]})
     done = "Пётр Сергеевич, в санузле курили, я попросил потушить."
     ports = Watching([Answer(route, "stub"), observe(), words(TOLD), words(done)])

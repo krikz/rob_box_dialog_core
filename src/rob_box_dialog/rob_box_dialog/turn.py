@@ -2363,9 +2363,9 @@ def voice_trip_plan(engine: "TurnEngine", turn: _Turn, cmd: Command, runnable: S
 
 
 def promise_observation(engine: "TurnEngine", turn: _Turn, runnable: Sequence[ToolCall]) -> None:
-    """Наблюдение (``knowledge.OBSERVE_TOOL``, rob_box_project#6158): робот стоит и смотрит до минуты, ответ модели - после
-    данных. До вызова код говорит обещание «Понаблюдаю.» (``knowledge.OBSERVE_PROMISE``) - промежуточная фраза хода
-    «Секунду, думаю.» тогда не звучит (:func:`progress_due`: ход уже сказал). В тишине (В4) - молча."""
+    """Наблюдение (``knowledge.OBSERVE_TOOL``, rob_box_project#6158): робот стоит и смотрит до минуты, ответ модели -
+    после данных. До вызова код говорит обещание «Понаблюдаю.» (``knowledge.OBSERVE_PROMISE``) - промежуточная фраза
+    хода «Секунду, думаю.» тогда не звучит (:func:`progress_due`: ход уже сказал). В тишине (В4) - молча."""
     if not any(call.tool == kn.OBSERVE_TOOL for call in runnable) or engine.session.snapshot.top("Silence") is not None:
         return
     engine._say(turn, phrases.text(kn.OBSERVE_PROMISE))
