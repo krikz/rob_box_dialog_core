@@ -2949,7 +2949,7 @@ PHRASE_KEYS: Tuple[str, ...] = (
     *(f"{channel}.volume.{intent}" for channel in ("music", "voice") for intent in VOLUME_INTENTS),
     "music.volume_fail", "voice.volume_fail",
     # встреча лицом и стартовая фраза (перенос v1)
-    "meeting.long_absence", *(f"meeting.tod.{part}" for part in ("morning", "day", "evening", "night")),
+    "meeting.long_absence", "meeting.hello", *(f"meeting.tod.{part}" for part in ("morning", "day", "evening", "night")),
     # исход по результату тула: «говори нормально», отказ без регулировки (причина тула
     # ``speed_unsupported``/``pitch_unsupported``), звукоподражание
     PROSODY_NORMAL_PHRASE, "local.rejected.speed_unsupported", "local.rejected.pitch_unsupported",

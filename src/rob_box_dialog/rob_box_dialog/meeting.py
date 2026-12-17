@@ -28,6 +28,9 @@ _LOG = logging.getLogger(__name__)
 
 #: Порог «давно не виделись» (``knowledge.MEETING_LONG_ABSENCE_S``). Ниже — тот же день, молчим.
 DEFAULT_LONG_ABSENCE_SEC = kn.MEETING_LONG_ABSENCE_S
+#: Поводы приветствия (:meth:`MeetingGreeter.occasion`) — хвосты ключей фраз ``meeting.<повод>``: не видели
+#: ``long_absence_sec`` — «Сколько лет, сколько зим»; знакомый, а сколько не виделись, неизвестно — без слов о разлуке.
+LONG_ABSENCE, HELLO = 'long_absence', 'hello'
 
 
 @dataclass(frozen=True)
@@ -150,7 +153,8 @@ class MeetingGreeter:
     процесса её не стирает. Без файла каждый перезапуск ``voice-assistant`` (15–25 в сутки при выкатках и стенде) давал
     знакомому «Сколько лет, сколько зим» — 15.12.2026 Денчику четыре раза за день, через 1,5–3 ч. Памяти о человеке нет
     (первая встреча в запуске без файла, файл пуст или испорчен) или часы позади записи (часы платы до синхронизации,
-    #5349) — сколько не виделись, неизвестно: знакомый с ``encounter_count > 1`` считается «давно не виделись».
+    #5349) — сколько не виделись, неизвестно: знакомого с ``encounter_count > 1`` приветствуем (:data:`HELLO`), но без
+    слов о разлуке — «сколько лет, сколько зим» только когда правда не видели ``long_absence_sec``.
     """
 
     def __init__(
@@ -169,15 +173,19 @@ class MeetingGreeter:
         self._seen_file = seen_file
         self._last_seen_at: Dict[str, float] = load_seen(seen_file) if seen_file else {}
 
-    def due(self, marker: MeetingMarker) -> bool:
-        """Пора ли здороваться (без побочных эффектов)."""
+    def occasion(self, marker: MeetingMarker) -> str:
+        """Повод поздороваться (без побочных эффектов): :data:`LONG_ABSENCE`, :data:`HELLO` или ``""`` — молчим."""
         if not marker.is_named:
-            return False
+            return ''
         last = self._last_seen_at.get(marker.person_id)
         away = None if last is None else self._clock() - last
         if away is None or away < 0:
-            return marker.encounter_count > 1
-        return away >= self._long_absence_sec
+            return HELLO if marker.encounter_count > 1 else ''
+        return LONG_ABSENCE if away >= self._long_absence_sec else ''
+
+    def due(self, marker: MeetingMarker) -> bool:
+        """Пора ли здороваться (без побочных эффектов)."""
+        return bool(self.occasion(marker))
 
     def note_seen(self, marker: MeetingMarker) -> None:
         """Запомнить, что видели человека сейчас; с ``seen_file`` — и в файле."""
@@ -185,10 +193,10 @@ class MeetingGreeter:
         if self._seen_file:
             save_seen(self._seen_file, self._last_seen_at)
 
-    def compose(self, marker: MeetingMarker) -> str:
-        """Фраза по имени и времени суток."""
+    def compose(self, marker: MeetingMarker, occasion: str = LONG_ABSENCE) -> str:
+        """Фраза повода ``occasion`` по имени и времени суток."""
         tod = time_of_day_greeting(self._wall_clock().tm_hour)
-        text, _ = phrases.pick('meeting.long_absence', rng=self._rng, tod=tod, name=marker.name.strip())
+        text, _ = phrases.pick(f'meeting.{occasion}', rng=self._rng, tod=tod, name=marker.name.strip())
         return text
 
 
@@ -206,12 +214,13 @@ def greet_on_meeting(
     Если приветствие положено, но заблокировано, человека НЕ отмечаем «виденным» — следующая Встреча попробует
     снова. Во всех остальных случаях отмечаем.
     """
-    if not greeter.due(marker):
+    occasion = greeter.occasion(marker)
+    if not occasion:
         greeter.note_seen(marker)
         return None
     if not idle or not allowed(marker):
         return None
-    phrase = greeter.compose(marker)
+    phrase = greeter.compose(marker, occasion)
     greeter.note_seen(marker)
     speak(phrase)
     return phrase
@@ -223,5 +232,5 @@ def unprompted_quiet(snapshot: Any, turn_busy: bool) -> bool:
     return bool(turn_busy) or any(snapshot.top(kind) is not None for kind in kn.UNPROMPTED_QUIET_SCENES)
 
 
-__all__ = ["DEFAULT_LONG_ABSENCE_SEC", "MeetingGreeter", "MeetingMarker", "greet_on_meeting", "load_seen",
-           "parse_meeting_marker", "save_seen", "time_of_day_greeting", "unprompted_quiet"]
+__all__ = ["DEFAULT_LONG_ABSENCE_SEC", "HELLO", "LONG_ABSENCE", "MeetingGreeter", "MeetingMarker", "greet_on_meeting",
+           "load_seen", "parse_meeting_marker", "save_seen", "time_of_day_greeting", "unprompted_quiet"]

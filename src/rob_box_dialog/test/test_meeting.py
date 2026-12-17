@@ -388,3 +388,42 @@ class TestMemorySurvivesRestart:
         assert self._meet(MeetingGreeter(clock=clock, wall_clock=lambda: self.WALL), _marker(count=5)) is not None
         clock.now += 60
         assert self._meet(MeetingGreeter(clock=clock, wall_clock=lambda: self.WALL), _marker(count=6)) is not None
+
+
+
+class TestPhraseOfOccasion:
+    """Слова о разлуке — только когда разлуку знаем: память есть и в ней ``long_absence_sec`` и больше."""
+
+    ABSENCE_WORDS = ('Сколько лет', 'Давно', 'забыл')
+
+    def test_unknown_absence_greets_without_absence_words(self) -> None:
+        m = _Meet()
+        for seed in range(20):
+            m.greeter._rng.seed(seed)
+            assert m.greeter.occasion(_marker(count=5)) == 'hello'
+            phrase = m.greeter.compose(_marker(count=5), 'hello')
+            assert 'Денис' in phrase and not any(word in phrase for word in self.ABSENCE_WORDS), phrase
+
+    def test_known_long_absence_says_so(self) -> None:
+        m = _Meet()
+        m.meet(_marker(count=1))
+        m.clock.now += 21 * HOUR
+        assert m.greeter.occasion(_marker()) == 'long_absence'
+        phrases_said = set()
+        for seed in range(20):
+            m.greeter._rng.seed(seed)
+            phrases_said.add(m.greeter.compose(_marker(), 'long_absence'))
+        assert all(any(word in phrase for word in self.ABSENCE_WORDS) for phrase in phrases_said)
+
+    def test_greet_on_meeting_speaks_the_phrase_of_its_occasion(self) -> None:
+        m = _Meet()
+        phrase = m.meet(_marker(count=5))  # первая встреча в запуске без памяти
+        assert phrase is not None and not any(word in phrase for word in self.ABSENCE_WORDS)
+
+    def test_silent_cases_have_no_occasion(self) -> None:
+        m = _Meet()
+        assert m.greeter.occasion(_marker(name='', count=9)) == ''
+        assert m.greeter.occasion(_marker(count=1)) == ''
+        m.meet(_marker(count=5))
+        m.clock.now += HOUR
+        assert m.greeter.occasion(_marker(count=6)) == ''
