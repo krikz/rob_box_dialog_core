@@ -145,9 +145,10 @@ def save_seen(path: str, seen: Mapping[str, float], keep: int = kn.MEETING_SEEN_
 class MeetingGreeter:
     """Решает, здороваться ли с этим человеком и какими словами.
 
-    Здороваемся только с ЗНАКОМЫМ ПО ИМЕНИ, которого не видели ``long_absence_sec``. «Видели» — любой маркер
-    Встречи, не только приветствие: вышел и вернулся через час — это тот же день, молчим. Безымянные и новые лица —
-    никогда.
+    Здороваемся только с ЗНАКОМЫМ ПО ИМЕНИ: не видели ``long_absence_sec`` (:data:`LONG_ABSENCE`) или это первая
+    встреча в новом дне робота — с ``knowledge.MEETING_DAY_START_HOUR`` местного (:data:`HELLO`: вечером виделись,
+    утром «Доброе утро, Денчик!» без «сколько лет»). «Видели» — любой маркер Встречи, не только приветствие: вышел и
+    вернулся через час — это тот же день, молчим. Безымянные и новые лица — никогда.
 
     Память «когда видели» — время стены (``clock``, по умолчанию ``time.time``), с ``seen_file`` — и в файле: перезапуск
     процесса её не стирает. Без файла каждый перезапуск ``voice-assistant`` (15–25 в сутки при выкатках и стенде) давал
@@ -165,12 +166,14 @@ class MeetingGreeter:
         wall_clock: Callable[[], Any] = time.localtime,
         rng: Any = None,
         seen_file: str = "",
+        local_time: Callable[[float], Any] = time.localtime,
     ) -> None:
         self._long_absence_sec = float(long_absence_sec)
         self._clock = clock
         self._wall_clock = wall_clock
         self._rng = rng or random.Random()
         self._seen_file = seen_file
+        self._local_time = local_time
         self._last_seen_at: Dict[str, float] = load_seen(seen_file) if seen_file else {}
 
     def occasion(self, marker: MeetingMarker) -> str:
@@ -181,7 +184,14 @@ class MeetingGreeter:
         away = None if last is None else self._clock() - last
         if away is None or away < 0:
             return HELLO if marker.encounter_count > 1 else ''
-        return LONG_ABSENCE if away >= self._long_absence_sec else ''
+        if away >= self._long_absence_sec:
+            return LONG_ABSENCE
+        return HELLO if self._day(last) != self._day(self._clock()) else ''
+
+    def _day(self, at: float) -> tuple:
+        """День робота момента ``at``: дата местного времени со сдвигом на ``MEETING_DAY_START_HOUR`` (02:00 — ещё
+        вчера)."""
+        return tuple(self._local_time(at - kn.MEETING_DAY_START_HOUR * 3600.0)[:3])
 
     def due(self, marker: MeetingMarker) -> bool:
         """Пора ли здороваться (без побочных эффектов)."""
