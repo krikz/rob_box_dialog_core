@@ -465,13 +465,13 @@ def decide(
     ``anneal`` — «отжиг» (слово владельца 18.12.2026): принятая кличка заменяет прежнюю, только если
     :func:`change_cost` от причины прежней (``current_reason``) не больше :func:`anneal_threshold` на этой
     встрече (``material.encounter_count``); иначе прежняя остаётся, обновляется только описание. Кличка по делам
-    и словам уходит в историю с причиной :data:`REASON_PERSONA_DEEDS`.
+    и словам уходит в историю с причиной :data:`REASON_PERSONA_DEEDS`; без ``anneal`` причина и правило прежние.
     """
     description = verdict.description if verdict else None
     previous = current if _usable(current) else None
     if verdict and verdict.epithet:
         same = previous and epithets.normalize_epithet(previous) == epithets.normalize_epithet(verdict.epithet)
-        reason = REASON_PERSONA_DEEDS if has_deeds(material) else REASON_PERSONA
+        reason = REASON_PERSONA_DEEDS if anneal and has_deeds(material) else REASON_PERSONA
         cost = change_cost(current_reason, reason)
         threshold = anneal_threshold(material.encounter_count)
         if anneal and previous and not same and cost > threshold:
