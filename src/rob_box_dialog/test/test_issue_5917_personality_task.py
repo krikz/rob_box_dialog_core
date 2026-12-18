@@ -108,7 +108,9 @@ def test_the_catalog_says_the_personality_speaks_for_itself():
     оператора) говорит: исполняет личность со своим именем и голосом, реплики - от её лица. Имён продукта нет."""
     entry = next(t for t in TOOL_CATALOG if t.name == TOOL)
     task_description = entry.parameters["properties"]["task"]["description"]
-    assert "своим именем и голосом" in entry.description and "своё имя и свою роль ей не вкладывай" in entry.description
+    # у робота «своё имя и свою роль оператора ей не вкладывай» - смысл тот же, слова сверяем по частям
+    assert "своим именем и голосом" in entry.description and "своё имя и свою роль" in entry.description
+    assert "ей не вкладывай" in entry.description
     assert "без твоего имени" in task_description
     for name in ("ТАРС", "РОББОКС"):
         assert name not in entry.description and name not in task_description
