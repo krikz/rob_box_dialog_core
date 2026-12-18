@@ -176,6 +176,10 @@ jobs:
           fetch-depth: 1
 
       - name: Seam without consumer (core + robot tree)
+        # allowlist ядра + записи allowlist робота (seam_allowlist_merge.py): оверлей scripts/lint робота не берёт,
+        # и новая запись робота иначе роняла гард на ближайшем PR ядра (rob_box_project#6159). До оверлея: он
+        # удаляет _robot.
         run: |
+          python scripts/lint/seam_allowlist_merge.py _robot/scripts/lint/seam_allowlist.json
           bash scripts/ci/robot_overlay.sh _robot
           python scripts/lint/seam_without_consumer.py
