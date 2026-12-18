@@ -447,6 +447,32 @@ def change_cost(current_reason: Optional[str], candidate_reason: str) -> float:
     return epithet_energy(candidate_reason) - epithet_energy(current_reason) + EPITHET_CHANGE_COST
 
 
+def _candidate_reason(material: PersonaMaterial, anneal: bool) -> str:
+    """Причина смены для ``epithet_history``: дела и слова в материале — только при отжиге (без него — прежняя)."""
+    return REASON_PERSONA_DEEDS if anneal and has_deeds(material) else REASON_PERSONA
+
+
+def _held_by_anneal(
+    material: PersonaMaterial,
+    verdict: ProposalVerdict,
+    previous: Optional[str],
+    current_reason: Optional[str],
+    reason: str,
+) -> Optional[EpithetDecision]:
+    """Отжиг не пускает смену — прежняя кличка с пояснением и свежим описанием; ``None`` — смена проходит."""
+    cost = change_cost(current_reason, reason)
+    threshold = anneal_threshold(material.encounter_count)
+    if not previous or cost <= threshold:
+        return None
+    return EpithetDecision(
+        epithet=previous, reason=None, description=verdict.description, previous=previous,
+        note=(
+            f"кличка остыла: «{verdict.epithet}» не беру (встреча {material.encounter_count}, "
+            f"цена смены {cost:.2f} > порога {threshold:.2f})"
+        ),
+    )
+
+
 def decide(
     material: PersonaMaterial,
     verdict: Optional[ProposalVerdict],
@@ -471,17 +497,10 @@ def decide(
     previous = current if _usable(current) else None
     if verdict and verdict.epithet:
         same = previous and epithets.normalize_epithet(previous) == epithets.normalize_epithet(verdict.epithet)
-        reason = REASON_PERSONA_DEEDS if anneal and has_deeds(material) else REASON_PERSONA
-        cost = change_cost(current_reason, reason)
-        threshold = anneal_threshold(material.encounter_count)
-        if anneal and previous and not same and cost > threshold:
-            return EpithetDecision(
-                epithet=previous, reason=None, description=description, previous=previous,
-                note=(
-                    f"кличка остыла: «{verdict.epithet}» не беру (встреча {material.encounter_count}, "
-                    f"цена смены {cost:.2f} > порога {threshold:.2f})"
-                ),
-            )
+        reason = _candidate_reason(material, anneal)
+        held = _held_by_anneal(material, verdict, previous, current_reason, reason) if anneal and not same else None
+        if held:
+            return held
         return EpithetDecision(
             epithet=verdict.epithet, reason=None if same else reason,
             description=description, note="по описанию", previous=previous,
