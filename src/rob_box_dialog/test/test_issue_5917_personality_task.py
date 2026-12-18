@@ -8,7 +8,7 @@
 
 import logging
 
-from rob_box_core.tool_catalog import TOOL_CATALOG
+from rob_box_core.tool_catalog import CATALOG_SOURCE, PACKAGE_SOURCE, TOOL_CATALOG
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases, tool_ask
 from rob_box_dialog.command import Command, ToolCall
@@ -108,9 +108,10 @@ def test_the_catalog_says_the_personality_speaks_for_itself():
     оператора) говорит: исполняет личность со своим именем и голосом, реплики - от её лица. Имён продукта нет."""
     entry = next(t for t in TOOL_CATALOG if t.name == TOOL)
     task_description = entry.parameters["properties"]["task"]["description"]
-    # у робота «своё имя и свою роль оператора ей не вкладывай» - смысл тот же, слова сверяем по частям
-    assert "своим именем и голосом" in entry.description and "своё имя и свою роль" in entry.description
-    assert "ей не вкладывай" in entry.description
+    # #4932: у робота своё описание из JSON, у пакета ядра — встроенное.
+    role = "свою роль" if CATALOG_SOURCE == PACKAGE_SOURCE else "свою роль оператора"
+    assert "своим именем и голосом" in entry.description
+    assert f"своё имя и {role} ей не вкладывай" in entry.description
     assert "без твоего имени" in task_description
     for name in ("ТАРС", "РОББОКС"):
         assert name not in entry.description and name not in task_description
