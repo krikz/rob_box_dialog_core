@@ -980,6 +980,17 @@ def note_stop_said(turn: "_Turn", command: Tier1Command) -> None:
         turn.stop_said = True
 
 
+def unsaid_notes(turn: "_Turn", results: Sequence[ActionResult]) -> Sequence[ActionResult]:
+    """Исходы без записной книжки маршрута в ходах на остановке (``knowledge.STOP_SOURCES``): тулы памяти там пишут и
+    читают записи самого робота (:func:`notes_side`), это не разговор с людьми - фразы кода о них не звучат, и слова
+    модели рядом с записью не подменяются фразой записи (``fact_dictation.saved``). Стенд HIL 19.12.2026 03:48Z и
+    03:55Z: робот вслух прочёл свою запись «Запомнил: На кафедре Борис Аркадьевич отказался покупать газету у кота
+    Бегемота.» - модель вызвала ``memory_save`` без речи, и успех записи сказал код."""
+    if turn.source not in kn.STOP_SOURCES:
+        return results
+    return [result for result in results if result.tool not in kn.PERSON_SCOPED_TOOLS]
+
+
 def unsaid_stops(turn: "_Turn", results: Sequence[ActionResult]) -> Sequence[ActionResult]:
     """Исходы без стопа музыки, о котором ход уже сказал (``_Turn.stop_said``): «хватит, диджей выключай» - Tier-1
     сказал «Выключил музыку», а стоп модели в том же ходе (``STOPPED_EARLIER_FIELD``) второй раз этого не говорит."""
@@ -2754,15 +2765,25 @@ def goal_goes_on(engine: "TurnEngine", chain_run: "ChainRun", chain: "action_cha
             and engine.session.snapshot.top("Silence") is None and chain_run.turn.source not in kn.TASK_SOURCES)
 
 
-def more_note(chain_run: "ChainRun", chain: "action_chain.Chain") -> str:
-    """Реплика хода «куда ещё» - пометка кода ``knowledge.GOAL_MORE_NOTE``: цель, сколько сделано, где уже был и
-    куда обратно (имя точки дороги обратно из плана, :func:`goal_turn_at`)."""
+def more_note(chain_run: "ChainRun", chain: "action_chain.Chain", known: Optional[Sequence[str]] = None) -> str:
+    """Реплика хода «куда ещё» - пометка кода ``knowledge.GOAL_MORE_NOTE``: цель, сколько сделано, где уже был, где
+    ещё не был (точки карты ``known`` без посещённых и без дороги обратно, :func:`fresh_places`) и куда обратно (имя
+    точки дороги обратно из плана, :func:`goal_turn_at`)."""
     goal = chain_run.goal
     back = action_chain.step_label(chain.steps[-1].call) if goal_turn_at(chain) < len(chain.steps) else ""
+    fresh = fresh_places(known, chain_run.visited, back)
     return kn.GOAL_MORE_NOTE.format(verb=kn.GOAL_VERBS[goal.kind], target=goal.target,
                                     item=f" ({goal.item})" if goal.item else "", done=chain_run.done,
                                     places=", ".join(chain_run.visited) or kn.GOAL_MORE_NOWHERE,
+                                    fresh=kn.GOAL_MORE_FRESH.format(places=", ".join(fresh)) if fresh else "",
                                     back=kn.GOAL_MORE_BACK.format(place=back) if back else "")
+
+
+def fresh_places(known: Optional[Sequence[str]], visited: Sequence[str], back: str) -> Tuple[str, ...]:
+    """Точки карты, где робот ещё не был: реестр ``known`` (:func:`known_waypoints`; ``None`` - неизвестен, пусто) без
+    посещённых мест и без дороги обратно, в порядке реестра, не больше ``knowledge.GOAL_MORE_FRESH_MAX``."""
+    skip = {*visited, back}
+    return tuple(place for place in (known or ()) if place not in skip)[:kn.GOAL_MORE_FRESH_MAX]
 
 
 async def more_goal(engine: "TurnEngine", chain_run: "ChainRun", chain: "action_chain.Chain",
@@ -2776,7 +2797,8 @@ async def more_goal(engine: "TurnEngine", chain_run: "ChainRun", chain: "action_
     if not goal_goes_on(engine, chain_run, chain, outcomes):
         return False
     parent = chain_run.turn
-    turn = _Turn(engine._new_id(), parent.epoch, more_note(chain_run, chain), kn.GOAL_SOURCE,
+    turn = _Turn(engine._new_id(), parent.epoch, more_note(chain_run, chain, known_waypoints(engine._ports)),
+                 kn.GOAL_SOURCE,
                  TurnDeadline(engine._deadline_s, clock=engine._clock), speaker=parent.speaker,
                  wake_words=parent.wake_words, task_text=slice_text(parent), goal_from=chain_run)
     engine._log.info(f"{LOG_MARK} цель маршрута не выполнена ({goal_count(chain_run)}): ход «куда ещё» "
@@ -3194,7 +3216,11 @@ def slice_text(turn: _Turn) -> str:
     человека, ``tools_view.motion_named``) в срез не попадали, и продолжение «объезжай точки, находи людей» ехать не
     могло - видно было случайно, когда итогом стояло «все точки пройдены» (основа «пройд»). Ход-ответ на вопрос
     модели - ещё и слова хода, что спросил (``_Turn.asked_text``, :func:`mark_reply`): «доложи начальнику» → «Как
-    зовут начальника?» → «Пётр Сергеевич» видит поиск знакомого, как видел его вопрос (rob_box_project#6159)."""
+    зовут начальника?» → «Пётр Сергеевич» видит поиск знакомого, как видел его вопрос (rob_box_project#6159). Ход
+    «куда ещё» цели маршрута (``knowledge.GOAL_SOURCE``) - только слова просьбы: имена мест в его пометке открывали чужие
+    группы (стенд HIL 19.12.2026 03:59Z: «библиотека» открыла музыку и вытеснила ``list_waypoints``)."""
+    if turn.source == kn.GOAL_SOURCE and turn.task_text:
+        return turn.task_text
     words = "\n".join(part for part in (turn.asked_text, turn.task_text) if part)
     if not words:
         return turn.text
@@ -3831,8 +3857,8 @@ class TurnEngine:
         (:func:`_close_unread`), без грусти, если это ответ по данным (:func:`query_emotion`)."""
         turn.expression = command_face(cmd.expression, results, turn.text, earlier=turn.expression,
                                        wake_words=turn.wake_words)
-        outcome = _spoken_outcome(cmd, unsaid_trips(turn, unsaid_stops(turn, results)), self.session.snapshot.agent,
-                                  self.log.performing(), turn.text)
+        heard = unsaid_notes(turn, unsaid_trips(turn, unsaid_stops(turn, results)))
+        outcome = _spoken_outcome(cmd, heard, self.session.snapshot.agent, self.log.performing(), turn.text)
         outcome = replace_timeout_outcome(self, turn, results, outcome)  # прежний сет звучит - не «не заиграла» (#4479)
         # провал - грустно, вопрос тула («Удалить «X»?») - эмоцией вопроса, иначе лицом модели; подъезд к знакомому не в
         # кадре - вопрос «Поискать?» и кадр поиска (search_offer, #6159); пустая фраза не звучит (_say)
@@ -3849,7 +3875,7 @@ class TurnEngine:
         note_perform_count(self, turn.turn_id, cmd, owned and not refusal)  # счёт сегментами правится как счёт (#4342)
         self._say(turn, refusal, None, "sad")  # отказ владельца выступления — фраза кода, а не тишина ("" — нет)
         lines = _content_lines(
-            cmd, self.session.snapshot.agent, segments=not owned, text=turn.text, results=results)
+            cmd, self.session.snapshot.agent, segments=not owned, text=turn.text, results=unsaid_notes(turn, results))
         said = [self._say(turn, text, voice or None, cmd.expression.emotion) for text, voice in lines]
         if cmd.ask is not None and not cmd.actions:
             self.session.set_pending_ask(cmd.ask)
