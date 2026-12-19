@@ -7,7 +7,8 @@ name: "Core CI"
 #   * порог покрытия провайдера TTS MiniMax (85%) - на модуле из venv;
 #   * tests/unit/dialog (сухой стенд и консоль: фейковая LLM за настоящим мостом команд) и dry_marathon.py --list;
 #   * тесты гардов (scripts/lint) и сами гарды (scripts/ci/core_guards.sh).
-# 3.10 - Python робота (ROS Humble), 3.11/3.12 - колонка и консоль на Windows.
+# 3.10 - Python робота (ROS Humble), 3.11/3.12 - колонка и консоль на Windows, 3.14 - Python ROS 2 Lyrical
+# (rob_box_project#6302). OpenAI SDK - какой ставит pip по зависимостям пакета (SDK 3 на httpx2, как на роботе).
 #
 # Чекаут робота (публичный krikz/rob_box_project@develop, ветка - ROBOT_REF): часть тестов ядра сверяет ядро с файлами
 # робота (профиль робота docker/sound/config, сообщения rob_box_dialog_msgs, сценарии марафона .github/e2e и вердикт шага
@@ -40,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.10', '3.11', '3.12']
+        python: ['3.10', '3.11', '3.12', '3.14']
     env:
       VENV: ${{ github.workspace }}/../core-venv
       ROB_BOX_CORE_FROM_PACKAGE: '1'
