@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from rob_box_core.tool_catalog import get_tool
+from rob_box_core.tool_catalog import CATALOG_SOURCE, PACKAGE_SOURCE, get_tool
 from rob_box_dialog import action_chain as ac
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import tools_view
@@ -62,8 +62,11 @@ def test_face_group_is_a_motion_step_with_a_brief_its_owner_is_navigation():
 
 
 def test_the_package_catalog_has_the_tool_hidden_as_on_the_robot_before_opening():
+    """В каталоге пакета тул скрыт, как у робота до открытия; у робота он открыт с пином ядра 0.7.169 - тест идёт с
+    обоими каталогами (тесты робота читают каталог продукта по env)."""
     entry = get_tool(FACE)
-    assert entry.llm_visible is False
+    if CATALOG_SOURCE == PACKAGE_SOURCE:
+        assert entry.llm_visible is False
     props = entry.parameters["properties"]
     assert props["expected"]["type"] == "integer" and props["turn"]["type"] == "boolean"
     assert "angle" in get_tool(kn.MOVE_DIRECTION_TOOL).parameters["properties"], "каталог пакета догнал робота (#6137)"
