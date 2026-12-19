@@ -108,3 +108,11 @@ def test_the_role_of_the_route_holds_at_every_stop():
 def test_the_goal_note_says_the_code_tells_the_result():
     note = kn.GOAL_NOTE.format(verb="продать", target=3, item=" (газета)", done=3)
     assert note.endswith("итог цели в конце маршрута скажет код - не повторяй его]")
+
+
+def test_the_goal_route_ends_with_a_plain_trip_back():
+    """Стенд 02:32Z: у дороги обратно было поручение «вернулся в холл, коротко отметь это» - такая поездка для кода не
+    дорога обратно, и «куда ещё» (0.7.165) спросил бы уже из холла. Последняя поездка - обратно и без поручения."""
+    fragment = kn.prompt_fragment()
+    assert "последняя поездка — обратно и без поручения" in fragment
+    assert "места кончились, а цель нет, — спросит тебя, куда ещё" in fragment
