@@ -2737,12 +2737,24 @@ def goal_run(turn: _Turn, cmd: Command) -> "ChainRun":
     return ChainRun(turn, goal=prev.goal, done=prev.done, visited=prev.visited, goal_round=prev.goal_round + 1)
 
 
-def visit(chain_run: "ChainRun", step: "action_chain.Step", arrived: bool) -> None:
+def visit(chain_run: "ChainRun", step: "action_chain.Step", arrived: bool, place: Optional[str] = None) -> None:
     """Место шага - в места вереницы (``ChainRun.visited``, их видит ход «куда ещё»): робот приехал, у шага есть имя
-    места и дело там - реплика или поручение по приезде. Дорога обратно местом не считается."""
-    place = action_chain.step_label(step.call)
+    места (``place``, :func:`stop_place`; не дано - имя точки шага) и дело там - реплика или поручение по приезде.
+    Дорога обратно местом не считается."""
+    place = action_chain.step_label(step.call) if place is None else place
     if arrived and place and (step.call.say or step.call.then) and place not in chain_run.visited:
         chain_run.visited += (place,)
+
+
+def stop_place(chain: "action_chain.Chain", k: int) -> str:
+    """Имя места остановки шага ``k``: имя точки шага, а у разворота на месте (``knowledge.MOVE_DIRECTION_TOOL``: «на
+    точке развернись к гостям» - шаг после поездки, правило ``tour``) - имя ближайшей поездки перед ним. Нет имени -
+    ``""`` (поездка по координатам): пометка хода скажет ``knowledge.STOP_PLACE_UNNAMED``."""
+    for step in reversed(chain.steps[:k + 1]):
+        label = action_chain.step_label(step.call)
+        if label or step.call.tool != kn.MOVE_DIRECTION_TOOL:
+            return label
+    return ""
 
 
 def goal_turn_at(chain: "action_chain.Chain") -> int:
@@ -2945,10 +2957,11 @@ async def chain_step(engine: "TurnEngine", chain_run: ChainRun, chain: action_ch
     outcome = await _run_step(engine, chain_run, chain, step, replace(snap, epoch=turn.epoch), f"{turn.turn_id}/c{k}")
     cut = _halted(engine, chain_run)
     arrived = outcome.status == "done" and not cut
+    place = stop_place(chain, k)
     said = await say_at_stop(engine, chain_run, step) if arrived else ()
-    told = await brief_at_stop(engine, chain_run, step) if arrived else ()
+    told = await brief_at_stop(engine, chain_run, step, place) if arrived else ()
     await talk_at_stop(engine, chain_run, told or asked_at_stop(step, said))
-    visit(chain_run, step, arrived)
+    visit(chain_run, step, arrived, place)
     chain_event(engine, turn, "step", n=k + 1, tool=step.call.tool, place=action_chain.step_label(step.call),
                 status=outcome.status)
     return replace(outcome, cut=cut, said=bool(said or told))
@@ -3017,23 +3030,24 @@ def notes_side(turn: _Turn, snap: SessionSnapshot) -> SessionSnapshot:
     return replace(snap, speaker=ROUTE_NOTES_OWNER) if turn.source in kn.STOP_SOURCES else snap
 
 
-async def recall_place(engine: "TurnEngine", turn: _Turn, step: "action_chain.Step", snap: SessionSnapshot) -> None:
+async def recall_place(engine: "TurnEngine", turn: _Turn, step: "action_chain.Step", snap: SessionSnapshot,
+                       place: Optional[str] = None) -> None:
     """Что робот записал об этом месте раньше (rob_box_project#5756 шаг 2в) - до первого вызова модели в ходе
     остановки: код читает записную книжку маршрута по имени точки (``knowledge.ROUTE_NOTES_READ_TOOL``), исход идёт
     модели разделом ``recent_actions`` этого хода. У поездки без имени точки (по координатам) искать нечем, у
     продукта без тула памяти читать нечем - чтения нет. Память отказала - ход идёт без записей: исход тула модель
-    видит как есть."""
-    place = action_chain.step_label(step.call)
+    видит как есть. ``place`` - имя места остановки (:func:`stop_place`), не дано - имя точки шага."""
+    place = action_chain.step_label(step.call) if place is None else place
     if place and kn.ROUTE_NOTES_READ_TOOL in tools_for(agent_spec(snap.agent), snap.owners):
         asked = MappingProxyType({"query": place, "limit": kn.ROUTE_NOTES_READ_LIMIT})
         await engine._execute(turn, (ToolCall(kn.ROUTE_NOTES_READ_TOOL, asked),), snap)
 
 
-def stop_note(step: "action_chain.Step") -> str:
-    """Реплика хода остановки - пометка кода (``knowledge.STOP_NOTE``): куда приехал (имя точки из вызова) и что
-    модель себе поручила. Слов человека в таком ходе нет."""
-    place = action_chain.step_label(step.call) or kn.STOP_PLACE_UNNAMED
-    return kn.STOP_NOTE.format(place=place, brief=step.call.then)
+def stop_note(step: "action_chain.Step", place: Optional[str] = None) -> str:
+    """Реплика хода остановки - пометка кода (``knowledge.STOP_NOTE``): куда приехал (``place``, :func:`stop_place`; не
+    дано - имя точки из вызова) и что модель себе поручила. Слов человека в таком ходе нет."""
+    place = action_chain.step_label(step.call) if place is None else place
+    return kn.STOP_NOTE.format(place=place or kn.STOP_PLACE_UNNAMED, brief=step.call.then)
 
 
 async def words_out(engine: "TurnEngine", chain_run: ChainRun, speech_ids: Sequence[str]) -> None:
@@ -3043,7 +3057,8 @@ async def words_out(engine: "TurnEngine", chain_run: ChainRun, speech_ids: Seque
         await speech_out(engine, chain_run, speech_id, len(told[1]) if told is not None else 0)
 
 
-async def brief_at_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action_chain.Step") -> Tuple[str, ...]:
+async def brief_at_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action_chain.Step",
+                        place: Optional[str] = None) -> Tuple[str, ...]:
     """Поручение на остановке (``ToolCall.then``, rob_box_project#5756 шаг 2; слово владельца 14.12.2026: «едь до
     кафедры, глянь, Фёдор Иванович там? если там - передай, чтобы он шёл сюда»): шаг сделан - робот приехал, и модель
     получает ход, в котором реплика - пометка кода :func:`stop_note`, а не слова человека. Ход обычный (срок, проверка
@@ -3052,11 +3067,12 @@ async def brief_at_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action
     (:func:`may_pass`). Собеседник хода по правам - тот, кто дал задание. Следующий шаг вереницы ждёт, пока слова хода
     отзвучат (:func:`words_out`). Вереницу погасили или тишина (В4) - хода нет. Возвращает реплики хода
     (``speech_id``, уже отзвучали): не пусто - ход что-то сказал, итог вереницы такую остановку сделанной не
-    перечисляет, а вереница ждёт ответа (:func:`talk_at_stop`)."""
+    перечисляет, а вереница ждёт ответа (:func:`talk_at_stop`). ``place`` - имя места остановки (:func:`stop_place`:
+    у разворота к гостям - место поездки перед ним)."""
     parent = chain_run.turn
     if not step.call.then or _halted(engine, chain_run) or engine.session.snapshot.top("Silence") is not None:
         return ()
-    turn = _Turn(engine._new_id(), parent.epoch, stop_note(step), kn.STOP_SOURCE,
+    turn = _Turn(engine._new_id(), parent.epoch, stop_note(step, place), kn.STOP_SOURCE,
                  TurnDeadline(engine._deadline_s, clock=engine._clock), speaker=parent.speaker,
                  wake_words=parent.wake_words, goal_note=goal_note(chain_run))
     identity_ask.met(engine.session.identity_asked)  # приехал на остановку - перед роботом новые люди (A29)
@@ -3066,7 +3082,7 @@ async def brief_at_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action
     engine._event("user", turn, text=turn.text, data={"source": turn.source})
     engine._ports.stage(turn.turn_id, turn.epoch, "addressed", "started", source=turn.source)
     try:
-        await _paced(engine, turn, stop_turn(engine, turn, step))
+        await _paced(engine, turn, stop_turn(engine, turn, step, place))
     finally:
         engine._finish(turn)
     count_goal(engine, chain_run, turn)
@@ -3074,11 +3090,11 @@ async def brief_at_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action
     return tuple(turn.said)
 
 
-async def stop_turn(engine: "TurnEngine", turn: _Turn, step: "action_chain.Step") -> None:
+async def stop_turn(engine: "TurnEngine", turn: _Turn, step: "action_chain.Step", place: Optional[str] = None) -> None:
     """Работа хода остановки под его сроком: сначала записи робота об этом месте (:func:`recall_place`), потом
     модель (:func:`understand`)."""
     snap = replace(engine.session.snapshot, epoch=turn.epoch)
-    await recall_place(engine, turn, step, snap)
+    await recall_place(engine, turn, step, snap, place)
     await understand(engine, turn, snap)
 
 
