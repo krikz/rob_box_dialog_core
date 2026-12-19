@@ -5835,6 +5835,16 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " the next command. The request has no word to drive but needs you elsewhere («из санузла сигаретами"
                " тянет — разберись») → still put the trips into the command: the robot first asks «Поехать: …?» and"
                " drives only after «да»; do not tell what you have not seen there."),
+    PromptRule("tour", (AGENTS[0],),
+               "You lead people who walk behind you («проведи гостей по этажу», «экскурсия», «ты гид для двоих») →"
+               " ONE command, a route of at most 8 actions. First meet them: they are not in view at the start → a turn"
+               " step `move_direction` «направо» with `angle` 180, then `approach_person` with a `then` note: greet"
+               " them, say who you are, ask them to follow you. Then for each place: the trip there, followed by a turn"
+               " step `move_direction` «направо» `angle` 180 that has the `then` note — after it you face the group:"
+               " look (`get_perception_context`) and count the people against how many you lead; all are here → tell"
+               " about the place briefly; fewer → call them and wait with the observation tool («подошли ли все?»),"
+               " then tell. Never say in ready words that everyone is here: you have not looked. End with the trip back"
+               " and, after a turn, a goodbye. Meeting, two places and the way back fit into the 8 actions."),
     PromptRule("operator_task", (AGENTS[0],),
                "A turn «Задание от оператора: …» is a script from the operator, not words of a person nearby: play"
                " it, do not retell or announce it. Trips between points — ONE command: the trips in the task's order,"
