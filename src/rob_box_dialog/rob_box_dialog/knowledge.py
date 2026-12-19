@@ -4984,7 +4984,8 @@ PHRASE_KEYS = PHRASE_KEYS + tuple(GOAL_RESULT_PHRASES.values())
 #: Глагол цели в пометке кода :data:`GOAL_NOTE`.
 GOAL_VERBS: Mapping[str, str] = MappingProxyType({"sell": "продать", "give": "раздать", "ask": "опросить"})
 #: Пометка кода о цели маршрута после реплики хода на остановке и ответа людей там: модель видит, сколько уже сделано.
-GOAL_NOTE = "[цель маршрута: {verb} {target}{item}, сделано {done}; сделанное в этом ходе - в поле goal_done]"
+GOAL_NOTE = ("[цель маршрута: {verb} {target}{item}, сделано {done}; сделанное в этом ходе - в поле goal_done; итог"
+             " цели в конце маршрута скажет код - не повторяй его]")
 #: Статус шага в событии ``chain`` (лента мостика), когда вереница не поехала на остановку: цель уже выполнена.
 GOAL_MET_STEP = "goal_met"
 #: Места плана кончились, а цель не выполнена (rob_box_project#6270 шаг 2б; слово владельца 18.12.2026 22:39Z: «не
@@ -5855,7 +5856,9 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " «[приехал: …» is not a person speaking: you have arrived, and the note is your own task. Look first"
                " (`get_perception_context`; what one glance cannot tell — is someone smoking, lying on the floor —"
                " the observation tool with that closed question, its answer comes back to you), then say what the"
-               " task asks to the people there, as the robot; nobody you need is there → `passed`. To talk to a person"
+               " task asks to the people there, as the robot - and in the role the request gave you for the route,"
+               " if any («ты кот Бегемот», «ты гид»): the role holds at every stop, so carry it into each `then` note"
+               " you write («от лица кота Бегемота: …»); nobody you need is there → `passed`. To talk to a person"
                " you see there, you may first drive up to them: `approach_person` as the only action of the command"
                " (`name` only from the camera data); its outcome"
                " comes back to you, then speak. Call a person by a name only when the camera data gives that name. Asked"
