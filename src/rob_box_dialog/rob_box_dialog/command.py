@@ -39,8 +39,8 @@ from rob_box_dialog import waypoint_names
 from rob_box_dialog.cast import Role
 from rob_box_dialog.expression import shows
 from rob_box_dialog.face_scene import FIELDS as FACE_FIELDS, FaceScene, problem as face_problem
-from rob_box_dialog.words import (approach_promised, done_claims, going_claims, music_promises, search_promises,
-                                  voice_promises)
+from rob_box_dialog.words import (approach_promised, done_claims, going_claims, has_form, music_promises,
+                                  search_promises, voice_promises)
 
 #: Поля команды и экспрессии — из той же схемы, что видит LLM (:func:`knowledge.command_schema`).
 _COMMAND_FIELDS: Tuple[str, ...] = tuple(kn.command_schema("json")["properties"])
@@ -1661,6 +1661,8 @@ def _check_stop_brief(cmd: Command) -> None:
     for i, call in briefed:
         if call.tool not in kn.CHAIN_TRIP_TOOLS or len(call.then or "") > kn.STOP_BRIEF_MAX_CHARS:
             raise _Bad(kn.VIOLATION_STOP_BRIEF, f"actions[{i}].{kn.STOP_BRIEF_FIELD}")
+        if has_form(call.then or "", kn.STOP_BRIEF_DRIVE_FORMS):  # «затем поезжай к …» - шагом, не поручением
+            raise _Bad(kn.VIOLATION_STOP_BRIEF_DRIVES, f"actions[{i}].{kn.STOP_BRIEF_FIELD}")
     if briefed and not action_chain.runs_as_chain(cmd.actions):
         raise _Bad(kn.VIOLATION_STOP_BRIEF, f"actions[{briefed[0][0]}].{kn.STOP_BRIEF_FIELD}")
 
@@ -2025,6 +2027,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
                            "(маршрут) можно, но без запросов данных, стопа навигации и карты в той же команде",
     kn.VIOLATION_STOP_SPEECH: kn.STOP_SPEECH_HINT,
     kn.VIOLATION_STOP_BRIEF: kn.STOP_BRIEF_HINT,
+    kn.VIOLATION_STOP_BRIEF_DRIVES: kn.STOP_BRIEF_DRIVES_HINT,
     kn.VIOLATION_STOP_TRIP: kn.STOP_TRIP_HINT,
     kn.VIOLATION_APPROACH_AWAY: kn.APPROACH_AWAY_HINT,
     kn.VIOLATION_UNKNOWN_WAYPOINT: kn.UNKNOWN_WAYPOINT_HINT,
