@@ -89,6 +89,16 @@ class Ask:
 
 
 @dataclass(frozen=True)
+class Goal:
+    """Цель маршрута (``knowledge.GOAL_FIELD``, rob_box_project#6270): что делать (``kind`` из ``GOAL_KINDS``), сколько
+    (``target``) и чем (``item``, слово для пометки хода; может быть пустым)."""
+
+    kind: str
+    target: int
+    item: str = ""
+
+
+@dataclass(frozen=True)
 class Performance:
     """Выступление (§5.6.3): сегменты — содержимое, а не отчёт. ``from_segment`` — с какого править (edit_pending);
     его выбирает код (хост выступления: первый ещё не отданный на звучание), LLM его не задаёт — разбор
@@ -135,6 +145,10 @@ class Command:
     dropped: Tuple[str, ...] = ()
     moved: Tuple[str, ...] = ()
     unasked: Tuple[str, ...] = ()
+    #: Цель маршрута (:class:`Goal`, rob_box_project#6270) - только рядом с вереницей; ``None`` - цели нет.
+    goal: Optional[Goal] = None
+    #: Сколько по цели маршрута сделано в этом ходе (``knowledge.GOAL_DONE_FIELD``); ``None`` - модель не отметила.
+    goal_done: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -262,6 +276,11 @@ class Form:
     #: поиск или подъезд по имени не из них - нарушение ``VIOLATION_UNKNOWN_PERSON`` (:func:`_check_people`). ``None`` -
     #: имён не знаем: не сверяются. Не в ``FORM_FIELDS``.
     people: Optional[Tuple[str, ...]] = None
+    #: Можно поставить цель маршрута (``knowledge.GOAL_FIELD``, rob_box_project#6270): не в ходе на остановке - оттуда
+    #: маршрут не начинают. Вне хода открыто.
+    goal: bool = True
+    #: Можно отметить сделанное по цели (``knowledge.GOAL_DONE_FIELD``): идёт вереница с целью. Вне хода открыто.
+    goal_done: bool = True
 
     def closed(self) -> Tuple[str, ...]:
         """Поля команды, которых в этом ходе нет (порядок ``knowledge.FORM_FIELDS``)."""
@@ -619,6 +638,38 @@ def _passed(value: Any) -> Optional[str]:
     return value
 
 
+def _count(value: Any, low: int) -> Optional[int]:
+    """Целое в пределах ``low``..``GOAL_TARGET_MAX`` (``bool`` - не число); иначе ``None``."""
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= kn.GOAL_TARGET_MAX:
+        return None
+    return value
+
+
+def _goal(data: Any, fix: _Repairs) -> Optional[Goal]:
+    """Цель маршрута (``knowledge.GOAL_FIELD``, rob_box_project#6270). Не объект, вид не из перечня, число вне
+    1..``GOAL_TARGET_MAX``, предмет не строка - цель отброшена (``dropped``), а не команда: поездки маршрута едут и без
+    счёта."""
+    if data is None:
+        return None
+    fields = data if isinstance(data, Mapping) else {}
+    kind, target, item = fields.get("kind"), _count(fields.get("target"), 1), fields.get("item", "")
+    if kind not in kn.GOAL_KINDS or target is None or not isinstance(item, str):
+        fix.dropped.append(kn.GOAL_FIELD)
+        return None
+    return Goal(kind, target, item.strip()[:kn.GOAL_ITEM_MAX_CHARS])
+
+
+def _goal_done(value: Any, fix: _Repairs) -> Optional[int]:
+    """Сделанное по цели в этом ходе (``knowledge.GOAL_DONE_FIELD``): целое 0..``GOAL_TARGET_MAX``; иначе поле
+    отброшено (``dropped``) - ход исполняется, счёт не меняется."""
+    if value is None:
+        return None
+    done = _count(value, 0)
+    if done is None:
+        fix.dropped.append(kn.GOAL_DONE_FIELD)
+    return done
+
+
 def _perform(data: Any, fix: _Repairs) -> Optional[Performance]:
     if data is None:
         return None
@@ -741,6 +792,7 @@ def _command(data: Mapping[str, Any]) -> Command:
         perform=_perform(data.get("perform"), fix), when=_get(data, "when", str, "after_current") or "after_current",
         edit_pending=bool(_get(data, "edit_pending", bool, False)),
         expression=_expression(data.get("expression"), "expression", fix), passed=_passed(data.get("passed")),
+        goal=_goal(data.get(kn.GOAL_FIELD), fix), goal_done=_goal_done(data.get(kn.GOAL_DONE_FIELD), fix),
     )
     return replace(cmd, moved=tuple(fix.moved), dropped=tuple(fix.dropped))
 
@@ -782,6 +834,7 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
     """Проверки :func:`validate` при уже выставленной форме хода."""
     agent = getattr(session, "agent", None) or kn.AGENTS[0]
     cmd = _drop_closed_passed(_drop_cosmetic_voice(_fit_soft_args(_drop_nested_extras(cmd)), form, busy), form)
+    cmd = _drop_goal_off_route(cmd, form)  # цель - только у вереницы и где форма её открыла (rob_box_project#6270)
     cmd = _drop_replaced_stops(cmd)  # стоп + старт, что сам его заменяет, - смена, не два действия класса (#4347, #5862)
     cmd = _drop_speech_beside_clip(cmd, form)  # битбокс клипом: слова рядом с клипом не звучат (#5492)
     cmd = _drop_speech_beside_stop(cmd, agent)  # стоп поездки: исход говорит код, повтора модели нет (#5863)
@@ -1018,6 +1071,18 @@ def _drop_closed_passed(cmd: Command, form: Form) -> Command:
     if cmd.passed is None or form.passed or not content:
         return cmd
     return replace(cmd, passed=None, dropped=cmd.dropped + ("passed",))
+
+
+def _drop_goal_off_route(cmd: Command, form: Form) -> Command:
+    """Поля цели маршрута (rob_box_project#6270) там, где им не место, - лишние поля, а не нарушение: ответ
+    исполняется, поле - в ``dropped``. Цель - только рядом с вереницей (``action_chain.runs_as_chain``) и где форма
+    хода её открыла (не на остановке); сделанное - где идёт вереница с целью (``Form.goal_done``)."""
+    dropped: Tuple[str, ...] = ()
+    if cmd.goal is not None and not (form.goal and action_chain.runs_as_chain(cmd.actions)):
+        cmd, dropped = replace(cmd, goal=None), dropped + (kn.GOAL_FIELD,)
+    if cmd.goal_done is not None and not form.goal_done:
+        cmd, dropped = replace(cmd, goal_done=None), dropped + (kn.GOAL_DONE_FIELD,)
+    return replace(cmd, dropped=cmd.dropped + dropped) if dropped else cmd
 
 
 def _drop_speech_beside_clip(cmd: Command, form: Form) -> Command:
@@ -2066,6 +2131,11 @@ def to_args(cmd: Command) -> Dict[str, Any]:
     if cmd.edit_pending:
         out["edit_pending"] = True
     out["expression"] = _expression_args(cmd.expression)
+    if cmd.goal is not None:
+        out[kn.GOAL_FIELD] = {"kind": cmd.goal.kind, "target": cmd.goal.target,
+                              **({"item": cmd.goal.item} if cmd.goal.item else {})}
+    if cmd.goal_done is not None:
+        out[kn.GOAL_DONE_FIELD] = cmd.goal_done
     return out
 
 
