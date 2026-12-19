@@ -1364,9 +1364,24 @@ def _runnable(actions: Sequence[ToolCall], last: bool) -> Tuple[ToolCall, ...]:
 def action_data(call: ToolCall, result: ActionResult) -> Dict[str, Any]:
     """Данные события хода ``action``: тул, статус, причина, класс; у тулов встречи (``knowledge.MEETING_TOOLS``) с
     именем - ещё ``label``, имя по правилу подписи шага (``action_chain.step_label``): экран «ГОЛОВА» видит адресата
-    и у одиночного поиска, не только у шага вереницы. Без имени (подъезд «ко мне») поля нет."""
-    return _labelled(call, {"tool": result.tool, "status": result.status, "reason": result.reason,
+    и у одиночного поиска, не только у шага вереницы. Без имени (подъезд «ко мне») поля нет. У разворота к людям -
+    ещё ``group``, счёт гостей (:func:`group_count`)."""
+    data = _labelled(call, {"tool": result.tool, "status": result.status, "reason": result.reason,
                             "cls": result.cls})
+    return {**data, **group_count(call, result)}
+
+
+def group_count(call: ToolCall, result: ActionResult) -> Dict[str, Any]:
+    """Поле ``group`` события разворота к людям (``knowledge.FACE_GROUP_TOOL``): сколько людей в группе он насчитал
+    (``seen`` - ``group`` его данных) и скольких ждали (``expected`` - из вызова, не задано - ``None``).
+    rob_box_project#6270, мостик `vector4` 19.12.2026 14:50Z: экскурсия на «ГОЛОВЕ» видна шагами, а «дошли ли все» -
+    нет; так «поворот к людям - 2 из 2». Счёта нет (отказ разворота, тул без поля) - поля нет."""
+    seen = result.data.get("group") if result.tool == kn.FACE_GROUP_TOOL else None
+    if not isinstance(seen, int) or isinstance(seen, bool):
+        return {}
+    expected = result.data.get("expected", call.args.get("expected"))
+    return {"group": {"seen": seen,
+                      "expected": expected if isinstance(expected, int) and not isinstance(expected, bool) else None}}
 
 
 def step_started(call: ToolCall) -> Dict[str, Any]:
