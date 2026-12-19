@@ -218,7 +218,8 @@ name = "rob-box-dialog-core"
 # 0.7.183: событие хода action разворота к людям несёт счёт гостей - group {seen, expected} (rob_box_project#6270, мостик vector4 19.12.2026 14:50Z: экскурсия на «ГОЛОВЕ» видна шагами, а «дошли ли все» - нет; turn.group_count)
 # 0.7.184: слова песни в кавычках («спой песню со словами «…», пожалуйста» - текст из чата) - то, что внутри кавычек, без хвоста после закрывающей (given_words._unquoted, rob_box_project#6327)
 # 0.7.185: шаг озвучки (say_aloud чата, say оператора) фразы вереницы называют цитатой его слов - «Скажу вслух: «Купите слона!».», длинные - началом с «…» (action_chain.quoted, CHAIN_QUOTED_TOOLS); раньше длинный текст звал шаг словом класса - «Скажу вслух: озвучка.» (rob_box_project#3868)
-version = "0.7.185"
+# 0.7.186: посекундные таймауты доходят до OpenAI SDK в его типе (rob_box_project#6302, `vector` 19.12.2026: SDK 3 собран на httpx2 и отвергает httpx.Timeout - на Python 3.14 клиент MiniMax не строился: TypeError Invalid timeout): providers.deepseek.sdk_timeout перекладывает фазы в openai.Timeout; на SDK с httpx это тот же httpx.Timeout
+version = "0.7.186"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
