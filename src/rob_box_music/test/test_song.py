@@ -63,6 +63,8 @@ def test_song_bass_sounds_at_its_written_pitch():
     track = song_track(material(), seed=1)
     assert track.parts["bass"].synth_or_sample == "bass" and kn.SYNTH_OCTAVE_DROP["bass"] == 2
     assert track.parts["bass"].level_db == kn.SONG_ROLE_LEVEL_DB["bass"]
+    assert track.parts["lead"].synth_or_sample == "pluck", "маримбу на её потолке amp (−59.3) в песне не слышно"
+    assert track.parts["lead"].level_db == kn.SONG_ROLE_LEVEL_DB["lead"] == -44.0, "тема впереди - у потолка pluck"
     program = render(track, "A")
     _p, events = program_events(program.code, program.form_beats)
     bass = sorted((e.beat, int(e.midi)) for e in events if e.slot == program.slots["bass"])
