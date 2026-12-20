@@ -2486,6 +2486,18 @@ SONG_KEY_FIT_MIN = 0.4
 #: Тембры песни (только синты с замером громкости :data:`LANE_DB_AT_UNIT`); лид выбирается по сиду.
 SONG_TIMBRES: Mapping[str, Tuple[str, ...]] = {"lead": ("pluck", "marimba", "karp"), "bass": ("bass",),
                                                "pad": ("warmpad",)}
+#: На сколько октав SynthDef сам опускает ноту: ``bass`` и ``jbass`` берут ``freq / 4``
+#: (``renardo_lib/SynthDefManagement/sclang_code/scsynth/bass.scd``, ``jbass.scd``). Песня играет ноты автора на их
+#: высоте: рендер песни поднимает такой синт на столько же октав (``render.renardo._song_line``, ``oct``). Без
+#: подъёма бас песни (коридор :data:`SONG_REGISTERS`) звучал на две октавы ниже нот: ноты 38..47 — 18–31 Гц, хлопки
+#: вместо тона (владелец 20.12: «пердящий звук»; спектр по нотам — NRT 16 кГц, rob_box_project#3526). Только песня:
+#: стили замерены с этим опусканием (:data:`LANE_DB_AT_UNIT`, A9), их перевод — отдельный замер.
+SYNTH_OCTAVE_DROP: Mapping[str, int] = {"bass": 2, "jbass": 2}
+#: Уровни песни поверх стиля песни (клуба). Бас на высоте нот (:data:`SYNTH_OCTAVE_DROP`) громче опущенного, а модель
+#: громкости баса (:data:`LANE_DB_AT_UNIT`) снята на опущенной высоте: стемы NRT 16 кГц песни Грига — цель −32 даёт
+#: RMS баса −31.2 dBFS опущенным и −25.8 поднятым. Бас −42 (на 10 дБ ниже клуба): RMS −35.7 при лиде ``marimba``
+#: −49.0 и пэде −42.3 — поднятый бас не забивает тему (rob_box_project#3526, рендеры владельцу 20.12).
+SONG_ROLE_LEVEL_DB: Mapping[str, float] = {"bass": -42.0}
 #: Символ рисунка ударных ``harmonize`` (16 шагов на такт) → роль v2: ``X`` — бочка, ``o`` (малый) — клэп
 #: (у малого нет замера громкости), ``-`` — хэты.
 SONG_DRUM_SYMBOLS: Mapping[str, str] = {"X": "kick", "o": "clap", "-": "hats"}
@@ -2503,7 +2515,7 @@ SONG_SCORE_PAD: Tuple[int, int] = (55, 76)
 __all__ += [
     "FORM_CLUB", "FORM_SONG", "SONG_DRUM_SYMBOLS", "SONG_KEY_FIT_MIN", "SONG_MAX_BARS", "SONG_REGISTERS",
     "SONG_SCORE_BPM", "SONG_SCORE_DRUMS", "SONG_SCORE_PAD", "SONG_SCORE_HATS", "SONG_SCORE_VERSE_BARS", "SONG_TARGET_BARS",
-    "SONG_TIMBRES", "SONG_VERSES",
+    "SONG_ROLE_LEVEL_DB", "SONG_TIMBRES", "SONG_VERSES", "SYNTH_OCTAVE_DROP",
 ]
 
 
