@@ -313,15 +313,13 @@ class _OpenAICompatibleProvider(LLMProvider):
             extra: dict[str, Any] = {}
             if max_retries is not None:
                 extra["max_retries"] = max_retries
-            # rob_box_project#6719: соединение держим между ходами (сервер — не меньше 130 с), не 5 с SDK;
-            # нет нужных имён в SDK — клиент SDK по умолчанию, как до правки
-            http_client = sdk_http_client()
-            if http_client is not None:
-                extra["http_client"] = http_client
             self._client = AsyncOpenAI(
                 base_url=base_url,
                 api_key=api_key or "no-key-configured",
                 timeout=sdk_timeout(timeout),  # per-phase httpx.Timeout → the SDK's own type (httpx2 on SDK 3)
+                # rob_box_project#6719: соединение держим между ходами (сервер — не меньше 130 с), не 5 с SDK;
+                # None (в SDK нет нужных имён) — SDK строит свой клиент, как до правки
+                http_client=sdk_http_client(),
                 **extra,
             )
 
