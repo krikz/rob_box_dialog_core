@@ -2145,9 +2145,18 @@ _LOFI_FORMS: Mapping[str, FormSpec] = {
                ("groove5", 4, 6, _LOFI_GROOVE), *_LOFI_TAIL),
     "lofi32": (*_LOFI_INTRO, ("drop", 8, 7, _LOFI_GROOVE), ("groove2", 4, 6, _LOFI_GROOVE),
                ("break", 4, 4, _LOFI_GROOVE - {"kick"}), *_LOFI_TAIL),
+    # #6884 Б4: брейк сразу после темы, петли до и после второго брейка — иначе
+    "breakfirst48": (*_LOFI_INTRO, ("drop", 8, 7, _LOFI_GROOVE), ("break", 4, 4, _LOFI_GROOVE - {"kick"}),
+                     ("groove2", 4, 6, _LOFI_GROOVE), ("groove3", 8, 7, _LOFI_GROOVE),
+                     ("break2", 4, 4, _LOFI_GROOVE - {"kick", "lead"}), ("groove4", 4, 7, _LOFI_GROOVE), *_LOFI_TAIL),
+    # #6884 Б4: длинный — петли по 8 тактов, тот же порядок смен, что у lofi48, без второго брейка
+    "lofi64": (*_LOFI_INTRO, ("drop", 8, 7, _LOFI_GROOVE), ("groove2", 8, 6, _LOFI_GROOVE),
+               ("groove3", 8, 7, _LOFI_GROOVE), ("break", 8, 4, _LOFI_GROOVE - {"kick"}),
+               ("groove4", 8, 7, _LOFI_GROOVE), ("groove5", 8, 6, _LOFI_GROOVE), *_LOFI_TAIL),
 }
 _LOFI_ENERGY_FORMS: Mapping[int, Tuple[str, ...]] = {
-    1: ("lofi32", "lofi48"), 2: ("lofi32", "lofi48"), 3: ("lofi48", "lofi32"), 4: ("lofi48",), 5: ("lofi48",),
+    1: ("lofi32", "lofi48"), 2: ("lofi32", "lofi48", "breakfirst48"), 3: ("lofi48", "lofi32", "breakfirst48"),
+    4: ("lofi48", "breakfirst48", "lofi64"), 5: ("lofi48", "lofi64"),
 }
 #: Тёплый верх — статичный: клавиши и лид под LPF 2.8 кГц всю форму (у ``rhpiano`` верх и так < 0.01 энергии), в
 #: петлях без бочки — 2 кГц. Брейк-луп фильтра не получает (рендер нарезки ``loop`` LPF не выражает), его темнит
@@ -2408,7 +2417,8 @@ _JAZZ_DRUMS = frozenset({"kick", "hats", "clap"})
 _JAZZ_FULL = _JAZZ_DRUMS | {"bass", "pad", "lead"}
 #: Форма head–solo–head (§3): интро 4+4 и хвост 4+4 — блэнд двух дек, как у клуба; голова — тема целиком
 #: (:data:`THEME_SECTION`: секция растёт на длину темы), соло — 16 тактов по сменам темы с каденцией ii–V–I в конце,
-#: вторая голова — хук в терциях. ``jazz64`` — два квадрата соло.
+#: вторая голова — хук в терциях. ``jazz64`` — два квадрата соло; ``trade48`` (#6884 Б4) — два соло по 8 тактов
+#: («размены»); ``head32`` — голова дважды без соло (тихий трек, баллада).
 _JAZZ_INTRO: FormSpec = (
     ("intro", _CLUB_BLEND[1], 2, frozenset({"hats", "pad"})),
     ("intro_low", _CLUB_BLEND[0] - _CLUB_BLEND[1], 3, _JAZZ_DRUMS | {"bass", "pad"}),
@@ -2422,9 +2432,13 @@ _JAZZ_FORMS: Mapping[str, FormSpec] = {
                *_JAZZ_TAIL),
     "jazz64": (*_JAZZ_INTRO, ("head", 8, 7, _JAZZ_FULL), ("solo", 16, 8, _JAZZ_FULL), ("solo2", 16, 9, _JAZZ_FULL),
                ("head2", 8, 8, _JAZZ_FULL), *_JAZZ_TAIL),
+    "trade48": (*_JAZZ_INTRO, ("head", 8, 7, _JAZZ_FULL), ("solo", 8, 8, _JAZZ_FULL), ("solo2", 8, 9, _JAZZ_FULL),
+                ("head2", 8, 8, _JAZZ_FULL), *_JAZZ_TAIL),
+    "head32": (*_JAZZ_INTRO, ("head", 8, 7, _JAZZ_FULL), ("head2", 8, 8, _JAZZ_FULL), *_JAZZ_TAIL),
 }
 _JAZZ_ENERGY_FORMS: Mapping[int, Tuple[str, ...]] = {
-    1: ("jazz48",), 2: ("jazz48",), 3: ("jazz48", "jazz64"), 4: ("jazz48", "jazz64"), 5: ("jazz64", "jazz48"),
+    1: ("head32", "jazz48"), 2: ("jazz48", "head32"), 3: ("jazz48", "trade48", "jazz64"),
+    4: ("jazz48", "trade48", "jazz64"), 5: ("jazz64", "trade48", "jazz48"),
 }
 #: Уровни ролей (шкала модели): лёгкий контрабас, бочка «пёрышком», comping и лид — середина, райд слышен. Приёмка S7
 #: (робот 08.10, образ 3e4df37e5, трек 1 ``sinepad``/``keys``/``bass``, уровни −46/−37/−40/−46/−50/−50): низ 0.58,
