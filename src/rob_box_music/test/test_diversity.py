@@ -177,16 +177,26 @@ def test_psr_is_two_voices_left_and_right_from_role_stereo(fifty):
         assert abs(sum(ev.amp ** 2 * ev.pan for ev in events)) < 1e-9
 
 
+#: Стерео хэтов шире этого — каркасы стиля обязаны делить акценты между сторонами поровну (рейв почти в центре,
+#: chiptune/lofi/rock/jazz — моно хэтов).
+WIDE_HATS_PAN = 0.4
+
+
 def test_kits_hats_are_balanced_left_right(fifty):
-    """PR-9 меняет сторону хэта на каждом ударе: акценты каркаса делятся между сторонами поровну."""
+    """PR-9 меняет сторону хэта на каждом ударе: акценты каркаса делятся между сторонами поровну — у клуба и у каждого
+    стиля с широкими хэтами (#6884 Б4: новые каркасы synthwave/breaks/dnb)."""
     from rob_box_music.arrange import rhythm
     from rob_box_music.arrange.mix import alternate_pan
-    for name, kit in kn.STYLES["club"].kits.items():
-        grid = rhythm.pattern_grid(kit["hats"])
-        hits = [st.on for st in grid.steps]
-        pans = alternate_pan(hits, 1.0)
-        weights = [kn.ACCENT_AMPLIFY[st.accent] ** 2 if st.on else 0 for st in grid.steps] * 2
-        assert abs(sum(w * p for w, p in zip(weights, pans))) < 1e-9, name
+    wide = [name for name, style in kn.STYLES.items()
+            if (style.stereo or {}).get("hats", {}).get("pan", 0.0) >= WIDE_HATS_PAN]
+    assert {"club", "synthwave", "breaks", "dnb"} <= set(wide)
+    for style in wide:
+        for name, kit in kn.STYLES[style].kits.items():
+            grid = rhythm.pattern_grid(kit["hats"])
+            hits = [st.on for st in grid.steps]
+            pans = alternate_pan(hits, 1.0)
+            weights = [kn.ACCENT_AMPLIFY[st.accent] ** 2 if st.on else 0 for st in grid.steps] * 2
+            assert abs(sum(w * p for w, p in zip(weights, pans))) < 1e-9, (style, name)
 
 
 def test_blend_has_no_sample_layer_on_both_decks(fifty):
