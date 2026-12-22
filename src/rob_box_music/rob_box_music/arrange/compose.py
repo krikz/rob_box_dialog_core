@@ -66,6 +66,7 @@ from ..rtttl import CONTOUR_NOTES, contour
 from ..set_plan import SetPlan, TrackPlan, pick_kick, pick_template, seeded_plan
 from ..theme import ThemeProfile
 from . import bass, harmony, hook as hooks, lead, mix, pad, rhythm, samples
+from .live import live_form
 
 #: Генераторы ролей по ключу фигуры стиля (``Style.*_figures``, ADR-0153 §2.2). Тональные — ``(style, key,
 #: bar_chords, synth, register) -> Part``; мотив лида без хука — ``(style, key, rng) -> ноты``.
@@ -190,7 +191,7 @@ def _form(style: kn.Style, spec: FormSpec, energy: int) -> Form:
     thin = frozenset(style.thin_roles.get(energy, ()))
     out = []
     for i, (name, bars, base, roles) in enumerate(spec):
-        layers = {role for role, names in style.layer_sections.items() if name in names}
+        layers = {role for role, names in style.layer_sections.items() if kn.section_base(name) in names}
         roles = (roles | layers | ({"clap"} if _before_drop(spec, i) else set())) - thin
         fill = _before_drop(spec, i) or i == len(spec) - 1 or style.fill_joints
         out.append(Section(name, bars, min(10, max(0, base + energy - 3)), frozenset(roles), fill))
@@ -675,18 +676,28 @@ def _pad_chords(style: kn.Style, key: Key, degrees: Sequence[harmony.ChordSym], 
     return (lows[-1], top), harmony.voice_chain(style, key, degrees, (lows[-1], top))  # не помещается и в коридоре
 
 
-def _arrange_theme(style: kn.Style, spec: FormSpec, motif: Hook, key: Key, lead_synth: str, harm: Harmonizer):
+def _same(spec: FormSpec) -> FormSpec:
+    return spec
+
+
+#: Форма под тему → форма трека: живая форма (:func:`live.live_form`, #6949 Ж2) или как есть.
+Stretch = Callable[[FormSpec], FormSpec]
+
+
+def _arrange_theme(style: kn.Style, spec: FormSpec, motif: Hook, key: Key, lead_synth: str, harm: Harmonizer,
+                   stretch: Stretch = _same):
     """(хук, форма, аранжировка): хук с темой — форма под тему (:func:`theme_form`) и гармония на всю тему; гармония
     темы не складывается — хук без темы в исходной форме, причина в логе. Пэд не помещается под лидом без темы —
-    ``ValueError``, как у :func:`_arrange`."""
+    ``ValueError``, как у :func:`_arrange`. ``stretch`` — живая форма поверх формы под тему (#6949 Ж2)."""
     if motif.theme:
-        form = theme_form(spec, motif.theme_bars)
+        form = stretch(theme_form(spec, motif.theme_bars))
         try:
             return motif, form, _arrange(style, form, motif, key, lead_synth, harm)
         except ValueError as exc:
             _LOG.info("🎵 [music] hook melody=%s тема без гармонии: %s — хук без темы", motif.source, exc)
             motif = replace(motif, theme=(), theme_bars=0)
-    return motif, spec, _arrange(style, spec, motif, key, lead_synth, harm)
+    form = stretch(spec)
+    return motif, form, _arrange(style, form, motif, key, lead_synth, harm)
 
 
 def melody_harmonizer(style: kn.Style, key: Key, history: Sequence[Mapping], rng: random.Random) -> Harmonizer:
@@ -714,14 +725,14 @@ def melody_harmonizer(style: kn.Style, key: Key, history: Sequence[Mapping], rng
 
 def _theme_hook(style: kn.Style, spec: FormSpec, profile: ThemeProfile, melodies: Mapping[str, str],
                 rng: random.Random, history: Sequence[Mapping], track_no: int, lead_synth: str,
-                set_id: Optional[str] = None):
+                set_id: Optional[str] = None, stretch: Stretch = _same):
     """Первая мелодия темы (:func:`hook_candidates`), под которой складываются гармония и пэд: (хук, тональность,
     аранжировка, форма) или None. Гармония — Витерби под мелодию (:func:`melody_harmonizer`)."""
     for candidate, key in hook_candidates(profile, melodies, rng, history, opening=track_no == 1, track_no=track_no,
                                           set_id=set_id, theme_max=theme_limit(spec)):
         try:
             motif, form, arranged = _arrange_theme(style, spec, candidate, key, lead_synth,
-                                                   melody_harmonizer(style, key, history, rng))
+                                                   melody_harmonizer(style, key, history, rng), stretch)
         except ValueError:
             continue
         return motif, key, arranged, form
@@ -730,7 +741,7 @@ def _theme_hook(style: kn.Style, spec: FormSpec, profile: ThemeProfile, melodies
 
 def _from_material(style: kn.Style, spec: FormSpec, material_id: Optional[str],
                    materials: Optional[Mapping[str, ScoreMaterial]], profile: ThemeProfile,
-                   lead_synth: str, melodies: Mapping[str, str]):
+                   lead_synth: str, melodies: Mapping[str, str], stretch: Stretch = _same):
     """Хук, лид, гармония и тоны баса трека из материала партитуры плана (ADR-0154 §3.3): хук —
     ``hook.material_hook`` (тот же путь, что у годности материала в плане, ``hook.material_unfit``), аккорды
     петли — ``harmony.material_chords`` по фразе хука (ступень и качество автора),
@@ -760,7 +771,7 @@ def _from_material(style: kn.Style, spec: FormSpec, material_id: Optional[str],
             lambda notes, slots: harmony.material_chords(material, span, key, notes, beats, slots, scale),
             lambda degrees: bass.material_tones(style, material, phrase, degrees, beats, scale),
             lambda degrees: bass.material_tones(style, material, span, degrees, beats, scale))
-        motif, form, arranged = _arrange_theme(style, spec, motif, key, lead_synth, harm)
+        motif, form, arranged = _arrange_theme(style, spec, motif, key, lead_synth, harm, stretch)
     except ValueError as exc:  # HookError — тоже ValueError
         _LOG.info("🎵 [music] material=%s отказ: %s — хук темы", material_id, exc)
         return None
@@ -824,7 +835,7 @@ def _lead_timbre(style: kn.Style, family: str, history: Sequence[Mapping], seed:
 def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str]] = None,
             history: Sequence[Mapping] = (), deck: str = "A",
             materials: Optional[Mapping[str, ScoreMaterial]] = None, lead_synth: Optional[str] = None,
-            variation: int = 0) -> Track:
+            variation: int = 0, live_s: float = 0.0) -> Track:
     """Трек ``track_no`` сета по плану. ``melodies`` — ``{id: rtttl}`` для ``plan.profile.hook_ids``; ``history`` —
     строки ``music_history`` (свежие первыми, ``MusicHistory.recent``); ``materials`` — ``{material_id:
     ScoreMaterial}`` для ``TrackPlan.material`` (ADR-0154); ``lead_synth`` — синт инструмента заказа
@@ -839,6 +850,9 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
     гармония, лид и бочка те же, а рисунки и синты баса и пэда, каркас ударных, слои сэмплов — по своему сиду
     вариации. Плеер меняет вариации на ходу (правка программы на границе такта), трек не перезапускается. ``0`` —
     сам трек, побайтно как без параметра.
+
+    ``live_s`` — живая форма одной темы (#6949 Ж2, :func:`live.live_form`): середина формы повторена проходами, чтобы
+    трек звучал около ``live_s`` секунд; вариации того же трека — с тем же ``live_s``. ``0`` — форма как есть.
     """
     step = plan.track(track_no)
     style = plan.table
@@ -848,12 +862,16 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
     profile = replace(plan.profile, bpm=plan.bpm, root=plan.root(track_no))
     rng = random.Random(seed)
     lead_synth = _lead_timbre(style, plan.family, history, seed, lead_synth)
-    found = (_from_material(style, spec, plan.material(track_no), materials, profile, lead_synth, melodies or {})
-             or _theme_hook(style, spec, profile, melodies or {}, rng, history, track_no, lead_synth, plan.set_id))
+    stretch = _live_stretch(plan.bpm, live_s)
+    found = (_from_material(style, spec, plan.material(track_no), materials, profile, lead_synth, melodies or {},
+                            stretch)
+             or _theme_hook(style, spec, profile, melodies or {}, rng, history, track_no, lead_synth, plan.set_id,
+                            stretch))
     if found is None:
         key = Key(profile.root, profile.mode)
         motif = _motif(style, key, rng, history[0].get("hook_fingerprint") if history else None)
         track_hook = None
+        spec = stretch(spec)
         arranged = _arrange(style, spec, motif, key, lead_synth, melody_harmonizer(style, key, history, rng))
     else:
         track_hook = motif = found[0]
@@ -895,6 +913,14 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
                                fingerprint(motif.notes), fx, ",".join(perc), figure, bass_figure, template, plan.genre,
                                plan.style, plan.family),
     )
+
+
+def _live_stretch(bpm: int, live_s: float) -> Stretch:
+    """Форма под тему → живая форма около ``live_s`` секунд (:func:`live.live_form`, #6949 Ж2); ``live_s`` ≤ 0 — как
+    есть."""
+    if live_s <= 0:
+        return _same
+    return lambda form: live_form(form, bpm, live_s)
 
 
 def _variation_seed(seed: int, variation: int) -> str:

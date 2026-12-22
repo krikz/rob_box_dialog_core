@@ -283,7 +283,11 @@ def _check_form(form: Form) -> None:
     if form.song:
         _check_song_form(form)
         return
-    _require(form.bars_total in BARS_TOTAL, "form.bars_total", f"{form.bars_total} тактов не из {BARS_TOTAL}")
+    if live_form(form):  # живая форма (#6949 Ж2): середина повторена проходами, длина — шагами ударных
+        _require(form.bars_total % kn.FORM_BARS_STEP == 0 and form.bars_total <= kn.LIVE_MAX_BARS, "form.bars_total",
+                 f"живая форма {form.bars_total} тактов: нужно кратное {kn.FORM_BARS_STEP} и ≤ {kn.LIVE_MAX_BARS}")
+    else:
+        _require(form.bars_total in BARS_TOTAL, "form.bars_total", f"{form.bars_total} тактов не из {BARS_TOTAL}")
     for i, sec in enumerate(form.sections):
         path = f"form.sections[{i}]"
         _require(sec.bars > 0 and sec.bars % 4 == 0, f"{path}.bars", f"{sec.bars} тактов: нужно кратное 4")
@@ -294,6 +298,12 @@ def _check_form(form: Form) -> None:
     _require(sum(s.bars for s in outro) >= OUTRO_MIN_BARS, "form.sections[-1]",
              f"конец формы — outro ≥ {OUTRO_MIN_BARS} тактов (DJ-friendly)")
     _require(all("lead" not in s.roles for s in outro), "form.sections[-1].roles", "в outro нет лида")
+
+
+def live_form(form: Form) -> bool:
+    """Форма живого сета (rob_box_project#6949 Ж2, ``arrange.live.live_form``): есть проход середины с меткой
+    ``knowledge.PASS_MARK``."""
+    return any(kn.PASS_MARK in sec.name for sec in form.sections)
 
 
 def _outro(form: Form) -> Tuple[Section, ...]:
@@ -695,5 +705,5 @@ class AudioTrack:
 __all__ = [
     "AudioTrack", "BLEND_BARS", "BLEND_SINGLE_ROLES", "Chord", "Duck", "Form", "Grid", "Harmony", "HistoryKey", "Hook", "Key", "Mix",
     "Part", "PitchEvent", "Section", "Step", "Stereo", "Sweep", "Track", "TrackError", "Transition", "blend_bars",
-    "chord_tones", "pulse_beats", "pulse_faults", "roles_at_bar", "validate",
+    "chord_tones", "live_form", "pulse_beats", "pulse_faults", "roles_at_bar", "validate",
 ]

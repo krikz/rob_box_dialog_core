@@ -233,8 +233,9 @@ def lpf_sweeps(style: kn.Style, form: Form, roles: Sequence[str]) -> Dict[str, T
     for role in roles:
         if role == "kick":
             continue
-        sweeps = tuple(style.section_lpf.get(sec.name, (kn.LPF_OPEN, kn.LPF_OPEN))
-                       if role in style.lpf_roles or sec.name in style.lpf_tail_sections else (kn.LPF_OPEN, kn.LPF_OPEN)
+        sweeps = tuple(style.section_lpf.get(kn.section_base(sec.name), (kn.LPF_OPEN, kn.LPF_OPEN))
+                       if role in style.lpf_roles or kn.section_base(sec.name) in style.lpf_tail_sections
+                       else (kn.LPF_OPEN, kn.LPF_OPEN)
                        for sec in form.sections)
         if any(hz != kn.LPF_OPEN for sweep in sweeps for hz in sweep):
             out[role] = sweeps
@@ -276,7 +277,7 @@ def _layer_low(role: str, part: Part) -> float:
 
 def _sounds(style: kn.Style, role: str, section_name: str, roles: frozenset) -> bool:
     if role in SAMPLE_ROLES:  # FX — один удар на секцию, не в счёт
-        return role != "fx" and section_name in style.layer_sections.get(role, ())
+        return role != "fx" and kn.section_base(section_name) in style.layer_sections.get(role, ())
     return role in roles
 
 
