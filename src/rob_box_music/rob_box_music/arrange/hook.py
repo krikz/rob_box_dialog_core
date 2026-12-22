@@ -439,7 +439,11 @@ def _phrase(hook: Hook, start: float, scale: float = 1.0, accent_cut: int = 0) -
             for e in hook.notes]
 
 
-def _build(hook: Hook, bars: int, key: Key, register: Tuple[int, int]) -> List[PitchEvent]:
+#: Фраза хука в секции развития: (доля начала от начала секции, растяжка во времени — 2.0 вдвое медленнее).
+PhraseAt = Tuple[float, float]
+
+
+def _build_phrases(hook: Hook, bars: int) -> List[PhraseAt]:
     """Подъём доигрывает фразу хука до конца (#3580, решение Шифу 13.10 «давай доиграем»): только целые фразы, как
     можно позже — последняя кончается за такт до дропа (пауза перед ним), раньше них лид молчит. Фраза длиннее
     ``bars - 1`` тактов (8-тактовый хук в коротком куплете) звучит от начала секции и целиком — её хвост
@@ -447,20 +451,27 @@ def _build(hook: Hook, bars: int, key: Key, register: Tuple[int, int]) -> List[P
     beats = hook.bars * BEATS_PER_BAR
     count = (bars - 1) // hook.bars
     if count < 1:
-        return _phrase(hook, 0.0)
+        return [(0.0, 1.0)]
     first = (bars - 1 - count * hook.bars) * BEATS_PER_BAR
-    return [e for i in range(count) for e in _phrase(hook, first + i * beats)]
+    return [(first + i * beats, 1.0) for i in range(count)]
+
+
+def _break_phrases(hook: Hook, bars: int) -> List[PhraseAt]:
+    """Брейк: фраза хука вдвое медленнее, если звучит в секции целиком, иначе — в своём темпе (тише — :func:`_break`);
+    половина фразы ×2 (прежнее) обрывала её (#3580). Фраза длиннее секции доигрывается за границей (:func:`spill`)."""
+    slow_beats = 2 * hook.bars * BEATS_PER_BAR
+    if slow_beats <= bars * BEATS_PER_BAR:
+        return [(i * slow_beats, 2.0) for i in range(bars * BEATS_PER_BAR // int(slow_beats))]
+    beats = hook.bars * BEATS_PER_BAR
+    return [(i * beats, 1.0) for i in range(max(1, bars // hook.bars))]
+
+
+def _build(hook: Hook, bars: int, key: Key, register: Tuple[int, int]) -> List[PitchEvent]:
+    return [e for start, scale in _build_phrases(hook, bars) for e in _phrase(hook, start, scale)]
 
 
 def _break(hook: Hook, bars: int, key: Key, register: Tuple[int, int]) -> List[PitchEvent]:
-    """Брейк: фраза хука вдвое медленнее, если звучит в секции целиком, иначе — в своём темпе, но тише; половина
-    фразы ×2 (прежнее) обрывала её (#3580). Фраза длиннее секции доигрывается за границей (:func:`spill`)."""
-    slow_beats = 2 * hook.bars * BEATS_PER_BAR
-    if slow_beats <= bars * BEATS_PER_BAR:
-        return [e for i in range(bars * BEATS_PER_BAR // int(slow_beats))
-                for e in _phrase(hook, i * slow_beats, 2.0, 1)]
-    beats = hook.bars * BEATS_PER_BAR
-    return [e for i in range(max(1, bars // hook.bars)) for e in _phrase(hook, i * beats, 1.0, 1)]
+    return [e for start, scale in _break_phrases(hook, bars) for e in _phrase(hook, start, scale, 1)]
 
 
 def _drop(hook: Hook, bars: int, key: Key, register: Tuple[int, int]) -> List[PitchEvent]:
@@ -498,6 +509,17 @@ DEVELOPMENT: Dict[str, object] = {"build": _build, "build2": _build, "drop": _dr
                                   "break2": _break, "drop2": _drop2, "rhythm": _rhythm, "theme": _theme}
 #: Секции, где хук с ответом (``Hook.answer``) звучит развитием ``rhythm`` вместо своего (ADR-0154 §3.3).
 RHYTHM_SECTIONS: Tuple[str, ...] = ("drop2",)
+#: Развития, где хук звучит целыми фразами со своего места (:func:`phrases`): гармония такой секции — петля хука по
+#: фразам (#6883 Г6), а не своя под мелодию.
+PHRASE_LAYOUTS: Dict[str, object] = {"build": _build_phrases, "build2": _build_phrases, "break": _break_phrases,
+                                     "break2": _break_phrases}
+
+
+def phrases(hook: Hook, section: str, bars: int) -> Tuple[PhraseAt, ...]:
+    """Фразы хука в секции ``section`` длиной ``bars`` тактов — (доля начала, растяжка) по порядку; пусто, если хук в
+    ней не звучит целыми фразами (:data:`PHRASE_LAYOUTS`). Те же фразы, что играет :func:`develop`."""
+    op = PHRASE_LAYOUTS.get(kn.section_kind(section))
+    return tuple(op(hook, bars)) if op else ()  # type: ignore[operator]
 
 
 def _developed(hook: Hook, section: str, bars: int, key: Key, register: Tuple[int, int]) -> List[PitchEvent]:
@@ -863,7 +885,8 @@ def material_unfit(material: ScoreMaterial, bpm: int, root: int, mode: str,
     return None
 
 
-__all__ = ["DEVELOPMENT", "HOOK_BARS", "HookError", "MAX_FOLDED_SHARE", "OCTAVE_SPANS", "RHYTHM_SECTIONS",
+__all__ = ["DEVELOPMENT", "HOOK_BARS", "HookError", "MAX_FOLDED_SHARE", "OCTAVE_SPANS", "PHRASE_LAYOUTS", "PhraseAt",
+           "RHYTHM_SECTIONS", "phrases",
            "develop", "diatonic", "fit_register", "for_theme", "from_material", "from_notes",
            "from_rtttl", "hook_defect", "material_hook", "material_scale", "material_unfit", "pick_phrase",
            "composer_theme", "motif_references", "reference_contours", "rhythm_answer", "same_tune", "spill", "theme_cuts", "theme_fit", "theme_match",
