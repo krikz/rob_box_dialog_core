@@ -57,6 +57,43 @@ def test_natural_minor_melody_keeps_the_minor_dominant():
     assert harmony.qualify(A_MINOR, bar(71, 76, 71, 76), 4.0, (4,)) == (harmony.ChordSym(4, "min"),)
 
 
+def test_harmonic_dominant_before_the_tonic_is_major():
+    """#3550 Г4: в миноре V перед i — мажорная (E G# B), даже если хук вводного тона не поёт (мотив, натуральный
+    минор); без ``dominant`` — прежняя диатоническая v. Мелодия V-такта — B и E, тоны обоих качеств."""
+    notes = bar(71, 76, 71, 76) + bar(69, 72, 76, 72, start=4)
+    assert harmony.qualify(A_MINOR, notes, 4.0, (4, 0)) == (harmony.ChordSym(4, "min"), harmony.ChordSym(0, "min"))
+    assert harmony.qualify(A_MINOR, notes, 4.0, (4, 0), dominant=True) == (harmony.ChordSym(4, "maj"),
+                                                                            harmony.ChordSym(0, "min"))
+
+
+def test_harmonic_dominant_keeps_v_where_the_melody_sings_the_natural_seventh():
+    """Натуральная VII (G) мелодии на сильной доле V-такта — вводный тон G# дал бы с ней малую секунду: v остаётся."""
+    notes = bar(79, 76, 71, 76) + bar(69, 72, 76, 72, start=4)
+    assert harmony.qualify(A_MINOR, notes, 4.0, (4, 0), dominant=True)[0] == harmony.ChordSym(4, "min")
+
+
+def test_harmonic_dominant_only_before_the_tonic_and_not_over_the_author():
+    """V не перед i (V–iv), аккорд автора (закреплённый слот) и мажор — без изменений; в петле (``ring``) за последним
+    слотом идёт первый."""
+    v_bar = bar(71, 76, 71, 76)
+    iv_bar = bar(74, 77, 81, 77, start=4)
+    i_bar = bar(69, 72, 76, 72, start=4)
+    v_min = harmony.ChordSym(4, "min")
+    assert harmony.qualify(A_MINOR, v_bar + iv_bar, 4.0, (4, 3), dominant=True)[0] == v_min
+    assert harmony.qualify(A_MINOR, v_bar + i_bar, 4.0, (4, 0), fixed=(v_min,), dominant=True)[0] == v_min
+    loop = bar(69, 72, 76, 72) + bar(71, 76, 71, 76, start=4)
+    assert harmony.qualify(A_MINOR, loop, 4.0, (0, 4), dominant=True)[1] == v_min
+    assert harmony.qualify(A_MINOR, loop, 4.0, (0, 4), dominant=True, ring=True)[1] == harmony.ChordSym(4, "maj")
+    c_notes = bar(67, 71, 74, 71) + bar(72, 76, 79, 76, start=4)
+    assert harmony.qualify(C, c_notes, 4.0, (4, 0), dominant=True) == harmony.qualify(C, c_notes, 4.0, (4, 0))
+
+
+def test_style_harmonic_dominant_flags():
+    """Мажорная V — у всех стилей, кроме lo-fi (мягкая минорная v жанра)."""
+    assert not kn.STYLES["lofi"].harmonic_dominant
+    assert all(style.harmonic_dominant for name, style in kn.STYLES.items() if name != "lofi")
+
+
 def test_chord_per_bar_follows_a_melody_that_changes_every_bar():
     """Слот — такт (``HOOK_HARMONY.slot_bars``): I–IV–V–I по такту узнаются по такту."""
     notes = bar(72, 76, 79, 76) + bar(77, 81, 72, 81, start=4) + bar(79, 83, 74, 83, start=8) + bar(72, 76, 79, 72,
