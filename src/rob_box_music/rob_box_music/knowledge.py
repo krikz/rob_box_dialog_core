@@ -1666,9 +1666,11 @@ class GenreWindow:
 #: бит — отдельный стиль ``breaks``, а окно клуба повторяло его тем же пулом бочек и рисунком баса — на приёмке S7
 #: 08.10 «клубный» сет взял это окно, и его трек 1 совпал с треком 1 стиля ``breaks`` (две реализации одного жанра).
 _CLUB_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
+    # rob_box_project#6884 Б4: у окна ``club`` ещё октавный оффбит ``octoff`` (диско-хаус) и ломаный аккорд ``arp8``
+    # (прогрессив-хаус) — эфф. число рисунков баса и пэда клуба было 2.4 и 2.9; ``deep`` — без них, мягкий.
     "club": GenreWindow((128, 138), ("house", "deep", "techno", "garage"), _CLUB_LOOKS,
-                        ("offbeat", "rolling8", "acid16"),
-                        ("pumped16", "held", "stabs")),
+                        ("offbeat", "rolling8", "acid16", "octoff"),
+                        ("pumped16", "held", "stabs", "arp8")),
     "deep": GenreWindow((120, 126), ("deep", "house"), _CLUB_LOOKS, ("offbeat", "rolling8"),
                        ("held", "held", "pumped16")),
 }
@@ -2583,7 +2585,7 @@ STYLES: Mapping[str, Style] = {
         bpm=_CLUB_GENRE_WINDOWS["club"].bpm, swing=(0.05, 0.10), modes=("minor", "dorian", "phrygian", "major"),
         kick_pool=("house", "deep", "techno", "garage"), looks=_CLUB_LOOKS, kits=_CLUB_KITS,
         registers=_CLUB_REGISTERS, timbres=_CLUB_TIMBRES, default_timbre="warm",
-        bass_figures=("offbeat", "rolling8", "acid16"), pad_figures=("pumped16", "held", "stabs"),
+        bass_figures=_CLUB_GENRE_WINDOWS["club"].bass_figures, pad_figures=_CLUB_GENRE_WINDOWS["club"].pad_figures,
         lead_figures=("motif",),
         chord_size=3, progressions=_CLUB_PROGRESSIONS,
         forms=_CLUB_FORMS, opening_form=_CLUB_OPENING_FORM, energy_forms=_CLUB_ENERGY_FORMS,

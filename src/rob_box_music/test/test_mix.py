@@ -112,8 +112,9 @@ def test_sidechain_is_on_the_bass_and_pad_events_only(seed):
 def test_pad_dips_only_on_the_trigger(seed):
     """Пэд проваливается только на шаге удара триггера (рисунок бочки), между ударами только растёт; там, где
     бочка звучит, провал пэда совпадает с ударом бочки."""
-    # провал на 16-х — у pumped16 (stabs и held — ``test_pad_figures``): первый такой трек сета сида
-    track = next(t for t in map(lambda n: _track(seed, n), range(1, 11)) if t.history_key.pad_figure == "pumped16")
+    # провал на 16-х — у pumped16 (stabs и held — ``test_pad_figures``): первый такой трек сета сида; рисунков пэда
+    # клуба четыре (#6884 Б4: ``arp8``) — ищем среди 30 треков, у сида 10 первые 10 без pumped16
+    track = next(t for t in map(lambda n: _track(seed, n), range(1, 31)) if t.history_key.pad_figure == "pumped16")
     by_role = _events(track)
     kicks = {round(e.beat, 6) for e in by_role["kick"]}
     pad = sorted({(round(e.beat, 6), round(e.amp / e.gate, 3)) for e in by_role["pad"]})
