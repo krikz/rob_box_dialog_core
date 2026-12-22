@@ -1144,6 +1144,9 @@ PAD_FIGURES: Mapping[str, PadFigure] = {
     # Прибавка — ОЦЕНКА, не замер: звучит один голос из трёх аккорда модели громкости (10·lg 3 = +4.8 дБ). На роботе
     # не мерено; A9-модель трека считает пэд с худшим сдвигом (:data:`PAD_ROBOT_DB_UNMEASURED`), пока нет записи.
     "arp": PadFigure(ducked=False, long_tails=False, level_offset_db=4.8),
+    # #6884 Б4: ломаный аккорд восьмыми (``arrange.pad.arp8``) — тот же один голос без пауз, что у ``arp``, прибавка
+    # та же ОЦЕНКА (+4.8 дБ), на роботе не мерено.
+    "arp8": PadFigure(ducked=False, long_tails=False, level_offset_db=4.8),
     # ADR-0153 S4: comping (``arrange.pad.comping``) — 2–3 коротких аккорда на такт мимо сильных долей, без насоса.
     # Прибавка — ОЦЕНКА, не замер: аккорд звучит ≈ 0.3 такта (ритмы ``Style.comp_rhythms``: 4–7 шестнадцатых из 16),
     # 10·lg(16/5) ≈ +5 дБ до громкости ``pumped16``, звучащего весь такт. На роботе не мерено.
@@ -1825,7 +1828,8 @@ _SYNTHWAVE_LOOKS: Tuple[Tuple[int, Look], ...] = (
 _RETROWAVE_LOOKS: Tuple[Tuple[int, Look], ...] = ((7, Look(KICK_PATTERNS["four_on_floor"], 0.3)), *_SYNTHWAVE_LOOKS[1:])
 #: Бочки (#3550) — драм-машина 80-х пака (``tr808``/``pure``), не клубные ``deep``/``house``.
 _SYNTHWAVE_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
-    "synthwave": GenreWindow((100, 120), ("tr808", "pure"), _SYNTHWAVE_LOOKS, ("offbeat",), ("held", "held", "arp")),
+    "synthwave": GenreWindow((100, 120), ("tr808", "pure"), _SYNTHWAVE_LOOKS, ("offbeat",),
+                             ("held", "held", "arp", "arp8")),
     "retrowave": GenreWindow((108, 120), ("pure", "tr808"), _RETROWAVE_LOOKS, ("offbeat", "rolling8"),
                              ("held", "arp", "arp")),
 }
@@ -1965,7 +1969,7 @@ _BREAKS_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
 }
 _DNB_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
     # #3550: бас dnb — тянущийся ``reese`` под бочку half-time; ломаный ``broken`` — у breaks (в джангле — вторым)
-    "dnb": GenreWindow((170, 176), ("tek", "sone"), _DNB_LOOKS, ("reese",), ("held", "held", "stabs")),
+    "dnb": GenreWindow((170, 176), ("tek", "sone"), _DNB_LOOKS, ("reese",), ("held", "held", "stabs", "arp8")),
     "jungle": GenreWindow((160, 170), ("sone", "tek"), _DNB_LOOKS, ("reese", "broken"), ("held", "stabs")),
 }
 #: Тембры breaks/dnb — семьи тем как у клуба. Бас — замеренные с низом ≥ 0.9 (``BASS_MIN_LOW``): ``wobblebass``
@@ -2091,8 +2095,9 @@ _LOFI_LOOKS: Tuple[Tuple[int, Look], ...] = (
 #: :data:`_LOFI_COMP_RHYTHMS`; было: один рисунок пэда на весь стиль); бас — только ``riff`` (прима/квинта длинными
 #: нотами); разнообразие — каркасы хэтов, риффы баса, бочки, окна, рисунок клавиш.
 _LOFI_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
-    "lofi": GenreWindow((82, 92), ("jazz", "soft", "acoustic"), _LOFI_LOOKS, ("riff",), ("held", "held", "comping")),
-    "chillhop": GenreWindow((72, 82), ("soft", "acoustic", "jazz"), _LOFI_LOOKS, ("riff",), ("held", "comping")),
+    "lofi": GenreWindow((82, 92), ("jazz", "soft", "acoustic"), _LOFI_LOOKS, ("riff",),
+                        ("held", "held", "comping", "arp8")),
+    "chillhop": GenreWindow((72, 82), ("soft", "acoustic", "jazz"), _LOFI_LOOKS, ("riff",), ("held", "comping", "arp8")),
 }
 #: Comping клавиш lo-fi (#6884): ленивые удары мимо сильных долей 1 и 3 — «и» 1 и «а» 3 с протяжкой, запоздалые «а» 1
 #: и «и» 3, «и» 2 длинно с упреждением «и» 4, три удара («и» 1, «а» 2, 4-я доля). Длиннее джазовых (4–6 шестнадцатых

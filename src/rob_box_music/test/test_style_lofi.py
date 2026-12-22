@@ -105,15 +105,24 @@ def test_tonal_roles_share_the_sixteenth_groove(tracks):
 
 def test_keys_hold_seventh_chords_one_per_bar(tracks):
     """Клавиши (Rhodes): ``held`` держит аккорд (ни одного короче такта, смена на первой доле), ``comping`` (#6884) —
-    ленивые удары мимо сильных долей 1 и 3 по ритмам стиля; аккорд — септаккорд ступени."""
+    ленивые удары мимо сильных долей 1 и 3 по ритмам стиля, ``arp8`` (#6884 Б4) — ломаный аккорд ровными восьмыми из
+    тонов аккорда такта; аккорд — септаккорд ступени."""
     for _plan_, track, _program, _by in tracks:
         figure = track.history_key.pad_figure
-        assert figure in ("held", "comping"), figure
+        assert figure in ("held", "comping", "arp8"), figure
         pad = track.parts["pad"]
         assert pad.synth_or_sample == "rhpiano"
         if figure == "held":
             assert all(e.dur_beats >= BEATS_PER_BAR for e in pad.pitches), "аккорд держится ≥ такта"
             assert all(e.beat % BEATS_PER_BAR == 0 for e in pad.pitches), "смена — на первой доле такта"
+        elif figure == "arp8":
+            assert all(e.dur_beats == 0.5 and e.beat % 0.5 == 0 for e in pad.pitches), "ровные восьмые"
+            voiced, start = {}, 0
+            for sec in track.form.sections:  # аккорд такта формы — по секциям, такт за тактом
+                for k, chord in enumerate(track.harmony.progression.get(sec.name, ())):
+                    voiced[start + k] = {m % 12 for m in chord.voicing}
+                start += sec.bars
+            assert all(e.midi % 12 in voiced[int(e.beat // BEATS_PER_BAR)] for e in pad.pitches), "тоны аккорда такта"
         else:
             steps = {round((e.beat % BEATS_PER_BAR) * 4) for e in pad.pitches}
             assert steps <= {st for r in LOFI.comp_rhythms for st, _n in r} and not steps & {0, 8}, steps
@@ -227,9 +236,9 @@ def test_words_close_to_lofi_words_are_not_a_style(text):
 
 
 def test_lofi_plays_both_keys_figures_across_sets():
-    """#6884: у lo-fi два рисунка клавиш — ``held`` и ``comping`` (было: один ``held`` на весь стиль)."""
+    """#6884: у lo-fi три рисунка клавиш — ``held``, ``comping`` и ``arp8`` (Б4; было: один ``held`` на весь стиль)."""
     figures = set()
     for seed in range(12):
         plan = seeded_plan(seeded_profile("", "lofi"), seed, 2, set_id=f"k{seed}")
         figures |= {compose(plan, no).history_key.pad_figure for no in (1, 2)}
-    assert figures == {"held", "comping"}, figures
+    assert figures == {"held", "comping", "arp8"}, figures

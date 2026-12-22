@@ -73,8 +73,8 @@ BASS_GENERATORS: Mapping[str, Callable[..., Part]] = {
     "offbeat": bass.offbeat, "rolling8": bass.rolling8, "broken": bass.broken, "acid16": bass.acid16,
     "octave8": bass.octave8, "reese": bass.reese, "pops": bass.pops, "walking": bass.walking, "riff": bass.riff}
 PAD_GENERATORS: Mapping[str, Callable[..., Part]] = {
-    "pumped16": pad.pumped16, "held": pad.held, "stabs": pad.stabs, "arp": pad.arp, "comping": pad.comping,
-    "power_chords": pad.power_chords}
+    "pumped16": pad.pumped16, "held": pad.held, "stabs": pad.stabs, "arp": pad.arp, "arp8": pad.arp8,
+    "comping": pad.comping, "power_chords": pad.power_chords}
 LEAD_GENERATORS: Mapping[str, Callable[..., Tuple[PitchEvent, ...]]] = {"motif": lead.motif}
 #: Лид секции по сменам (``Style.section_leads``, ADR-0153 S6): ``(style, key, bar_chords, register, rng) -> ноты``.
 SOLO_GENERATORS: Mapping[str, Callable[..., Tuple[PitchEvent, ...]]] = {"solo": lead.solo}

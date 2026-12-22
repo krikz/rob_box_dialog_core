@@ -250,7 +250,8 @@ name = "rob-box-dialog-core"
 # 0.7.215: подход к фразе в басе дропов (rob_box_project#6884, ревью Б1): bass.walkup_bars/develop — в секциях видов drop/drop2 в последнем такте каждой 4-тактовой фразы две последние ноты — две ступени лада к первой ноте следующего такта (снизу, у пола регистра — сверху); нет места в регистре или такт уже подходит к следующему (подход баса автора материала) — как было.
 # 0.7.216: каркасы ударных (rob_box_project#6884 Б4): по 4 рисунка хэтов у rave (offbeat, gallop), synthwave (drive, ghost), chiptune (chip8, chiproll), breaks (ride, open), dnb (shuffle, ride) вместо 2; у стилей с широкими хэтами (club, synthwave, breaks, dnb) акценты каждого каркаса делятся между сторонами поровну (тест).
 # 0.7.217: формы lofi и jazz (rob_box_project#6884 Б4): по 4 вместо 2 — lofi breakfirst48 (брейк сразу после темы) и lofi64 (петли по 8 тактов), jazz trade48 (два соло по 8 тактов) и head32 (голова дважды, энергия 1–2); Style.energy_forms обоих стилей.
-version = "0.7.217"
+# 0.7.218: рисунок пэда arp8 — ломаный аккорд восьмыми (rob_box_project#6884 Б4): arrange.pad.arp8 (arp_events с шагом), PAD_FIGURES["arp8"] (прибавка +4.8 — оценка, как у arp); в пулах lofi/chillhop, dnb, synthwave.
+version = "0.7.218"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
