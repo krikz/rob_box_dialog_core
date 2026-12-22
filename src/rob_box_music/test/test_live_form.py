@@ -14,7 +14,7 @@ import pytest
 from melodies import MELODIES, profile
 from rob_box_music import knowledge as kn
 from rob_box_music.arrange import compose as cp
-from rob_box_music.arrange.live import live_form, live_passes
+from rob_box_music.arrange.live import LIVE_EDGE_BARS, live_form, live_passes, live_transition
 from rob_box_music.model import Form, Section, TrackError, live_form as is_live, pulse_faults, validate
 from rob_box_music.render.renardo import render
 from rob_box_music.set_plan import seeded_plan
@@ -48,13 +48,19 @@ def test_live_form_repeats_the_middle_for_about_five_minutes(style, track_no):
     assert is_live(live.form) and not is_live(base.form)
     assert live.form.bars_total % kn.FORM_BARS_STEP == 0 and live.form.bars_total <= kn.LIVE_MAX_BARS
     unit = live.form.bars_total - base.form.bars_total
-    assert abs(_seconds(live) - LIVE_S) <= 240.0 * 32 / live.bpm  # ближе к заказу, чем ещё один проход (≤ 32 такта)
+    two_passes = not any(s.name.endswith(f"{kn.PASS_MARK}3") for s in live.form.sections)
+    # ближе к заказу, чем ещё один проход (≤ 32 такта); минимум — два прохода (медленная длинная форма — длиннее)
+    assert abs(_seconds(live) - LIVE_S) <= 240.0 * 32 / live.bpm or (two_passes and _seconds(live) > LIVE_S)
     assert unit > 0
-    # первый проход и outro — секции трека без live_s (fill на стыке проходов — свой: за ним снова дроп или подъём)
+    # первый проход и края — секции трека без live_s (fill на стыке проходов — свой: за ним снова дроп или подъём;
+    # такты: края — по 16, последняя секция прохода дотянута до шага ударных)
     def plain(sections):
-        return [(s.name, s.bars, s.energy, s.roles) for s in sections if kn.PASS_MARK not in s.name]
+        return [(s.name, s.energy, s.roles) for s in sections if kn.PASS_MARK not in s.name]
 
     assert plain(live.form.sections) == plain(base.form.sections)
+    for edge in ("intro", "outro"):
+        assert sum(s.bars for s in live.form.sections if s.name.startswith(edge)) == LIVE_EDGE_BARS
+    assert live.transition_out == live_transition(base.transition_out) == live.transition_in
     assert (live.bpm, live.key, live.hook) == (base.bpm, base.key, base.hook)
     by_name = {s.name: s for s in base.form.sections}
     for sec in live.form.sections:
@@ -69,15 +75,15 @@ def test_long64_pass_is_padded_to_the_drum_step():
     spec = kn.STYLES["club"].forms["long64"]
     form = live_form(spec, 132, LIVE_S)
     assert sum(b for _n, b, _e, _r in form) % kn.FORM_BARS_STEP == 0
-    tails = [(n, b) for n, b, _e, _r in form if n.startswith("break2" + kn.PASS_MARK)]
-    assert tails and all(b == 8 for _n, b in tails)  # 44 такта середины → проход 48: break2 4 → 8
+    tails = [(n, b) for n, b, _e, _r in form if kn.section_base(n) == "break2"]
+    assert len(tails) >= 2 and all(b == 8 for _n, b in tails)  # 44 такта середины → проход 48: break2 4 → 8
 
 
 def test_passes_follow_the_tempo_and_the_cap():
     spec = kn.STYLES["club"].forms["club48"]
     assert live_passes(spec, 132, 0) == 1
-    assert live_passes(spec, 132, 60) == 1  # заказ короче формы — форма как есть
-    assert live_passes(spec, 132, 300) == 5  # 48 + 4·32 = 176 тактов ≈ 320 с
+    assert live_passes(spec, 132, 60) == 2  # живой сет — всегда живая форма: иначе соседние темы не сведутся
+    assert live_passes(spec, 132, 300) == 4  # края 2·16 + 4·32 = 160 тактов ≈ 291 с
     assert live_passes(spec, 66, 300) == 2  # вдвое медленнее — вдвое меньше тактов
     capped = live_form(spec, 180, 3600)
     assert sum(b for _n, b, _e, _r in capped) <= kn.LIVE_MAX_BARS
@@ -123,3 +129,17 @@ def test_validator_bounds_the_live_form(middle, ok):
     with pytest.raises(TrackError) as caught:
         validate(replace(track, form=_form(*middle)))
     assert (caught.value.path == "form.bars_total") is (not ok), caught.value
+
+
+@pytest.mark.parametrize("style", STYLES)
+def test_live_themes_blend_for_sixteen_bars_and_club_tracks_still_for_eight(style):
+    """Сведение двух тем живого сета — 16 тактов (своп баса и бочки на 8-м), клубная форма — по-прежнему 8."""
+    from rob_box_music.diversity import track_history
+    from rob_box_music.model import blend_bars
+
+    plan = _plan(style, 9)
+    for live_s, bars in ((LIVE_S, 16), (0.0, 8)):
+        first = cp.compose(plan, 1, melodies=MELODIES, deck="A", live_s=live_s)
+        second = cp.compose(plan, 2, melodies=MELODIES, deck="B", live_s=live_s,
+                            history=(track_history(first, plan.set_id),))
+        assert blend_bars(first, second) == bars, (style, live_s)

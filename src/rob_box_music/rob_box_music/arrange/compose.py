@@ -60,13 +60,14 @@ from .. import knowledge as kn
 from ..model import (
     BEATS_PER_BAR, Chord, Form, Grid, Harmony, HistoryKey, Hook, Key, Part, PitchEvent, Section, Track, Transition,
 )
+from ..model import live_form as model_live_form
 from ..diversity import fingerprint, last_opener, opening_order, recent_hooks, recent_values, weighted_pick
 from ..material import ScoreMaterial
 from ..rtttl import CONTOUR_NOTES, contour
 from ..set_plan import SetPlan, TrackPlan, pick_kick, pick_template, seeded_plan
 from ..theme import ThemeProfile
 from . import bass, harmony, hook as hooks, lead, mix, pad, rhythm, samples
-from .live import live_form
+from .live import live_form, live_transition
 
 #: Генераторы ролей по ключу фигуры стиля (``Style.*_figures``, ADR-0153 §2.2). Тональные — ``(style, key,
 #: bar_chords, synth, register) -> Part``; мотив лида без хука — ``(style, key, rng) -> ноты``.
@@ -908,11 +909,16 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
         track_id=f"{plan.set_id}:{track_no:02d}:{deck}:{sha}", seed=plan.seed, bpm=plan.bpm, key=key, form=form,
         parts=parts, harmony=Harmony(progression), hook=track_hook,
         mix=track_mix,
-        energy=step.energy, transition_in=transition(style), transition_out=transition(style),
+        energy=step.energy, transition_in=_transition_of(style, form), transition_out=_transition_of(style, form),
         history_key=HistoryKey(kit, prog, track_hook.source if track_hook else None, loop, key.root,
                                fingerprint(motif.notes), fx, ",".join(perc), figure, bass_figure, template, plan.genre,
                                plan.style, plan.family),
     )
+
+
+def _transition_of(style: kn.Style, form: Form) -> Transition:
+    """Переход трека: стиля (:func:`transition`); у живой формы — сведение по её удлинённым краям (#6949)."""
+    return live_transition(transition(style)) if model_live_form(form) else transition(style)
 
 
 def _live_stretch(bpm: int, live_s: float) -> Stretch:
