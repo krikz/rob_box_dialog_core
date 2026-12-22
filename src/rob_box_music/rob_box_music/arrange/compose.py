@@ -747,6 +747,9 @@ def _pad(style: kn.Style, family: str, bar_chords: List[Tuple[int, Chord]], key:
     """Рисунок пэда и партия: рисунок и синт семьи под него — со штрафом за недавние, свой ГСЧ сида на ось."""
     figure = weighted_pick(style.pad_figures, recent_values(history, "pad_figure"), random.Random(f"{seed}:pad_figure"))
     synth = mix.pad_timbre(style, family, figure, recent_values(history, "pad"), random.Random(f"{seed}:pad"))
+    # #6884: набор ритмов пауэр-аккордов трека — по сиду, своя ось ГСЧ (наборов нет — ``power_rhythms`` как есть)
+    rhythms = (style.power_rhythms, *style.power_rhythm_sets)
+    style = replace(style, power_rhythms=rhythms[random.Random(f"{seed}:power_rhythms").randrange(len(rhythms))])
     return figure, PAD_GENERATORS[figure](style, key, bar_chords, synth, register)
 
 
@@ -759,6 +762,9 @@ def _bass(style: kn.Style, family: str, bar_chords: List[Tuple[int, Chord]], key
                            random.Random(f"{seed}:bass_figure"))
     synth = weighted_pick(mix.bass_synths(style, family, figure), recent_values(history, "bass"),
                           random.Random(f"{seed}:bass"))
+    # #6884: набор риффов трека — по сиду, своя ось ГСЧ (наборов нет — ``bass_riffs`` как есть)
+    riffs = (style.bass_riffs, *style.bass_riff_sets)
+    style = replace(style, bass_riffs=riffs[random.Random(f"{seed}:bass_riffs").randrange(len(riffs))])
     return figure, BASS_GENERATORS[figure](style, key, bar_chords, synth, style.registers["bass"], by_bar)
 
 

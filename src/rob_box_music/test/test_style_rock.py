@@ -132,8 +132,9 @@ def test_bass_riff_plays_eighths_on_the_chord_tones(tracks):
             assert all((e.beat * 2) % 1 == 0 and e.dur_beats % 0.5 == 0 for e in line), "восьмые"
             assert all((e.midi - root) % 12 in (0, 7) and e.midi % 12 in scale for e in line), (bar, line)
             assert sum(e.dur_beats for e in line) == BEATS_PER_BAR
-            riff = ROCK.bass_riffs[bar % len(ROCK.bass_riffs)]
-            assert len(line) == len(riff.replace(".", ""))
+            # #6884: набор риффов — по сиду трека (``bass_riffs`` или один из ``bass_riff_sets``)
+            counts = {len(rs[bar % len(rs)].replace(".", "")) for rs in (ROCK.bass_riffs, *ROCK.bass_riff_sets)}
+            assert len(line) in counts, (bar, len(line), counts)
 
 
 def test_backbeat_on_two_and_four_and_kick_on_the_rock_pattern(tracks):
@@ -245,3 +246,22 @@ def test_power_chord_takes_the_fifth_of_the_declared_quality():
     assert {e.midi % 12 for e in aug.pitches} == {0}
     plain = pad.power_chords(ROCK, Key(0, "major"), [(0, Chord(0, (60, 64, 67), "maj"))], "pad", reg)
     assert {e.midi % 12 for e in plain.pitches} == {0, 7}
+
+
+def test_rock_tracks_take_different_riff_and_power_rhythm_sets():
+    """#6884: у рока несколько двутактовых риффов баса и наборов ритмов пауэр-аккордов — трек берёт по сиду (было:
+    один рифф и один набор на весь стиль, вердикт Шифу 13.10 «не рок»)."""
+    riffs, rhythms = set(), set()
+    for seed in range(12):
+        plan = seeded_plan(seeded_profile("", "rock"), seed, 1, set_id=f"r{seed}")
+        track = compose(plan, 1)
+        bars = {}
+        for e in track.parts["bass"].pitches:
+            bars.setdefault(int(e.beat // BEATS_PER_BAR), []).append(round(e.beat % BEATS_PER_BAR, 2))
+        riffs.add(frozenset(tuple(v) for v in bars.values()))
+        hits = {}
+        for e in track.parts["pad"].pitches:
+            hits.setdefault(int(e.beat // BEATS_PER_BAR), set()).add((round(e.beat % BEATS_PER_BAR, 2), e.dur_beats))
+        rhythms.add(frozenset(frozenset(v) for v in hits.values()))
+    assert len(ROCK.bass_riff_sets) >= 2 and len(ROCK.power_rhythm_sets) >= 2
+    assert len(riffs) >= 3 and len(rhythms) >= 2, (riffs, rhythms)

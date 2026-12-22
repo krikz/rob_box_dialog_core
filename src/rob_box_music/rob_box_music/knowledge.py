@@ -1696,9 +1696,13 @@ class Style:
     fx_roles: Tuple[str, ...] = ("fx",)
     # Пауэр-аккорды (``arrange.pad.power_chords``): ритмы на такт по кругу — ``(шаг 16-х, длина в 16-х)``.
     power_rhythms: Tuple[Tuple[Tuple[int, int], ...], ...] = ()
+    # Другие наборы ритмов пауэр-аккордов (#6884): трек берёт ``power_rhythms`` или один из них по сиду (своя ось ГСЧ).
+    power_rhythm_sets: Tuple[Tuple[Tuple[Tuple[int, int], ...], ...], ...] = ()
     # Рифф баса (``arrange.bass.riff``): такты по кругу, восьмые такта — ``R`` тон такта, ``F`` квинта аккорда, ``O``
     # октава тона такта, ``.`` — нота тянется (длина до следующей).
     bass_riffs: Tuple[str, ...] = ()
+    # Другие наборы риффов (#6884): трек берёт ``bass_riffs`` или один из них по сиду (своя ось ГСЧ).
+    bass_riff_sets: Tuple[Tuple[str, ...], ...] = ()
     # Джаз (ADR-0153 S6). Каденция — аккорды последних тактов секции со сменами темы (:data:`SECTION_HARMONY`
     # ``CHANGES``): ``(ступень, качество)`` — ключ :data:`CHORD_INTERVALS`, пусто — диатоническое трезвучие ступени.
     cadence: Tuple[Tuple[int, str], ...] = ()
@@ -2270,6 +2274,18 @@ _ROCK_POWER_RHYTHMS: Tuple[Tuple[Tuple[int, int], ...], ...] = (
     _ROCK_POWER_CHUG, _ROCK_POWER_DRIVE, _ROCK_POWER_CHUG, ((0, 3), (3, 3), (6, 2), (8, 3), (11, 3), (14, 2)))
 #: Рифф баса: такт восьмыми на тоне такта, такт с квинтой и октавой в конце (двутактовый рифф по кругу).
 _ROCK_BASS_RIFFS: Tuple[str, ...] = ("RRRRRRRR", "RRRRRRFO")
+#: #6884: другие двутактовые риффы — трек берёт один набор по сиду (было: один рифф на весь стиль; вердикт Шифу 13.10
+#: «не рок»): галоп «да-да-дам» с квинтой и октавой, прима–квинта по половинам такта, тяжёлый с протяжкой (гранж).
+_ROCK_BASS_RIFF_SETS: Tuple[Tuple[str, ...], ...] = (
+    ("R.RRR.RR", "R.RRF.FO"), ("RRRRFFFF", "RRRROOFF"), ("R...R.R.", "R...F.O."))
+#: #6884: другие наборы ритмов пауэр-аккордов — «толчок» 3+3+2 через такт с палм-мьютом и открытыми восьмыми; удары
+#: со стопами (аккорд — «и» 2 — доля 3 — 4-я доля целиком). Звучат около половины такта, как :data:`_ROCK_POWER_RHYTHMS`
+#: (прибавка уровня ``PAD_FIGURES["power_chords"]`` та же).
+_ROCK_POWER_PUSH = ((0, 3), (3, 3), (6, 2), (8, 3), (11, 3), (14, 2))
+_ROCK_POWER_RHYTHM_SETS: Tuple[Tuple[Tuple[Tuple[int, int], ...], ...], ...] = (
+    (_ROCK_POWER_PUSH, _ROCK_POWER_CHUG, _ROCK_POWER_PUSH, _ROCK_POWER_DRIVE),
+    (((0, 2), (6, 2), (8, 2), (12, 4)), _ROCK_POWER_CHUG, ((0, 2), (6, 2), (8, 2), (12, 4)), _ROCK_POWER_PUSH),
+)
 _ROCK_SECTION_LPF: Mapping[str, Tuple[float, float]] = {"outro_tail": (LPF_TOP_HZ, 300.0)}
 _ROCK_WINDOW = _ROCK_GENRE_WINDOWS["classic"]
 _ROCK_STYLE = Style(
@@ -2295,6 +2311,7 @@ _ROCK_STYLE = Style(
     backbeat_kinds=("intro_low", "build", "build2", "drop", "drop2", "break", "outro"),
     roll_bars=0, fill_joints=True, clap_fill="cut", tom_fills=_ROCK_TOM_FILLS, fx_roles=("crash",),
     power_rhythms=_ROCK_POWER_RHYTHMS, bass_riffs=_ROCK_BASS_RIFFS,
+    power_rhythm_sets=_ROCK_POWER_RHYTHM_SETS, bass_riff_sets=_ROCK_BASS_RIFF_SETS,
 )
 
 # ── Стиль ``jazz`` (ADR-0153 S6): head–solo–head, свинг ≈ 1.5–1.7, walking, comping, соло по сменам темы ──────────
