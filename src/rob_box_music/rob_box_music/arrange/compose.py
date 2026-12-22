@@ -11,8 +11,8 @@ build — перед drop2, и хук №1 темы (порядок ``search.the
 RTTTL-библиотеки (``arrange.hook``); тональность трека — тоника профиля и лад хука.
 Нет годной мелодии темы — лид-мотив «вопрос/ответ» (PR-2) с тем же развитием, ``track.hook = None``.
 Гармония — под звучащую мелодию каждой секции (аудит 07.10 Ф1, :func:`_harmonize`): аккорд на такт, Витерби по
-выученной таблице (``harmony.melody_progression``), петля длиной в хук, build — педаль, break — аккорды вдвое длиннее
-(``knowledge.HOOK_HARMONY``, ``SECTION_HARMONY``); бас в оффбит, пэд с голосоведением по всему треку.
+выученной таблице (``harmony.melody_progression``), петля длиной в хук, build и break — та же петля по фразам хука
+(``knowledge.HOOK_HARMONY``, #6883 Г6); бас в оффбит, пэд с голосоведением по всему треку.
 План назвал материал партитуры (``TrackPlan.material``, ADR-0154 PR-3) — хук и ступени слотов из него
 (``hook.from_material``, ``harmony.material_chords``: аккорды автора с их качеством, проверенные под звучащую
 мелодию, аудит Ф2), тоны баса —
@@ -54,7 +54,7 @@ import hashlib
 import logging
 import random
 from dataclasses import replace
-from typing import Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Collection, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from .. import knowledge as kn
 from ..model import (
@@ -214,6 +214,11 @@ def _bar_chords(spec: FormSpec, role: str, progression: Mapping[str, Sequence[Ch
     """(такт формы, аккорд) там, где звучит ``role``; ``progression`` — аккорды секций по тактам (``Harmony``)."""
     return [(start + i, chord) for start, _bars, name, roles in _sections(spec) if role in roles
             for i, chord in enumerate(progression[name])]
+
+
+def _section_starts(spec: FormSpec) -> frozenset:
+    """Первые такты секций формы."""
+    return frozenset(start for start, _bars, _name, _roles in _sections(spec))
 
 
 def _lead(style: kn.Style, spec: FormSpec, motif: Hook, key: Key, synth: str) -> Part:
@@ -478,18 +483,32 @@ def _per_bar(chords: Sequence[harmony.ChordSym], factor: int) -> List[harmony.Ch
     return [c for c in chords for _ in range(factor)]
 
 
-def _section_degrees(key: Key, line: Sequence[PitchEvent], name: str, bars: int) -> List[harmony.ChordSym]:
-    """Аккорды тактов секции развития под её звучащую мелодию ``line`` (аудит Ф1, П2): педаль
-    (``knowledge.PEDAL``) — одна ступень из ``knowledge.PEDAL_DEGREES`` на всю секцию; иначе Витерби слотами
-    ``slot_bars × knowledge.SECTION_HARMONY[name]`` (``break`` — хук вдвое медленнее, аккорды вдвое длиннее);
-    качество — под ту же мелодию (``harmony.qualify``, Ф2)."""
-    rule = kn.SECTION_HARMONY.get(kn.section_kind(name), 1)  # куплет рока — как build (ADR-0153 S5)
-    if rule == kn.PEDAL:
-        beats = bars * BEATS_PER_BAR
-        return list(harmony.qualify(key, line, beats, harmony.viterbi(key, line, beats, 1, degrees=kn.PEDAL_DEGREES)))
-    slot = kn.HOOK_HARMONY.slot_bars * rule
+def _section_degrees(key: Key, line: Sequence[PitchEvent], bars: int) -> List[harmony.ChordSym]:
+    """Аккорды тактов секции под её звучащую мелодию ``line``, когда это не хук фразами (ответ drop2 из материала):
+    Витерби слотами ``knowledge.HOOK_HARMONY.slot_bars``, качество — под ту же мелодию (``harmony.qualify``, Ф2)."""
+    slot = kn.HOOK_HARMONY.slot_bars
     beats = slot * BEATS_PER_BAR
     return _per_bar(harmony.qualify(key, line, beats, harmony.viterbi(key, line, beats, -(-bars // slot))), slot)[:bars]
+
+
+def _phrase_loop(layout: Sequence[hooks.PhraseAt], bars: int, loop: "Bars") -> "Bars":
+    """Аккорды и тоны баса автора тактов секции, где хук звучит целыми фразами (``hooks.phrases``: build, break —
+    #6883 Г6, ревью аранжировщика: педаль build и брейк на тонике давали до 17 тактов одного аккорда). Под фразой —
+    петля хука от её начала (хук вдвое медленнее — аккорд петли держится вдвое дольше): мелодия звучит над теми же
+    аккордами, что в дропе. Такты до первой фразы — петля, выровненная по ней; такты после последней (пауза перед
+    дропом) — конец петли к началу следующей секции: в дроп ведёт тот же ход, что внутри петли."""
+    chords, tones = loop
+    size = len(chords)
+    first, first_scale = layout[0][0] / BEATS_PER_BAR, layout[0][1]
+    end = layout[-1][0] / BEATS_PER_BAR + size * layout[-1][1]
+    picks = []
+    for bar in range(bars):
+        at = next((int((bar - s) // scale) for s, scale in ((b / BEATS_PER_BAR, k) for b, k in layout)
+                   if s <= bar < s + size * scale), None)
+        if at is None:
+            at = int((bar - first) // first_scale) if bar < first else bar - bars if bar >= end else 0
+        picks.append(at % size)
+    return [chords[i] for i in picks], [tones[i % len(tones)] for i in picks] if tones else []
 
 
 def _harmonize(spec: FormSpec, motif: Hook, key: Key, harm: Harmonizer, cadence: Sequence[Tuple[int, str]] = (),
@@ -501,7 +520,8 @@ def _harmonize(spec: FormSpec, motif: Hook, key: Key, harm: Harmonizer, cadence:
     второй половине на чужие аккорды), тема целиком — под тему (``harm.theme``); секция, где звучит хук по кругу
     (drop, остаток секции темы, drop2 — хук и терции над ним: гармонизуется хук, такт с b9 терции — ступень без неё,
     :meth:`_BarPlan.voiced`), — петля от начала секции; секция
-    развития (build, break, ответ drop2 из материала) — под свою мелодию (:func:`_section_degrees`); секция без лида —
+    развития с хуком фразами (build, break) — петля по фразам (:func:`_phrase_loop`, #6883 Г6), ответ drop2 из
+    материала — под свою мелодию (:func:`_section_degrees`); секция без лида —
     петля по такту формы; секция со сменами (``knowledge.CHANGES``, соло джаза) — аккорды темы (нет темы — петля) от
     начала секции, последние такты — каденция ``cadence`` (``Style.cadence``)."""
     slot = kn.HOOK_HARMONY.slot_bars
@@ -539,14 +559,17 @@ def _lead_section(plan: "_BarPlan", key: Key, plain: Hook, section: Tuple[int, i
     plan.put(range(start, start + span), *theme)
     line = hooks.develop(plain, name, bars, key, register)
     hook_line = hooks.develop(plain, "drop", bars, key, register)
-    # Хук по кругу, в т. ч. с добавочным голосом (терции drop2). Секция со своим правилом гармонии (build — педаль,
-    # break — вдвое длиннее аккорды) остаётся под правилом, даже когда фраза хука в ней теперь звучит целиком (#3580).
-    if span or (set(hook_line) <= set(line) and kn.section_kind(name) not in kn.SECTION_HARMONY):
+    layout = () if span else hooks.phrases(plain, name, bars)
+    # Хук по кругу, в т. ч. с добавочным голосом (терции drop2); хук фразами со своего места (build, break) — петля по
+    # фразам (#6883 Г6); иначе — гармония под мелодию секции.
+    if span or (set(hook_line) <= set(line) and not layout):
         plan.put(range(start + span, start + bars), *loop)
         if not span and len(line) > len(hook_line):
             plan.voiced(key, start, bars, hook_line, line)
+    elif layout:
+        plan.put(range(start, start + bars), *_phrase_loop(layout, bars, loop))
     else:
-        plan.put(range(start, start + bars), _section_degrees(key, line, name, bars), ())
+        plan.put(range(start, start + bars), _section_degrees(key, line, bars), ())
 
 
 class _BarPlan(NamedTuple):
@@ -747,14 +770,27 @@ def _from_material(style: kn.Style, spec: FormSpec, material_id: Optional[str],
 
 
 def _pad(style: kn.Style, family: str, bar_chords: List[Tuple[int, Chord]], key: Key,
-         register: Tuple[int, int], history: Sequence[Mapping], seed: str) -> Tuple[str, Part]:
-    """Рисунок пэда и партия: рисунок и синт семьи под него — со штрафом за недавние, свой ГСЧ сида на ось."""
+         register: Tuple[int, int], history: Sequence[Mapping], seed: str, starts: Collection[int] = ()
+         ) -> Tuple[str, Part]:
+    """Рисунок пэда и партия: рисунок и синт семьи под него — со штрафом за недавние, свой ГСЧ сида на ось.
+    ``starts`` — первые такты секций формы: рисунок долгих нот (``PadFigure.long_tails``, ``held``) держит аккорд до
+    смены, но не через начало секции — там новая атака (#6883 Г6). Иначе аккорд, совпавший на стыке, звучал бы в новой
+    секции со срезом фильтра прошлой (свип build начинался со среза брейка, а не с 400 Гц)."""
     figure = weighted_pick(style.pad_figures, recent_values(history, "pad_figure"), random.Random(f"{seed}:pad_figure"))
     synth = mix.pad_timbre(style, family, figure, recent_values(history, "pad"), random.Random(f"{seed}:pad"))
     # #6884: набор ритмов пауэр-аккордов трека — по сиду, своя ось ГСЧ (наборов нет — ``power_rhythms`` как есть)
     rhythms = (style.power_rhythms, *style.power_rhythm_sets)
     style = replace(style, power_rhythms=rhythms[random.Random(f"{seed}:power_rhythms").randrange(len(rhythms))])
-    return figure, PAD_GENERATORS[figure](style, key, bar_chords, synth, register)
+    make = PAD_GENERATORS[figure]
+    if not kn.PAD_FIGURES[figure].long_tails:
+        return figure, make(style, key, bar_chords, synth, register)
+    chunks: List[List[Tuple[int, Chord]]] = []
+    for bar, chord in bar_chords:
+        if not chunks or bar in starts or chunks[-1][-1][0] + 1 != bar:
+            chunks.append([])
+        chunks[-1].append((bar, chord))
+    parts = [make(style, key, chunk, synth, register) for chunk in chunks] or [make(style, key, [], synth, register)]
+    return figure, replace(parts[0], pitches=tuple(e for p in parts for e in p.pitches))
 
 
 def _bass(style: kn.Style, family: str, bar_chords: List[Tuple[int, Chord]], key: Key,
@@ -833,7 +869,7 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
                              style.registers["bass"])  # #6884 Б1: подхват во втором дропе
     bass_part = bass.against_lead(style, key, bass_chords, bass_part, arranged.lead.pitches)
     figure, pad_part = _pad(style, plan.family, _bar_chords(spec, "pad", progression), key, arranged.register,
-                            history, seed)
+                            history, seed, _section_starts(spec))
     layers = {"sample": lambda: samples.perc_part(style, perc, kit, axis["sample"]),
               "loop": lambda: LOOP_GENERATORS[style.loop_figure](loop, axis["loop"]),
               "fx": lambda: samples.fx_part(fx, style.fx_bars)}  # слой без секций стиля в трек не идёт

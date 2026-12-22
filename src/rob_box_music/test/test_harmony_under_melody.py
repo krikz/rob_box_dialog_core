@@ -2,7 +2,7 @@
 таблице переходов с эмиссией «доля мелодии в тонах аккорда, сильные доли с весом» (``knowledge.HOOK_HARMONY``).
 
 Проверяется поведение (какие аккорды под какой мелодией), а не числа таблиц: аккорд на такт, петля длиной в хук,
-build — педаль, break — аккорды вдвое длиннее, b9 на сильной доле штрафуется, уменьшённое — только vii° → I, бас не
+build и break — петля хука по его фразам (#6883 Г6), b9 на сильной доле штрафуется, уменьшённое — только vii° → I, бас не
 стоит на тритоне. Матрица — маленькая (тесты быстрые); полная матрица 1200 треков — скрипт аудита
 ``scripts/music/research/arranger_theory_audit.py notes``.
 """
@@ -17,7 +17,7 @@ import pytest
 
 from melodies import LONG, MELODIES, profile
 from rob_box_music import knowledge as kn
-from rob_box_music.arrange import bass, compose as cp, harmony
+from rob_box_music.arrange import bass, compose as cp, harmony, hook as hooks
 from rob_box_music.model import BEATS_PER_BAR, Hook, Key, PitchEvent, validate
 from rob_box_music.set_plan import seeded_plan
 from rob_box_music.theme import seeded_profile
@@ -169,19 +169,43 @@ def test_harmony_is_a_chord_per_bar_of_every_section(tracks):
             assert len(track.harmony.progression[sec.name]) == sec.bars
 
 
-def test_build_is_a_pedal_on_tonic_or_dominant(tracks):
-    for track in tracks:
-        for name in ("build", "build2"):
-            if name in track.harmony.progression:
-                degrees = set(_degrees(track, name))
-                assert len(degrees) == 1 and degrees <= set(kn.PEDAL_DEGREES), (name, degrees)
+def _phrase_sections(track):
+    """(секция, её ступени по тактам, петля хука по тактам, фразы хука в ней) — секции, где хук звучит фразами."""
+    loop = [int(d) for d in track.history_key.progression.split("-")]
+    for _start, sec in _sections(track):
+        layout = hooks.phrases(track.hook, sec.name, sec.bars) if track.hook else ()
+        if layout:
+            yield sec, _degrees(track, sec.name), loop, layout
 
 
-def test_break_chords_last_twice_as_long(tracks):
+def test_build_and_break_play_the_hook_loop_under_its_phrases(tracks):
+    """#6883 Г6 (ревью аранжировщика 22.12): под фразой хука в build и break — та же петля, что в дропе, от начала
+    фразы; в брейке хук вдвое медленнее — и аккорд петли держится вдвое дольше. Прежде build стоял педалью, а брейк
+    слотами по 2 такта брал тонику: до 17 тактов одного аккорда подряд."""
+    checked = 0
     for track in tracks:
-        got = _degrees(track, "break") if "break" in track.harmony.progression else []
-        step = kn.HOOK_HARMONY.slot_bars * kn.SECTION_HARMONY["break"]
-        assert all(got[i] == got[i - i % step] for i in range(len(got)))
+        for sec, got, loop, layout in _phrase_sections(track):
+            for beat, scale in layout:
+                at = int(beat // BEATS_PER_BAR)
+                want = [loop[int(i // scale) % len(loop)] for i in range(int(len(loop) * scale))][:sec.bars - at]
+                assert got[at:at + len(want)] == want, (sec.name, got, loop, layout)
+                checked += 1
+            assert len(set(got)) > 1 or len(set(loop)) == 1, (sec.name, got, loop)
+    assert checked
+
+
+def test_build_leads_into_the_drop_with_the_end_of_the_loop(tracks):
+    """#6883 Г6: такт паузы перед дропом (после последней фразы build) — конец петли: в дроп ведёт тот же ход, что
+    внутри петли, а не повтор её первого аккорда."""
+    checked = 0
+    for track in tracks:
+        for sec, got, loop, layout in _phrase_sections(track):
+            beat, scale = layout[-1]
+            end = int(beat // BEATS_PER_BAR) + len(loop) * int(scale)
+            for bar_no in range(end, sec.bars):
+                assert got[bar_no] == loop[(bar_no - sec.bars) % len(loop)], (sec.name, got, loop, layout)
+                checked += 1
+    assert checked
 
 
 def test_loop_is_as_long_as_the_hook_so_both_halves_of_the_drop_match(tracks):
