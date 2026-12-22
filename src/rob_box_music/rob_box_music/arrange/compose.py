@@ -823,7 +823,8 @@ def _lead_timbre(style: kn.Style, family: str, history: Sequence[Mapping], seed:
 
 def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str]] = None,
             history: Sequence[Mapping] = (), deck: str = "A",
-            materials: Optional[Mapping[str, ScoreMaterial]] = None, lead_synth: Optional[str] = None) -> Track:
+            materials: Optional[Mapping[str, ScoreMaterial]] = None, lead_synth: Optional[str] = None,
+            variation: int = 0) -> Track:
     """Трек ``track_no`` сета по плану. ``melodies`` — ``{id: rtttl}`` для ``plan.profile.hook_ids``; ``history`` —
     строки ``music_history`` (свежие первыми, ``MusicHistory.recent``); ``materials`` — ``{material_id:
     ScoreMaterial}`` для ``TrackPlan.material`` (ADR-0154); ``lead_synth`` — синт инструмента заказа
@@ -833,6 +834,11 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
     ``knowledge.STYLES[plan.style]``. План назвал материал — хук и гармония автора из него (:func:`_from_material`);
     иначе (или материал не годится) хук — первая мелодия темы, под которой складываются гармония и пэд; ни одной —
     мотив лида (PR-2).
+
+    ``variation`` — вариация того же трека для живого сета (rob_box_project#6949 Ж1): форма, темп, тональность, хук,
+    гармония, лид и бочка те же, а рисунки и синты баса и пэда, каркас ударных, слои сэмплов — по своему сиду
+    вариации. Плеер меняет вариации на ходу (правка программы на границе такта), трек не перезапускается. ``0`` —
+    сам трек, побайтно как без параметра.
     """
     step = plan.track(track_no)
     style = plan.table
@@ -854,7 +860,8 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
         key, arranged, spec = found[1:]
     progression = _progression(spec, arranged.chords)
     form = _form(style, spec, step.energy)
-    axis = {name: random.Random(f"{seed}:{name}")
+    look = _variation_seed(seed, variation)  # оси аранжировки; хук, гармония, форма — от сида трека
+    axis = {name: random.Random(f"{look}:{name}")
             for name in ("kit", "sample", "loop", "fx", "drums", "fills", "hands")}
     kit = _kit(style, history, axis["kit"])
     perc = samples.perc_pool(key, history, axis["sample"]) if "sample" in style.layer_sections else ()
@@ -864,12 +871,12 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
     swing_ms = rhythm.swing_offset_ms(plan.swing, plan.bpm)
     drums = _drums(style, form, swing_ms, kit, kick, axis["drums"], axis["fills"])
     bass_chords = _bar_chords(spec, "bass", progression)
-    bass_figure, bass_part = _bass(style, plan.family, bass_chords, key, history, seed, arranged.tones or None)
+    bass_figure, bass_part = _bass(style, plan.family, bass_chords, key, history, look, arranged.tones or None)
     bass_part = bass.develop(bass_part, key, form.sections, bass_figure, bass_chords,
                              style.registers["bass"])  # #6884 Б1: подхват во втором дропе
     bass_part = bass.against_lead(style, key, bass_chords, bass_part, arranged.lead.pitches)
     figure, pad_part = _pad(style, plan.family, _bar_chords(spec, "pad", progression), key, arranged.register,
-                            history, seed, _section_starts(spec))
+                            history, look, _section_starts(spec))
     layers = {"sample": lambda: samples.perc_part(style, perc, kit, axis["sample"]),
               "loop": lambda: LOOP_GENERATORS[style.loop_figure](loop, axis["loop"]),
               "fx": lambda: samples.fx_part(fx, style.fx_bars)}  # слой без секций стиля в трек не идёт
@@ -888,6 +895,13 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
                                fingerprint(motif.notes), fx, ",".join(perc), figure, bass_figure, template, plan.genre,
                                plan.style, plan.family),
     )
+
+
+def _variation_seed(seed: int, variation: int) -> str:
+    """Сид осей аранжировки вариации трека (:func:`compose`): вариация 0 — сид трека как есть (прежние треки побайтно)."""
+    if variation < 0:
+        raise ValueError(f"вариация трека — неотрицательное число, получено {variation}")
+    return str(seed) if variation == 0 else f"{seed}~v{variation}"
 
 
 def club_track(seed: int, *, set_id: str = "v2", deck: str = "A", track_no: int = 1) -> Track:
