@@ -2056,12 +2056,19 @@ _LOFI_LOOKS: Tuple[Tuple[int, Look], ...] = (
     (5, Look(KICK_PATTERNS["lazy"], SOFT_DUCK)),
     (0, Look(KICK_PATTERNS["lazy"], SOFT_DUCK)),
 )
-#: Пэд — только ``held`` (клавиши держат аккорд такта), бас — только ``riff`` (прима/квинта длинными нотами);
-#: разнообразие — каркасы хэтов, риффы баса, бочки, окна.
+#: Пэд — ``held`` (клавиши держат аккорд такта) и, с #6884, ``comping`` (клавиши ленивыми ударами
+#: :data:`_LOFI_COMP_RHYTHMS`; было: один рисунок пэда на весь стиль); бас — только ``riff`` (прима/квинта длинными
+#: нотами); разнообразие — каркасы хэтов, риффы баса, бочки, окна, рисунок клавиш.
 _LOFI_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
-    "lofi": GenreWindow((82, 92), ("jazz", "soft", "acoustic"), _LOFI_LOOKS, ("riff",), ("held",)),
-    "chillhop": GenreWindow((72, 82), ("soft", "acoustic", "jazz"), _LOFI_LOOKS, ("riff",), ("held",)),
+    "lofi": GenreWindow((82, 92), ("jazz", "soft", "acoustic"), _LOFI_LOOKS, ("riff",), ("held", "held", "comping")),
+    "chillhop": GenreWindow((72, 82), ("soft", "acoustic", "jazz"), _LOFI_LOOKS, ("riff",), ("held", "comping")),
 }
+#: Comping клавиш lo-fi (#6884): ленивые удары мимо сильных долей 1 и 3 — «и» 1 и «а» 3 с протяжкой, запоздалые «а» 1
+#: и «и» 3, «и» 2 длинно с упреждением «и» 4, три удара («и» 1, «а» 2, 4-я доля). Длиннее джазовых (4–6 шестнадцатых
+#: против 2–3): клавиши lo-fi тянут, а не стучат.
+_LOFI_COMP_RHYTHMS: Tuple[Tuple[Tuple[int, int], ...], ...] = (
+    ((2, 5), (11, 4)), ((3, 4), (10, 5)), ((6, 6), (14, 2)), ((2, 3), (7, 3), (12, 4)),
+)
 #: Хэты — только в окнах блэнда (интро и хвост), тихие восьмые: грув петель держит брейк-луп пака (роль ``loop``).
 #: Итерации 1–2 (судья 13.10): хэт-петля пака по сетке 16-х — «механическая ровная хэт-петля» при любом каркасе.
 _LOFI_KITS: Mapping[str, Mapping[str, str]] = {
@@ -2133,7 +2140,8 @@ _LOFI_STYLE = Style(
     # ``compose.develop_register``), а не 71–83.
     registers={"bass": (40, 52), "pad": (45, 64), "lead": (59, 79)},
     timbres=_LOFI_TIMBRES, default_timbre="warm", bass_figures=_LOFI_WINDOW.bass_figures,
-    pad_figures=_LOFI_WINDOW.pad_figures, lead_figures=("motif",), chord_size=4, progressions=_LOFI_PROGRESSIONS,
+    pad_figures=_LOFI_WINDOW.pad_figures, comp_rhythms=_LOFI_COMP_RHYTHMS, lead_figures=("motif",), chord_size=4,
+    progressions=_LOFI_PROGRESSIONS,
     harmonic_dominant=False,  # #3550 Г4: lo-fi держит минорную v (мягкая каденция жанра), остальные — мажорную V
     forms=_LOFI_FORMS, opening_form="lofi48", energy_forms=_LOFI_ENERGY_FORMS, blend=_CLUB_BLEND,
     # Брейк-луп пака (роль ``loop``, нарезка восьмыми по порядку — ``chop``, ``tempo=`` растягивает под темп сета) в
