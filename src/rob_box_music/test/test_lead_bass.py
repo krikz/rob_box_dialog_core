@@ -171,13 +171,29 @@ def test_rolling8_is_eight_tonic_notes_on_and_and_a(sets):
         if kn.section_kind(sec.name) in bass.DEVELOP_KINDS:
             developed.update(range(start + 1, start + sec.bars, 2))
         start += sec.bars
+    walk = bass.walkup_bars(track.form.sections)
+    walked = set()
     for bar, notes in by_bar.items():
         assert sorted(round(e.beat % 1, 3) for e in notes) == sorted([0.5, 0.75] * 4), bar
         assert all(e.dur_beats == STEP_BEATS for e in notes), bar
+        if bar in walk and _walks_up(notes, by_bar.get(bar + 1)):
+            assert len({e.midi for e in notes[:-2]}) == 1, bar
+            walked.add(bar)
+            continue
         assert len({e.midi for e in notes[:-1]}) == 1, bar
         assert notes[-1].midi == notes[0].midi or (bar in developed and notes[-1].midi - notes[0].midi
                                                    >= bass.DEVELOP_MIN_LEAP), bar
+    assert walked, "#6884: в дропах формы есть подход к фразе"
     assert {round(e.beat % 1, 3) for e in _bass_events(track)} == {0.5, 0.75}
+
+
+def _walks_up(notes, after):
+    """Две последние ноты такта — подход ступенями к первой ноте следующего (#6884, :func:`bass.walkup_bars`): снизу
+    или, у пола регистра, сверху, не дальше двух ступеней лада (≤ 4 полутонов)."""
+    if not after:
+        return False
+    first, second, target = notes[-2].midi, notes[-1].midi, after[0].midi
+    return (first < second < target or first > second > target) and abs(target - first) <= 4
 
 
 def test_offbeat_is_unchanged_root_root_root_fifth(sets):
@@ -186,9 +202,11 @@ def test_offbeat_is_unchanged_root_root_root_fifth(sets):
     by_bar = {}
     for e in track.parts["bass"].pitches:
         by_bar.setdefault(int(e.beat // BEATS_PER_BAR), []).append(e)
-    for notes in by_bar.values():
+    walk = bass.walkup_bars(track.form.sections)  # #6884: в конце фразы дропа 3-я и 4-я — подход к следующему такту
+    for bar, notes in by_bar.items():
         assert [e.beat % BEATS_PER_BAR for e in notes] == [0.5, 1.5, 2.5, 3.5]
-        assert all(e.dur_beats == 0.5 for e in notes) and len({e.midi for e in notes[:3]}) == 1
+        held = 2 if bar in walk and _walks_up(notes, by_bar.get(bar + 1)) else 3
+        assert all(e.dur_beats == 0.5 for e in notes) and len({e.midi for e in notes[:held]}) == 1, bar
     assert {round(e.beat % 1, 3) for e in _bass_events(track)} == {0.5}
 
 
