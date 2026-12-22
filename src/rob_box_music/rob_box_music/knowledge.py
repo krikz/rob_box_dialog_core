@@ -1170,6 +1170,10 @@ class BassFigure:
     #: Срез фильтра каждой ноты, Гц, на цикл ``2 × len(steps)`` нот (чётный такт, нечётный); пусто — без среза на ноту
     #: (общий свип секции ``Style.section_lpf``). Рисунок со своим срезом свип секции на басе заменяет.
     lpf: Tuple[float, ...] = ()
+    #: Длина каждой ноты такта в 16-х (#3550); пусто — до следующего шага рисунка или до доли (``bass.note_beats``).
+    #: Только у рисунка под бочку half-time (``reese``, dnb): бочка на шагах 0 и 10, а не на каждой доле, — нота
+    #: тянется до следующей бочки, не до доли; правило «нота кончается к доле» (ADR-0149 §3.4) — для прямой бочки.
+    lengths: Tuple[int, ...] = ()
 
 
 def _acid_lpf(accents: Tuple[int, ...], low: float, high: float, accent_gain: float) -> Tuple[float, ...]:
@@ -1200,6 +1204,10 @@ BASS_FIGURES: Mapping[str, BassFigure] = {
                          lpf=_acid_lpf(_ACID_ACCENTS, 500.0, 2400.0, 1.5)),
     # ADR-0153 S2: 8-битный бас ``pulse`` — шаги ``rolling8``, каждая вторая нота октавой выше (тоника–октава).
     "octave8": BassFigure(steps=(2, 3, 6, 7, 10, 11, 14, 15), fifth_last=False, lift=(1, 3, 5, 7)),
+    # #3550: тянущийся бас dnb под бочку half-time (шаги 0 и 10): нота с шага 2 до бочки на 10 (2 доли) и с 11 до
+    # бочки следующего такта (1¼ доли) — гул под брейком, а не короткие удары ``broken`` (у breaks и dnb был один
+    # рисунок — офлайн-S7 20.12 сливал эти стили сильнее всех пар).
+    "reese": BassFigure(steps=(2, 11), fifth_last=True, lengths=(8, 5)),
 }
 #: Рисунок баса ↔ синт (ADR-0152 PR-9, одна таблица): рисунок из таблицы звучит только перечисленными синтами, а
 #: синт из таблицы — только рисунками, которые его называют (``arrange.mix.bass_pair_ok``). ``tb303`` держит низ на
@@ -1604,6 +1612,9 @@ class Style:
     # переставленный по сиду кусками по сетке 16-х.
     loop_roles: Tuple[str, ...] = ("loop",)
     loop_figure: str = "chop"
+    # Файлы лупа стиля (#3550): пусто — любой файл ролей ``loop_roles``; иначе только эти. Брейки пака — три файла
+    # на breaks и dnb разом (амен, полный амен, ``loop_breakbeat``): общий брейк делал два стиля одним звуком.
+    loop_names: Tuple[str, ...] = ()
     # Свинг (ADR-0153 S4): шаги такта, которые опаздывают на ``SetPlan.swing`` доли восьмой (``arrange.rhythm.swing``):
     # у клуба — нечётные 16-е (гоуст-хэты каркасов), у lo-fi — оффбит-восьмые 2/6/10/14 (ratio долгой и короткой
     # восьмой = (1 + swing)/(1 − swing)). Хэты качаются всегда, роли ``swing_roles`` — тоже (ноты — ``offset_ms``).
@@ -1871,8 +1882,9 @@ _BREAKS_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
     "bigbeat": GenreWindow((132, 140), ("fat", "heavy"), _BREAKS_LOOKS, ("broken",), ("stabs", "held")),
 }
 _DNB_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
-    "dnb": GenreWindow((170, 176), ("tek", "sone"), _DNB_LOOKS, ("broken",), ("held", "held", "stabs")),
-    "jungle": GenreWindow((160, 170), ("sone", "tek"), _DNB_LOOKS, ("broken",), ("held", "stabs")),
+    # #3550: бас dnb — тянущийся ``reese`` под бочку half-time; ломаный ``broken`` — у breaks (в джангле — вторым)
+    "dnb": GenreWindow((170, 176), ("tek", "sone"), _DNB_LOOKS, ("reese",), ("held", "held", "stabs")),
+    "jungle": GenreWindow((160, 170), ("sone", "tek"), _DNB_LOOKS, ("reese", "broken"), ("held", "stabs")),
 }
 #: Тембры breaks/dnb — семьи тем как у клуба. Бас — замеренные с низом ≥ 0.9 (``BASS_MIN_LOW``): ``wobblebass``
 #: (ближайший к reese синт палитры; синта ``reese`` в Renardo нет — только файлы ``j``, замер #3430: низ 0.9),
@@ -1881,11 +1893,13 @@ _DNB_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
 #: пэд-стэбы ``space``/``sinepad`` (``ambi`` на роботе громче модели на 14.2 дБ — раздувал середину: робот 08.10
 #: дал низ breaks 0.29 при модели 0.57), бас ``wobblebass``/``jbass`` серединой; dnb — сабовый бас (``subbass``/
 #: ``wobblebass``-reese), «жидкий» тёмный пэд (``space``/``strings``/``warmpad``), редкий лид ``pluck``/``keys``.
+#: #3550 (22.12): бас breaks — ``jbass``/``bass`` (короткий удар серединой), ``wobblebass``-reese остаётся только у dnb:
+#: в паре breaks–dnb один бас звучал в 4 треках из 6 офлайн-рендера 20.12.
 _BREAKBEAT_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
-    "dark": {"lead": ("pluck", "keys"), "bass": ("wobblebass", "jbass"), "pad": ("space", "sinepad")},
-    "hard": {"lead": ("pluck", "orient"), "bass": ("wobblebass", "jbass"), "pad": ("sinepad", "space")},
-    "bright": {"lead": ("pluck", "orient", "keys"), "bass": ("jbass", "wobblebass"), "pad": ("sinepad", "space")},
-    "warm": {"lead": ("pluck", "keys"), "bass": ("jbass", "wobblebass"), "pad": ("space", "sinepad")},
+    "dark": {"lead": ("pluck", "keys"), "bass": ("jbass", "bass"), "pad": ("space", "sinepad")},
+    "hard": {"lead": ("pluck", "orient"), "bass": ("jbass", "bass"), "pad": ("sinepad", "space")},
+    "bright": {"lead": ("pluck", "orient", "keys"), "bass": ("bass", "jbass"), "pad": ("sinepad", "space")},
+    "warm": {"lead": ("pluck", "keys"), "bass": ("bass", "jbass"), "pad": ("space", "sinepad")},
 }
 _DNB_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
     "dark": {"lead": ("pluck", "keys"), "bass": ("subbass", "wobblebass"), "pad": ("space", "warmpad")},
@@ -1935,6 +1949,8 @@ _BREAKS_FIELDS = dict(
             "pad": {"pan": 0.6, "detune": PAD_DETUNE, "haas_ms": PAD_HAAS_MS}},
     drum_files={"clap": ("sonicpi_drum_snare_hard", "sonicpi_sn_dolf"), "hats": ("sonicpi_hat_noiz", "sonicpi_hat_zap")},
     backbeat_kinds=("build", "build2", "drop", "drop2"),
+    # #3550: брейк breaks — ``loop_breakbeat`` (оригинал 126 BPM: в окне 128–140 почти без ускорения), амены — dnb
+    loop_names=("sonicpi_loop_breakbeat",),
     # A9: норма низа breaks 0.6–0.85 (§3, гипотеза до эталона В1) — нижняя граница, как до #3550
     a9_model_low=0.6,
 )
@@ -1958,6 +1974,8 @@ _DNB_FIELDS = dict(
     stereo={"hats": {"pan": 0.6, "first": 1}, "pad": {"pan": 1.0, "detune": 0.15, "haas_ms": 20.0}},
     drum_files={"clap": ("sonicpi_sn_zome", "sonicpi_elec_mid_snare"),
                 "hats": ("sonicpi_hat_psych", "sonicpi_perc_snap")},
+    # #3550: брейк dnb и джангла — амен (оригинал 137–140 BPM, разогнанный до 160–176, — звук жанра)
+    loop_names=("sonicpi_loop_amen", "sonicpi_loop_amen_full"),
     # A9: норма низа dnb 0.6–0.85 (§3) — суб громче, порог модели 0.65
     a9_model_low=0.65,
 )

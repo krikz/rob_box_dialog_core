@@ -173,3 +173,48 @@ def _events_per_second(style: str) -> float:
 def test_dnb_at_170_stays_under_the_club_event_rate():
     """ADR-0153 В8 открыт — держим потолок клуба: dnb 160–176 без psr-слоя и ``pumped16`` запускает синты реже клуба."""
     assert _events_per_second("dnb") < _events_per_second("club")
+
+
+# ── #3550 (22.12): breaks и dnb — свой брейк и свой бас ──────────────────────────────────────────────────────
+
+def _tracks(style: str, seeds=range(6), numbers=(1, 2, 3)):
+    for seed in seeds:
+        plan = _plan("космос", seed, style)
+        history: list = []
+        for no in numbers:
+            track = compose(plan, no, history=history)
+            yield track
+            history.insert(0, track_composition(track))
+
+
+def test_breaks_and_dnb_never_play_the_same_break_file():
+    """Офлайн-S7 20.12: пара breaks–dnb сливалась сильнее всех — оба брали один из трёх брейков пака."""
+    breaks = {t.parts["loop"].synth_or_sample for t in _tracks("breaks")}
+    dnb = {t.parts["loop"].synth_or_sample for t in _tracks("dnb")}
+    assert breaks == {"sonicpi_loop_breakbeat"}
+    assert dnb == {"sonicpi_loop_amen", "sonicpi_loop_amen_full"}
+    assert set(kn.STYLES["breaks"].loop_names) <= set(BREAKS) and set(kn.STYLES["dnb"].loop_names) <= set(BREAKS)
+
+
+def test_breaks_and_dnb_basses_do_not_overlap():
+    """Бас breaks — ``jbass``/``bass`` ломаным рисунком; у dnb — ``subbass``/``wobblebass`` тянущимся ``reese``."""
+    def palette(style):
+        return {b for family in kn.STYLES[style].timbres.values() for b in family["bass"]}
+    assert palette("breaks") == {"jbass", "bass"} and palette("dnb") == {"subbass", "wobblebass"}
+    assert not palette("breaks") & palette("dnb")
+    assert all(min(kn.LAYER_BANDS["bass"][b][0] for b in palette(s)) >= kn.BASS_MIN_LOW for s in STYLES)
+    assert {t.history_key.bass_figure for t in _tracks("breaks")} == {"broken"}
+    assert kn.STYLES["dnb"].genre_windows["dnb"].bass_figures == ("reese",)
+
+
+def test_reese_holds_from_steps_2_and_11_to_the_next_half_time_kick():
+    reese = [t for t in _tracks("dnb", seeds=range(3), numbers=(1, 2)) if t.history_key.bass_figure == "reese"]
+    assert reese
+    for track in reese:
+        drop = next(v for t, v in kn.genre_style(kn.STYLES["dnb"], "dnb").looks if t >= 7)
+        kicks = {i for i, ch in enumerate(drop.kick) if ch == "X"}
+        assert kicks == {0, 10}
+        for note in track.parts["bass"].pitches:
+            step = round(note.beat * 4) % 16
+            end = step + round(note.dur_beats * 4)
+            assert (step, end) in {(2, 10), (11, 16)}, (step, end)
