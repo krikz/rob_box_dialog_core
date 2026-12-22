@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
 from collections import Counter
@@ -56,10 +57,20 @@ def parse_rtttl(rtttl: str) -> Tuple[str, int, List[Tuple[Optional[int], float]]
     ``None`` вместо midi — пауза (в Renardo это rest в списке нот).
     Длительности — в долях такта (четверть = 1.0), точка = ×1.5.
 
+    Разбор строки кешируется (:func:`_parse_cached`; rob_box_project#6884 Б5: очередь хуков сета разбирала одну
+    мелодию 3–4 раза — контур, дефект, хук, тема); список нот — новый на каждый вызов, его можно менять.
+
     Raises:
         ValueError: строка не похожа на RTTTL (нет двух двоеточий или
             токен ноты не распознаётся).
     """
+    name, bpm, notes = _parse_cached(rtttl)
+    return name, bpm, list(notes)
+
+
+@functools.lru_cache(maxsize=8192)
+def _parse_cached(rtttl: str) -> Tuple[str, int, Tuple[Tuple[Optional[int], float], ...]]:
+    """Разбор :func:`parse_rtttl` без копии: ноты — кортеж (кеш отдаёт один и тот же объект)."""
     try:
         name, settings, data = rtttl.strip().split(":", 2)
     except ValueError as exc:
@@ -99,7 +110,7 @@ def parse_rtttl(rtttl: str) -> Tuple[str, int, List[Tuple[Optional[int], float]]
         beats = 4.0 / dur * (1.5 if dotted else 1.0)
         midi = None if note == "p" else _to_midi(note, acc, octave)
         notes.append((midi, beats))
-    return name, bpm, notes
+    return name, bpm, tuple(notes)
 
 
 #: Доля нот с явной октавой, с которой мелодия «с явными октавами» (#3580): остальные 30 % — вероятно, пропуск автора.
@@ -228,6 +239,7 @@ def _with_octave(match, octaves: dict) -> str:
     return f"{match.group('dur')}{match.group('note')}{match.group('acc')}{octaves[id(match)]}{dot}"
 
 
+@functools.lru_cache(maxsize=8192)
 def contour(rtttl: str, notes: int) -> Optional[Tuple[int, ...]]:
     """Контур начала мелодии (#3427): интервалы между первыми ``notes`` нотами — без транспозиции, пауз и
     длительностей: у двух версий одной темы в разных тональностях и ритмической записи он один. Нот меньше
