@@ -63,11 +63,11 @@ def test_one_tempo_for_the_whole_set_in_the_club_window():
         assert all(track_bpm == plan_bpm and prog_bpm == plan_bpm for track_bpm, prog_bpm in tracks), case
 
 
-def test_tempo_outside_the_window_is_seeded_inside_it_not_kept():
-    for bpm in (120, 150):
+def test_set_tempo_is_seeded_inside_the_window_whatever_the_theme_tempo():
+    """#6884 Т1: темп сета — сидом в окне; темп профиля (хеш текста темы) его больше не задаёт."""
+    for bpm in (120, 131, 150):
         bpms = {seeded_plan(profile(bpm=bpm), s, genre="club").bpm for s in range(20)}
         assert bpms <= set(range(128, 139)) and len(bpms) > 1
-    assert seeded_plan(profile(bpm=131), 0, genre="club").bpm == 131
 
 
 def test_energy_wave_rises_to_the_peak_then_falls():
@@ -227,10 +227,15 @@ def test_plan_and_tracks_are_deterministic_by_seed(seed):
         assert a == b and render(a, "A") == render(b, "A")
 
 
-def test_seed_changes_the_groove_but_not_the_tempo():
+def test_seed_changes_the_groove_and_the_tempo_inside_the_theme_span():
+    """Сид меняет грув и темп сета (#6884 Т1: раньше темп темы был один на все сеты); темп — в диапазоне строки темы
+    (``ThemeRow.bpm``) внутри окна, характер темы остаётся."""
     prof = seeded_profile("киберпанк")
     plans = [seeded_plan(prof, s, genre="club") for s in range(12)]
-    assert len({p.bpm for p in plans}) == 1
+    lo, hi = kn.THEMES[prof.row].bpm
+    w_lo, w_hi = kn.STYLES["club"].genre_windows["club"].bpm
+    assert {p.bpm for p in plans} <= set(range(max(lo, w_lo), min(hi, w_hi) + 1))
+    assert len({p.bpm for p in plans}) > 1
     assert len({p.swing for p in plans}) >= 6
 
 

@@ -1,7 +1,8 @@
 """План сета ``SetPlan`` и ``seeded_plan(profile, seed)`` без LLM (ADR-0149 §4.4–§4.6; PR-3b).
 
-* **Один темп на сет** (§4.4, решение Шифу В6): ``SetPlan.bpm`` — темп профиля темы в окне стиля
-  (``knowledge.STYLES``, club 128–138). У треков своего темпа нет: ``compose`` берёт его из плана.
+* **Один темп на сет** (§4.4, решение Шифу В6): ``SetPlan.bpm`` — сидом сета в окне жанра (``knowledge.STYLES``,
+  club 128–138), у темы из таблицы — в её диапазоне темпа; не ближе ``BPM_NEAR`` к темпу прошлого сета (#6884 Т1,
+  :func:`plan_bpm`). У треков своего темпа нет: ``compose`` берёт его из плана.
 * **Длина сета и дуга энергии** (ADR-0147 §3.4, встроена по §4.6): сет конечный — ``n_tracks`` треков (по
   умолчанию :data:`DEFAULT_TRACKS`, число из фразы человека — :data:`MAX_TRACKS` максимум; 06.10 сет без конца дошёл
   до 53-го трека). Энергия — волна ``knowledge.ENERGY_WAVE`` по номеру трека (длинный сет повторяет её), последний
@@ -19,7 +20,7 @@
   зависит от сида и стиля (#3550), поверх неё действуют правила свежести и годности.
 * **Тоника сета** (PR-3d, ось «тоника» ``music_history``): тоника темы, если её не было в последних
   ``TONIC_MEMORY`` треках истории; иначе — выбор сидом (``diversity.weighted_pick``) среди тоник, которых там не
-  было. Темп сета от истории не зависит.
+  было.
 
 Уточнение плана от LLM по JSON-схеме — ``reasoner`` (PR-10): ``reasoner.apply`` меняет ``tracks``, не темп.
 """
@@ -201,11 +202,24 @@ def pick_genre(style: kn.Style, history: Sequence[Mapping], rng: random.Random) 
     return weighted_pick(options, recent, rng)
 
 
-def plan_bpm(window: kn.GenreWindow, theme_bpm: int, seed: int, salt: str) -> int:
-    """Темп сета: темп темы, если он в окне; иначе — сидом внутри окна (один темп на сет, ADR-0149 I7); ``salt`` —
+#: Темп сета — не ближе стольких BPM к темпу прошлого сета, если окно это позволяет (#6884 Т1).
+BPM_NEAR = 3
+
+
+def plan_bpm(window: kn.GenreWindow, seed: int, salt: str, span: Optional[Tuple[int, int]] = None,
+             recent: Sequence[float] = ()) -> int:
+    """Темп сета (один на сет, ADR-0149 I7): сидом внутри окна жанра; у темы из таблицы — внутри её диапазона
+    (``span``, ``knowledge.ThemeRow.bpm``), если он пересекается с окном. ``recent`` — темпы прошлых сетов, свежие
+    первыми: ближе :data:`BPM_NEAR` к последнему не берётся, пока есть другой. Раньше темп темы шёл от хеша её текста:
+    «включи synthwave» звучал одним темпом во всех сетах (#6884, замер ``style_variety.py``). ``salt`` —
     :func:`plan_salt`."""
     lo, hi = window.bpm
-    return theme_bpm if lo <= theme_bpm <= hi else random.Random(f"bpm:{seed}:{salt}").randint(lo, hi)
+    if span is not None and max(lo, span[0]) <= min(hi, span[1]):
+        lo, hi = max(lo, span[0]), min(hi, span[1])
+    options = list(range(lo, hi + 1))
+    if recent:
+        options = [b for b in options if abs(b - float(recent[0])) > BPM_NEAR] or options
+    return random.Random(f"bpm:{seed}:{salt}").choice(options)
 
 
 def pick_kick(style: kn.Style, history: Sequence[Mapping], rng: random.Random) -> str:
@@ -349,7 +363,9 @@ def seeded_plan(profile: ThemeProfile, seed: int, n_tracks: int = DEFAULT_TRACKS
     base = kn.STYLES[profile.style]
     genre = pick_genre(base, history, random.Random(f"genre:{seed}:{salt}")) if genre is None else genre
     window = kn.genre_style(base, genre)
-    bpm = plan_bpm(base.genre_windows[genre], profile.bpm, seed, salt)
+    row = kn.THEMES.get(profile.row) if profile.row else None
+    bpm = plan_bpm(base.genre_windows[genre], seed, salt, row.bpm if row is not None else None,
+                   recent_set_values(history, "bpm"))
     s_lo, s_hi = window.swing
     swing = round(s_lo + random.Random(f"plan:{seed}:{salt}").random() * (s_hi - s_lo), 3)
     n = max(1, n_tracks)
@@ -367,7 +383,7 @@ def seeded_plan(profile: ThemeProfile, seed: int, n_tracks: int = DEFAULT_TRACKS
     return SetPlan(set_id, seed, profile, bpm, swing, tracks, genre, timbre, queue if lazy_materials else None)
 
 
-__all__ = ["DEFAULT_TRACKS", "FIFTH", "MAX_TRACKS", "MaterialQueue", "SetPlan", "TONIC_MEMORY", "TRACK_SECONDS", "TrackPlan", "arc_energy",
+__all__ = ["BPM_NEAR", "DEFAULT_TRACKS", "FIFTH", "MAX_TRACKS", "MaterialQueue", "SetPlan", "TONIC_MEMORY", "TRACK_SECONDS", "TrackPlan", "arc_energy",
            "pick_genre", "pick_kick",
            "pick_template", "pick_timbre", "plan_bpm", "plan_materials", "plan_kicks", "plan_salt", "plan_templates", "recent_genres", "recent_set_values", "root_shift", "seeded_plan",
            "set_root", "set_tracks", "track_energy", "track_plan"]
