@@ -720,6 +720,29 @@ def _pack_texture(name: str) -> SampleInfo:
                       f"{_SONICPI_DATA['pack_dir']}/{meta['path']}", float(meta["peak_db"]), float(meta["rms_db"]))
 
 
+#: Удары паков Renardo робота (``0_foxdot_default``, ``1_pitchglitch_samples``; rob_box_project#6884): по 3–6 хэтов и
+#: клэпов/малых на стиль вместо двух. Отбор и замер — ``data/sample_renardo_drums.json`` (``_comment``): каталог
+#: Штурмана по всем 4954 файлам Sound Pi + доли полос на 44.1 кГц (хэт — доля 2–8 кГц ≥ 0.4: выше 8 кГц робот теряет;
+#: клэп/малый — середина 200–8000 Гц ≥ 0.6, без постоянной составляющей); уровень — ``rms_db`` звучащей части.
+#: На 16 кГц робота не слушано.
+_RENARDO_DRUMS_DATA = json.loads(
+    (Path(__file__).resolve().parent / "data" / "sample_renardo_drums.json").read_text(encoding="utf-8"))
+RENARDO_DRUMS: Tuple[str, ...] = tuple(_RENARDO_DRUMS_DATA["samples"])
+
+
+def _renardo_drum(name: str) -> SampleInfo:
+    meta = _RENARDO_DRUMS_DATA["samples"][name]
+    return SampleInfo(name, str(meta["group"]), str(meta["role"]), float(meta["seconds"]), int(meta["channels"]),
+                      str(meta["path"]), float(meta["peak_db"]), float(meta["rms_db"]))
+
+
+def _drums_of(style: str, role: str) -> Tuple[str, ...]:
+    """Удары :data:`RENARDO_DRUMS`, отобранные для стиля ``style`` в роль ``role`` (``hats`` — хэт, ``clap`` — клэп или
+    малый), в порядке файла."""
+    want = ("hat",) if role == "hats" else ("clap", "snare")
+    return tuple(n for n, m in _RENARDO_DRUMS_DATA["samples"].items() if m["style"] == style and m["role"] in want)
+
+
 #: Каталог сэмплов v2: имя → :class:`SampleInfo` — DJ_Dave, брейки паков (роль ``break``), удары китов паков
 #: (:data:`PACK_DRUMS`) и шумовые подложки (:data:`PACK_TEXTURES`).
 SAMPLE_CATALOG: Mapping[str, SampleInfo] = {
@@ -727,6 +750,7 @@ SAMPLE_CATALOG: Mapping[str, SampleInfo] = {
     **{n: _pack_break(n, m, str(_SONICPI_DATA["pack_dir"])) for n, m in _SONICPI_DATA["samples"].items()
        if m["role"] == "break" and n in PACK_BREAK_BEATS},
     **{n: _pack_drum(n) for n in PACK_DRUMS},
+    **{n: _renardo_drum(n) for n in RENARDO_DRUMS},
     **{n: _pack_texture(n) for n in PACK_TEXTURES},
 }
 #: Группа каталога → описание (подсказки модели в v1).
@@ -753,7 +777,7 @@ __all__ = [
     "SET_TRACK_SECONDS", "THEMES",
     "ThemeRow", "HOOK_KEY_FIT_MIN", "HOOK_DEFECT_PLACES",
     "KICK_PATTERNS", "LEAD_MAX_MIDI", "LEVEL_CEILINGS", "MOOD_ENERGY", "PLAY_SYNTH", "ROLES",
-    "PACK_BREAK_BEATS", "PACK_DRUMS", "PACK_TEXTURES",
+    "PACK_BREAK_BEATS", "PACK_DRUMS", "PACK_TEXTURES", "RENARDO_DRUMS",
     "APPROACH_MAX_BEATS", "ROOTS", "SAMPLE_CATALOG", "SAMPLE_EDGE_S", "SC_SERVER_RATE_HZ", "AUDIO_CHANNELS", "AUDIO_EDGE_S",
     "AUDIO_DEFAULT_BPM", "SAMPLE_GROUPS", "SAMPLE_PACK_DIR",
     "SAMPLE_ROLES", "SCALES",
@@ -1730,8 +1754,9 @@ _RAVE_KITS: Mapping[str, Mapping[str, str]] = {
 #: Звук рейва (#3550): хэты и малый — свои файлы пака (яркие ``hat_zan``/``hat_bdu`` громче клубных, малый ``sn_dub``/
 #: ``elec_snare``), узкая сцена (хэты почти в центре, пэд без Хааса — жёсткий моно-удар), свип секций открыт выше
 #: клубного (build от 1.6 кГц, брейк 2.4 кГц — у клуба 400 Гц и 1.2 кГц), стэб-пэд громче.
-_RAVE_DRUM_FILES: Mapping[str, Tuple[str, ...]] = {"clap": ("sonicpi_sn_dub", "sonicpi_elec_snare"),
-                                                   "hats": ("sonicpi_hat_zan", "sonicpi_hat_bdu")}
+_RAVE_DRUM_FILES: Mapping[str, Tuple[str, ...]] = {
+    "clap": ("sonicpi_sn_dub", "sonicpi_elec_snare") + _drums_of("rave", "clap"),
+    "hats": ("sonicpi_hat_zan", "sonicpi_hat_bdu") + _drums_of("rave", "hats")}
 _RAVE_STEREO: Mapping[str, Mapping[str, float]] = {"hats": {"pan": 0.15, "first": 1},
                                                    "pad": {"pan": 0.25, "detune": PAD_DETUNE}}
 _RAVE_SECTION_LPF: Mapping[str, Tuple[float, float]] = {
@@ -1789,8 +1814,9 @@ _SYNTHWAVE_KITS: Mapping[str, Mapping[str, str]] = {
 #: клубного клэпа), тихие хэты, самая широкая сцена электроники (пэд на полные L/R с Хаасом 25 мс и расстройкой,
 #: хэты — на полные L/R со сменой стороны на каждом ударе, малый — вынос 0.3: робот 08.10 без разведения ударов дал
 #: LR 0.80 против 0.51 со psr-слоем), тёплый пэд под постоянным срезом 1.8 кГц (в build открывается от 600 Гц), пэд громче клуба.
-_SYNTHWAVE_DRUM_FILES: Mapping[str, Tuple[str, ...]] = {"clap": ("sonicpi_sn_generic", "sonicpi_elec_lo_snare"),
-                                                        "hats": ("sonicpi_hat_zild", "sonicpi_hat_sci")}
+_SYNTHWAVE_DRUM_FILES: Mapping[str, Tuple[str, ...]] = {
+    "clap": ("sonicpi_sn_generic", "sonicpi_elec_lo_snare") + _drums_of("synthwave", "clap"),
+    "hats": ("sonicpi_hat_zild", "sonicpi_hat_sci") + _drums_of("synthwave", "hats")}
 _SYNTHWAVE_STEREO: Mapping[str, Mapping[str, float]] = {
     "hats": {"pan": 1.0, "first": 1}, "clap": {"pan": 0.3, "first": -1},
     "pad": {"pan": 1.0, "detune": 0.2, "haas_ms": 25.0}}
@@ -1843,8 +1869,9 @@ _CHIPTUNE_KITS: Mapping[str, Mapping[str, str]] = {
 }
 #: Звук chiptune (#3550): ударные — 8-битные щелчки пака (``elec_tick``/``elec_twip`` хэты, ``elec_hi_snare``/``elec_pop``
 #: малый), моно (стерео ролей нет: приставка — один канал), без свипа секций (волны открыты), лид громче клуба.
-_CHIPTUNE_DRUM_FILES: Mapping[str, Tuple[str, ...]] = {"clap": ("sonicpi_elec_hi_snare", "sonicpi_elec_pop"),
-                                                       "hats": ("sonicpi_elec_tick", "sonicpi_elec_twip")}
+_CHIPTUNE_DRUM_FILES: Mapping[str, Tuple[str, ...]] = {
+    "clap": ("sonicpi_elec_hi_snare", "sonicpi_elec_pop") + _drums_of("chiptune", "clap"),
+    "hats": ("sonicpi_elec_tick", "sonicpi_elec_twip") + _drums_of("chiptune", "hats")}
 _CHIPTUNE_FIELDS = dict(
     swing=(0.0, 0.0), modes=("major", "minor"), looks=_CHIP_LOOKS, kits=_CHIPTUNE_KITS,
     registers=_CLUB_REGISTERS, timbres=_CHIPTUNE_TIMBRES, default_timbre="bright", lead_figures=("motif",),
@@ -1950,7 +1977,8 @@ _BREAKS_FIELDS = dict(
     swing_steps=(2, 6, 10, 14),
     stereo={"hats": {"pan": 0.6, "first": 1}, "clap": {"pan": 0.2, "first": -1},
             "pad": {"pan": 0.6, "detune": PAD_DETUNE, "haas_ms": PAD_HAAS_MS}},
-    drum_files={"clap": ("sonicpi_drum_snare_hard", "sonicpi_sn_dolf"), "hats": ("sonicpi_hat_noiz", "sonicpi_hat_zap")},
+    drum_files={"clap": ("sonicpi_drum_snare_hard", "sonicpi_sn_dolf") + _drums_of("breaks", "clap"),
+                "hats": ("sonicpi_hat_noiz", "sonicpi_hat_zap") + _drums_of("breaks", "hats")},
     backbeat_kinds=("build", "build2", "drop", "drop2"),
     # #3550: брейк breaks — ``loop_breakbeat`` (оригинал 126 BPM: в окне 128–140 почти без ускорения), амены — dnb
     loop_names=("sonicpi_loop_breakbeat",),
@@ -1975,8 +2003,8 @@ _DNB_FIELDS = dict(
                    "clap": -40.0, "hats": -58.0, "loop": -37.0},
     section_lpf=_DNB_SECTION_LPF, lpf_roles=("pad",),
     stereo={"hats": {"pan": 0.6, "first": 1}, "pad": {"pan": 1.0, "detune": 0.15, "haas_ms": 20.0}},
-    drum_files={"clap": ("sonicpi_sn_zome", "sonicpi_elec_mid_snare"),
-                "hats": ("sonicpi_hat_psych", "sonicpi_perc_snap")},
+    drum_files={"clap": ("sonicpi_sn_zome", "sonicpi_elec_mid_snare") + _drums_of("dnb", "clap"),
+                "hats": ("sonicpi_hat_psych", "sonicpi_perc_snap") + _drums_of("dnb", "hats")},
     # #3550: брейк dnb и джангла — амен (оригинал 137–140 BPM, разогнанный до 160–176, — звук жанра)
     loop_names=("sonicpi_loop_amen", "sonicpi_loop_amen_full"),
     # A9: норма низа dnb 0.6–0.85 (§3) — суб громче, порог модели 0.65
