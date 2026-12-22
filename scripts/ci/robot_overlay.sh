@@ -36,3 +36,16 @@ rsync -a --ignore-existing \
   "$ROBOT/" ./
 rm -rf -- "./${ROBOT#./}"
 echo "наложены файлы робота rob_box_project@$REV"
+
+# Пин ядра в Dockerfile робота - версия ЭТОГО ядра (rob_box_project#4932, #6858). Генератор каталога инструментов робота
+# (tools/gen_tool_catalog.py) читает исходники из поставленного пакета и требует версию, равную пину голоса; в CI ядра
+# стоит пакет под тестом, на PR - уже следующая версия. Сверки «ядро ↔ робот» идут так, как будет после подъёма пина.
+# Каталога docker/ в ядре нет: правятся только файлы робота.
+CORE_VERSION="$(sed -n -E 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' pyproject.toml | head -n 1)"
+[ -n "$CORE_VERSION" ] || { echo "нет version в pyproject.toml ядра" >&2; exit 2; }
+PINNED="$(grep -rl --include=Dockerfile 'rob_box_dialog_core@v' docker 2>/dev/null || true)"
+if [ -n "$PINNED" ]; then
+  # shellcheck disable=SC2086  # пути Dockerfile робота без пробелов
+  sed -i -E "s/(rob_box_dialog_core@v)[0-9]+\.[0-9]+\.[0-9]+/\1$CORE_VERSION/g" $PINNED
+  echo "пин ядра в Dockerfile робота -> v$CORE_VERSION: $(echo $PINNED | wc -w) файл(ов)"
+fi
