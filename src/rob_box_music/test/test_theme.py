@@ -113,10 +113,25 @@ def test_wide_pool_rotates_with_the_pool_seed_and_keeps_tempo_and_key():
     assert seeded_profile("", pool_seed=3) == seeded_profile("", pool_seed=3)
 
 
+#: Названия, которым не место в сете без темы (ревью Штурмана #266, 0.7.224): праздник, религия, детское, гимны,
+#: менестрель, кричалки клубов.
+NOT_FOR_A_PARTY = (
+    r"winter wonderland|chariot|god was one|vader jacob|bouwer|bob the builder|twinkle|scotland|camptown|"
+    r"follow follow|hail hail|clublied|fight song|christmas|xmas|jingle|anthem|hymn|lullaby")
+
+
 def test_wide_pool_is_unique_and_has_no_occasion_or_core_hooks():
+    import json
+    import re
+    from pathlib import Path
+
     from rob_box_music.theme import _OCCASION_HOOKS
     assert len(WIDE_POOL) == len(set(WIDE_POOL)) >= 300
     assert not set(WIDE_POOL) & (set(HOOK_POOL) | _OCCASION_HOOKS)
+    rows = json.loads((Path(kn.__file__).resolve().parent / "data" / "hook_pool_wide.json").read_text(
+        encoding="utf-8"))["hooks"]
+    bad = [r["title"] for r in rows if re.search(NOT_FOR_A_PARTY, f"{r['title']} {r['artist']}", re.I)]
+    assert not bad, bad
 
 
 def test_wide_pool_melodies_are_in_the_local_library(library):

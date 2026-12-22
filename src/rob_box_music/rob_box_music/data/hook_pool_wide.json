@@ -1,5 +1,5 @@
 {
- "_comment": "Широкий пул хуков сета без находок (rob_box_project#6884 Б5: было 21 мелодия на все темы). Отбор из архива RTTTL робота (rob_box_mcp_tools/data/rtttl_melodies.jsonl.gz, 10461 запись) ядром 0.7.222: разбор parse_rtttl, 16–80 звучащих нот, ≥ 5 разных высот, диапазон 5–24 полутона; hook_defect ≤ 0.05 при 88, 120, 134 и 172 BPM (окна lofi…dnb); название/артист без праздников, религии, гимнов, похоронного, мата, звонков телефонов и детского; узнаваемость — у названия в архиве ≥ 3 записей (популярный рингтон), безликие названия (Theme, Unknown, Song…) — нет; одна запись на название (наименьший дефект, ближе к 48 нотам); без HOOK_POOL и праздничных хуков строк THEMES. versions — сколько записей названия в архиве. На роботе не слушано.",
+ "_comment": "Широкий пул хуков сета без находок (rob_box_project#6884 Б5: было 21 мелодия на все темы). Отбор из архива RTTTL робота (rob_box_mcp_tools/data/rtttl_melodies.jsonl.gz, 10461 запись) ядром 0.7.222: разбор parse_rtttl, 16–80 звучащих нот, ≥ 5 разных высот, диапазон 5–24 полутона; hook_defect ≤ 0.05 при 88, 120, 134 и 172 BPM (окна lofi…dnb); название/артист без праздников, религии, гимнов, похоронного, мата, звонков телефонов и детского; узнаваемость — у названия в архиве ≥ 3 записей (популярный рингтон), безликие названия (Theme, Unknown, Song…) — нет; одна запись на название (наименьший дефект, ближе к 48 нотам); без HOOK_POOL и праздничных хуков строк THEMES. versions — сколько записей названия в архиве. На роботе не слушано. Ревью Штурмана #266 и второй проход (0.7.224): сняты праздник (Winter Wonderland), спиричуэл и религия (Swing Low Sweet Chariot, What If God Was One Of Us), детское (Vader Jacob, Bob De Bouwer, Mambo No 5 «Bob The Builder», Twinkle Twinkle Little Star), гимны (Scotland The Brave, Flower Of Scotland), менестрель (Camptown Races), кричалки клубов (Clublied, Fight Song, Follow Follow, Hail Hail) — их не пропустил фильтр по словам.",
  "hooks": [
   {
    "name": "ateam1",
@@ -332,12 +332,6 @@
    "versions": 4
   },
   {
-   "name": "bobdebou",
-   "title": "Bob De Bouwer.",
-   "artist": "",
-   "versions": 3
-  },
-  {
    "name": "bod1",
    "title": "Bod 1",
    "artist": "Films And Tv",
@@ -425,12 +419,6 @@
    "name": "c_o_s_t",
    "title": "C.O.S.T.A.",
    "artist": "Costa",
-   "versions": 3
-  },
-  {
-   "name": "camptown_3",
-   "title": "Camptown Races",
-   "artist": "Traditional",
    "versions": 3
   },
   {
@@ -540,12 +528,6 @@
    "title": "Club Bizarre",
    "artist": "Brooklyn Bounce",
    "versions": 3
-  },
-  {
-   "name": "clublied_9",
-   "title": "Clublied",
-   "artist": "Vitesse Arnhem",
-   "versions": 6
   },
   {
    "name": "colonelb_3",
@@ -872,12 +854,6 @@
    "versions": 3
   },
   {
-   "name": "fightson",
-   "title": "Fight Song",
-   "artist": "Mississippi State University",
-   "versions": 6
-  },
-  {
    "name": "finalcou_2",
    "title": "Final Countdown 2",
    "artist": "Europe",
@@ -887,12 +863,6 @@
    "name": "flawless",
    "title": "Flawless",
    "artist": "George Michael",
-   "versions": 3
-  },
-  {
-   "name": "flowerof_2",
-   "title": "Flower Of Scotland 2",
-   "artist": "The Corries",
    "versions": 3
   },
   {
@@ -906,12 +876,6 @@
    "title": "Fly On The Wings Of Love V2",
    "artist": "XTM",
    "versions": 6
-  },
-  {
-   "name": "followfo_2",
-   "title": "Follow Follow",
-   "artist": "Rangers Song",
-   "versions": 3
   },
   {
    "name": "foolish",
@@ -1002,12 +966,6 @@
    "title": "Guilty",
    "artist": "Rasmus",
    "versions": 4
-  },
-  {
-   "name": "hailhail",
-   "title": "Hail Hail",
-   "artist": "Celtic Fc",
-   "versions": 3
   },
   {
    "name": "hakunama",
@@ -1496,12 +1454,6 @@
    "versions": 4
   },
   {
-   "name": "mambono5",
-   "title": "Mambo No 5",
-   "artist": "Bob The Builder",
-   "versions": 6
-  },
-  {
    "name": "matchoft",
    "title": "Match Of The Day",
    "artist": "Films And Tv",
@@ -1898,12 +1850,6 @@
    "versions": 3
   },
   {
-   "name": "scotland_4",
-   "title": "Scotland The Brave 1",
-   "artist": "Traditional",
-   "versions": 3
-  },
-  {
    "name": "21second",
    "title": "21 Seconds (Chorus)",
    "artist": "",
@@ -2105,12 +2051,6 @@
    "name": "sweetchi_3",
    "title": "Sweet Child O Mine 3",
    "artist": "Guns N Roses",
-   "versions": 3
-  },
-  {
-   "name": "swinglow_2",
-   "title": "Swing Low Sweet Chariot 1",
-   "artist": "Traditional",
    "versions": 3
   },
   {
@@ -2318,12 +2258,6 @@
    "versions": 3
   },
   {
-   "name": "twinklet_5",
-   "title": "Twinkle Twinkle Little Star",
-   "artist": "Unknown",
-   "versions": 4
-  },
-  {
    "name": "ugly_7",
    "title": "Ugly",
    "artist": "Sugababes",
@@ -2364,12 +2298,6 @@
    "title": "Urban Train",
    "artist": "DJ Tiesto",
    "versions": 4
-  },
-  {
-   "name": "vaderjac_3",
-   "title": "Vader Jacob",
-   "artist": "",
-   "versions": 3
   },
   {
    "name": "walkofli_2",
@@ -2420,12 +2348,6 @@
    "versions": 3
   },
   {
-   "name": "whatifgo",
-   "title": "What If God Was One Of Us",
-   "artist": "Dr. Evil",
-   "versions": 3
-  },
-  {
    "name": "whatislo_3",
    "title": "What Is Love V3.0",
    "artist": "Haddaway",
@@ -2454,12 +2376,6 @@
    "title": "Who Let The Dogs Out 3",
    "artist": "Baha Men",
    "versions": 4
-  },
-  {
-   "name": "winterwo_2",
-   "title": "Winter Wonderland",
-   "artist": "",
-   "versions": 3
   },
   {
    "name": "withoutm_5",
