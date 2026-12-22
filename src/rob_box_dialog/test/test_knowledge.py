@@ -19,7 +19,7 @@ FACE = REPO_ROOT / "src" / "rob_box_animations" / "rob_box_animations" / "face"
 LAMPS = next((p for p in (REPO_ROOT / "src" / "ros2leds" / "led_matrix_effects" / "led_matrix_effects" / "lamps.py",
                           REPO_ROOT / "src" / "led_matrix_effects" / "led_matrix_effects" / "lamps.py") if p.is_file()),
              None)
-#: Таблица вейков тестового профиля робота (копия робота сверяется в tests/unit/dialog/test_robot_profile_fixture_0167).
+#: Таблица вейков тестового профиля робота (копия робота сверяется в test_robot_profile_fixture_0167.py).
 WAKE_YAML = WAKE_TABLE
 
 

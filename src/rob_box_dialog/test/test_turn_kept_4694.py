@@ -2,6 +2,7 @@
 
 import asyncio
 
+import pytest
 from rob_box_dialog.address import Addressed
 from rob_box_dialog.command import Command, ToolCall
 from rob_box_dialog.session import Session
@@ -54,7 +55,12 @@ def test_turn_that_asked_for_speech_and_never_started_it_is_unkept(tmp_path):
     import sys
     from pathlib import Path
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts" / "dialog"))
+    # Читатель e2e-БД (scripts/dialog/e2e_db.py) - скрипт стенда робота (rob_box_project#4932): в CI его кладёт
+    # наложение чекаута робота (scripts/ci/robot_overlay.sh); без наложения сверке не с чем.
+    stand = Path(__file__).resolve().parents[3] / "scripts" / "dialog"
+    if not (stand / "e2e_db.py").is_file():
+        pytest.skip("нет scripts/dialog/e2e_db.py робота: прогон без scripts/ci/robot_overlay.sh")
+    sys.path.insert(0, str(stand))
     import e2e_db
 
     turn = e2e_db.load(tmp_path / "e2e.db")[0]

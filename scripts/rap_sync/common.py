@@ -15,7 +15,7 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src" / "rob_box_dialog"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src" / "rob_box_dialog"))
 from rob_box_dialog.plan.rap_pauses import VOWELS, syllables  # noqa: E402,F401 — слоги: одно знание с продуктом
 
 #: Частота робота: ReSpeaker и jack_rec — 16 кГц (память «Звук робота — 16 кГц»).

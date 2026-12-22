@@ -254,7 +254,7 @@ dependencies = [
 ]
 
 [project.scripts]
-# Консоль стенда хода v2 (scripts/dialogue/chat.py, ADR-0167 Ш3): rbx-chat вместо python scripts/dialogue/chat.py.
+# Консоль стенда хода v2 (scripts/dialogue/chat.py робота, ADR-0167 Ш3): rbx-chat из чекаута rob_box_project.
 rbx-chat = "rbx_console:main"
 
 [project.optional-dependencies]

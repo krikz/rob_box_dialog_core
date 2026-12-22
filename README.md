@@ -26,9 +26,9 @@ rbx-chat --once "Сколько у тебя заряда?" --once "Робот, �
 rbx-chat --providers deepseek --debug                            # интерактивно
 ```
 
-Заменяет `python scripts/dialogue/chat.py`. Скрипты стенда — не код ядра (у них относительные пути
-для прогона из чекаута), поэтому при pip-установке кладутся в `data-files` (`share/rob_box_dialog_core/scripts/`),
-а `rbx-chat` находит их там или прямо в чекауте. Ключи — из `scripts/dialogue/.env` или окружения.
+Заменяет `python scripts/dialogue/chat.py`. Скрипты стенда — не код ядра: они живут в репо робота
+(`krikz/rob_box_project`, `scripts/dialog`, `scripts/dialogue`, тесты — `tests/unit/dialog`), и `rbx-chat` запускается
+из его чекаута с поставленным ядром. Ключи — из `scripts/dialogue/.env` робота или окружения.
 
 ## Что внутри
 
@@ -41,7 +41,8 @@ rbx-chat --providers deepseek --debug                            # интера�
 | `src/rob_box_dialog_host` | связка хода: мост команд, порты диалога, память, каталог голосов |
 | `src/rob_box_music` | модель музыки (её знание читают фразы медиа) |
 | `src/rob_box_mcp_tools` | ROS-free часть: `base`, `owner_event`, `voice_request` + тул `tools.web_search` (поиск) |
-| `scripts/dialog`, `scripts/dialogue` | сухой стенд, сухой марафон, консоль `chat.py` (entry point `rbx-chat`) |
+| `scripts/rap_sync` | спайк «речь в такт» (#3709): слепые A/B пауз MiniMax, кормит `rob_box_dialog.plan.rap_pauses` |
+| `rbx_console.py` | entry point `rbx-chat`: консоль стенда из чекаута робота (стенд — `scripts/dialog*` робота) |
 | `scripts/lint` | копия гардов кода робота (CC, классы, швы, `TEMP(ADR-0148)`) |
 
 Сборку описывает один `pyproject.toml` в корне. Файлы `package.xml` и `setup.py` в `src/<пакет>/` нужны colcon робота.
@@ -56,8 +57,10 @@ bash scripts/ci/core_guards.sh                                              # г
 ```
 
 CI (`.github/workflows/ci.yml`) проверяет на Python 3.10, 3.11 и 3.12. Часть тестов сверяет ядро с файлами робота:
-профилем робота, `rob_box_dialog_msgs`, сценариями марафона, хостами. Для них CI накладывает чекаут публичного
-`rob_box_project@develop` (`scripts/ci/robot_overlay.sh`). Файлы ядра при этом не перезаписываются; пин ядра
+профилем робота, `rob_box_dialog_msgs`, сценариями марафона, хостами, стендом и консолью робота
+(`tests/unit/dialog`). Для них CI накладывает чекаут публичного `rob_box_project@develop`
+(`scripts/ci/robot_overlay.sh`, набор проверок — `scripts/ci/robot_cross_check.sh`). Файлы ядра при этом не
+перезаписываются; пин ядра
 в Dockerfile робота оверлей ставит на версию ядра под тестом (генератор каталога инструментов робота требует их
 равенства).
 

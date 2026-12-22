@@ -1,9 +1,10 @@
-"""rbx-chat: консоль стенда хода v2 без ROS (scripts/dialogue/chat.py), только из чекаута.
+"""rbx-chat: консоль стенда хода v2 без ROS (scripts/dialogue/chat.py), только из чекаута робота.
 
 Скрипты стенда (scripts/dialog/*, scripts/dialogue/chat.py) в пакет ядра не входят: у них
 относительные пути (parents[N]) и чекаут-относительная раскладка (граница ADR-0167 §2.1).
-Колонка и хост робота держат свой стенд отдельно. rbx-chat ищет scripts/ от текущего
-каталога (dev запускает из репо), иначе напоминает про python scripts/dialogue/chat.py.
+Стенд живёт в репо робота krikz/rob_box_project (rob_box_project#4932 шаг 7), колонка держит
+свой. rbx-chat ищет scripts/ от текущего каталога (запуск из чекаута робота с поставленным
+ядром), иначе напоминает про python scripts/dialogue/chat.py.
 """
 
 from __future__ import annotations
