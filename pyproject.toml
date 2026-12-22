@@ -258,7 +258,8 @@ name = "rob-box-dialog-core"
 # 0.7.223: широкий пул хуков сетов без находок (rob_box_project#6884 Б5): data/hook_pool_wide.json — 427 узнаваемых записей архива RTTTL (≥ 3 версии названия, без праздников/гимнов/звонков, hook_defect ≤ 0.05 в окнах стилей); theme.WIDE_POOL, pool_hooks: к HOOK_POOL (21) ещё 40 по хешу темы и seeded_profile(pool_seed=…); кеш разбора RTTTL (_parse_cached) и contour — очередь хуков не разбирает одну мелодию 3–4 раза (эталон хуков архива — 0 расхождений); hook._placement: коридор уже октавы — HookError, а не ValueError (тема «O Fortuna»/«Lost Without U» под высоким хуком роняла compose).
 # 0.7.224: широкий пул хуков — минус 14 записей по ревью Штурмана и второму проходу (rob_box_project#6884 Б5): праздник, религия, детское, гимны, менестрель, кричалки клубов; тест названий.
 # 0.7.225: гармония build и break — петля хука по его фразам (rob_box_project#6883 Г6): hook.phrases/PHRASE_LAYOUTS, compose._phrase_loop; педаль build (knowledge.PEDAL, PEDAL_DEGREES) и брейк слотами по 2 такта удалены — было до 17 тактов одного аккорда подряд, стало не больше 7 (216 треков 9 стилей); покрытие лида в build 69→82 %, в break 70→79 %. Пэд held — новая атака на начале секции (свип build со своих 400 Гц, а не со среза брейка). Эталон style_s0: 800/850 (песни прежние).
-version = "0.7.225"
+# 0.7.226: бочки электронных стилей — ещё шесть файлов Sonic Pi (rob_box_project#6884 Б2): synthwave +gas +boom, chiptune +ada, breaks +bass_hard +zome, dnb +klub (пулы не пересекаются, sha1 сверены с Sound Pi); loudness_offset_db — оценка scsynth NRT, откалиброванная по 8 бочкам, замеренным на роботе (запись ≈ −13.32 + 0.34·NRT, остаток 0.9 дБ, LOO 1.4 дБ). Эфф. число бочек: synthwave и breaks 2.1→4.4, chiptune и dnb 2.1→3.2.
+version = "0.7.226"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
