@@ -203,7 +203,7 @@ def test_breaks_and_dnb_basses_do_not_overlap():
     assert palette("breaks") == {"jbass", "bass"} and palette("dnb") == {"subbass", "wobblebass"}
     assert not palette("breaks") & palette("dnb")
     assert all(min(kn.LAYER_BANDS["bass"][b][0] for b in palette(s)) >= kn.BASS_MIN_LOW for s in STYLES)
-    assert {t.history_key.bass_figure for t in _tracks("breaks")} == {"broken"}
+    assert {t.history_key.bass_figure for t in _tracks("breaks")} <= {"broken", "pops"}  # #6884: два рисунка
     assert kn.STYLES["dnb"].genre_windows["dnb"].bass_figures == ("reese",)
 
 
@@ -218,3 +218,18 @@ def test_reese_holds_from_steps_2_and_11_to_the_next_half_time_kick():
             step = round(note.beat * 4) % 16
             end = step + round(note.dur_beats * 4)
             assert (step, end) in {(2, 10), (11, 16)}, (step, end)
+
+
+def test_breaks_plays_two_bass_figures_and_pops_misses_the_kick_and_the_beat():
+    """#6884 (ревью Б3): у breaks два рисунка баса — ``broken`` и фанковый ``pops`` (было: один на весь стиль); ноты
+    ``pops`` — на шагах 3, 6, 9, 14, 15: мимо ломаной бочки (0, 2, 10, 13), бочки пика (0, 8) и долей, 3-я и 5-я — октавой
+    выше."""
+    tracks = list(_tracks("breaks", seeds=range(6), numbers=(1, 2, 3)))
+    figures = {t.history_key.bass_figure for t in tracks}
+    assert figures == {"broken", "pops"}, figures
+    pops = kn.BASS_FIGURES["pops"]
+    kicks = {i for p in ("breakbeat", "four_on_floor") for i, c in enumerate(kn.KICK_PATTERNS[p]) if c == "X"}
+    assert not set(pops.steps) & (kicks | {0, 4, 8, 12})
+    for track in (t for t in tracks if t.history_key.bass_figure == "pops"):
+        steps = {round((e.beat % 4) * 4) for e in track.parts["bass"].pitches}
+        assert steps <= set(pops.steps), steps
