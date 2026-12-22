@@ -828,6 +828,8 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
     drums = _drums(style, form, swing_ms, kit, kick, axis["drums"], axis["fills"])
     bass_chords = _bar_chords(spec, "bass", progression)
     bass_figure, bass_part = _bass(style, plan.family, bass_chords, key, history, seed, arranged.tones or None)
+    bass_part = bass.develop(bass_part, key, form.sections, bass_figure, bass_chords,
+                             style.registers["bass"])  # #6884 Б1: подхват во втором дропе
     bass_part = bass.against_lead(style, key, bass_chords, bass_part, arranged.lead.pitches)
     figure, pad_part = _pad(style, plan.family, _bar_chords(spec, "pad", progression), key, arranged.register,
                             history, seed)

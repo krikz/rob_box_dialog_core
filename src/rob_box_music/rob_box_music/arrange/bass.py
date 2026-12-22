@@ -331,6 +331,40 @@ def riff(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], syn
     return Part("bass", synth, rhythm.grid(range(0, STEPS_PER_BAR, 2)), tuple(out), 0.0, register)
 
 
+#: Развитие рисунка во втором дропе (#6884, ревью аранжировщика Б1: «у баса один рисунок такта на весь трек» — 43 из 45
+#: треков): в секциях этих видов (:func:`knowledge.section_kind`) последняя нота каждого второго такта уходит вверх
+#: на ближайший тон аккорда такта не ближе :data:`DEVELOP_MIN_LEAP` полутонов (в регистре баса) — «подхват» к
+#: следующему такту. Только рисунки :data:`knowledge.BASS_FIGURES` без своих октав (``lift``): у ``acid16``/``octave8``
+#: октавы уже есть, ``walking``/``riff`` — линии, а не рисунок такта.
+DEVELOP_KINDS: Tuple[str, ...] = ("drop2",)
+DEVELOP_MIN_LEAP = 3
+
+
+def develop(part: Part, key: Key, sections: Sequence, figure: str,
+            bar_chords: Sequence[Tuple[int, Chord]], register: Tuple[int, int]) -> Part:
+    """Бас ``part`` с развитием во втором дропе (:data:`DEVELOP_KINDS`); ``sections`` — секции формы по порядку (``name``,
+    ``bars``), ``bar_chords`` — аккорд такта (его тоны — звуки ``voicing``, только в ладу ``key``: вводный тон мажорной V
+    — у пэда, не у баса). Нет места в регистре — нота как была."""
+    spec = kn.BASS_FIGURES.get(figure)
+    if spec is None or spec.lift or not part.pitches:
+        return part
+    bars, start = set(), 0
+    for sec in sections:
+        if kn.section_kind(sec.name) in DEVELOP_KINDS:
+            bars.update(range(start + 1, start + sec.bars, 2))
+        start += sec.bars
+    last = {int(e.beat // BEATS_PER_BAR): i for i, e in enumerate(part.pitches) if int(e.beat // BEATS_PER_BAR) in bars}
+    scale = kn.scale_pitch_classes(key.root, key.mode)
+    tones = {bar: {m % 12 for m in chord.voicing} & scale for bar, chord in bar_chords}
+    pitches = list(part.pitches)
+    for bar, i in last.items():
+        e = pitches[i]
+        up = [m for m in range(e.midi + DEVELOP_MIN_LEAP, register[1] + 1) if m % 12 in tones.get(bar, ())]
+        if up:
+            pitches[i] = replace(e, midi=up[0])
+    return replace(part, pitches=tuple(pitches))
+
+
 # ── Голосоведение баса против лида (#3549, аудит теории S7: м2/м9 лид–бас у 100 % треков джаза, параллели — 62 %) ──
 
 #: Цены выбора ноты баса (:func:`against_lead`): нота, звучащая вместе с нотой лида на интервале
@@ -477,5 +511,5 @@ def against_lead(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chor
 
 
 __all__ = ["ANCHORS", "BassTone", "RIFF_EIGHTHS", "ROOT_TONE", "WALK_TONES", "acid16", "against_lead", "bar_notes", "broken",
-           "figure_bass", "material_tones", "note_beats", "octave8", "offbeat", "perfect_fifth", "riff", "rolling8",
+           "DEVELOP_KINDS", "DEVELOP_MIN_LEAP", "develop", "figure_bass", "material_tones", "note_beats", "octave8", "offbeat", "perfect_fifth", "riff", "rolling8",
            "walking"]

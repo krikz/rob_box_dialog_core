@@ -245,7 +245,8 @@ name = "rob-box-dialog-core"
 # 0.7.210: рок — наборы риффов баса и ритмов пауэр-аккордов по сиду (rob_box_project#6884): Style.bass_riff_sets / power_rhythm_sets, трек берёт набор своей осью ГСЧ; рок: + галоп, прима–квинта, тяжёлый с протяжкой; + «толчок» через такт, удары со стопами. Строки 0.7.204–0.7.209 дописаны здесь (в их PR их не было).
 # 0.7.211: гармония под хук джаза и lo-fi — свои числа (rob_box_project#6883 Г1): Style.hook_harmony, knowledge.CHANGES_HOOK_HARMONY (hold_p 0.15 против 0.25); harmony.paths/viterbi/melody_progression принимают hh. Тетрис в джазе и lo-fi — смены аккордов вместо тоники на весь трек.
 # 0.7.212: петля хука — минимум разных ступеней (rob_box_project#6883 Г2): Style.min_loop_chords (jazz, lofi, rock, synthwave — 3), harmony.path_score и петли стиля с поворотами кандидатами наравне с путями Витерби в melody_progression (одна оценка); годных нет — как без правила.
-version = "0.7.212"
+# 0.7.213: бас развивается во втором дропе (rob_box_project#6884, ревью Б1): bass.develop — в секциях вида drop2 последняя нота каждого второго такта вверх на ближайший тон аккорда (≥ 3 полутона, в регистре); рисунки BASS_FIGURES без своих октав.
+version = "0.7.213"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"

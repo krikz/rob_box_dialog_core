@@ -13,7 +13,7 @@ import pytest
 
 from parallel import pmap
 from rob_box_music import knowledge as kn
-from rob_box_music.arrange import mix
+from rob_box_music.arrange import bass, mix
 from rob_box_music.arrange.compose import BASS_GENERATORS, compose
 from rob_box_music.diversity import MusicHistory, track_composition, track_history
 from rob_box_music.model import BEATS_PER_BAR, STEPS_PER_BAR
@@ -166,9 +166,17 @@ def test_rolling8_is_eight_tonic_notes_on_and_and_a(sets):
     by_bar = {}
     for e in track.parts["bass"].pitches:
         by_bar.setdefault(int(e.beat // BEATS_PER_BAR), []).append(e)
+    developed, start = set(), 0  # #6884 Б1: во втором дропе последняя нота каждого второго такта — подхват вверх
+    for sec in track.form.sections:
+        if kn.section_kind(sec.name) in bass.DEVELOP_KINDS:
+            developed.update(range(start + 1, start + sec.bars, 2))
+        start += sec.bars
     for bar, notes in by_bar.items():
         assert sorted(round(e.beat % 1, 3) for e in notes) == sorted([0.5, 0.75] * 4), bar
-        assert len({e.midi for e in notes}) == 1 and all(e.dur_beats == STEP_BEATS for e in notes), bar
+        assert all(e.dur_beats == STEP_BEATS for e in notes), bar
+        assert len({e.midi for e in notes[:-1]}) == 1, bar
+        assert notes[-1].midi == notes[0].midi or (bar in developed and notes[-1].midi - notes[0].midi
+                                                   >= bass.DEVELOP_MIN_LEAP), bar
     assert {round(e.beat % 1, 3) for e in _bass_events(track)} == {0.5, 0.75}
 
 
@@ -213,3 +221,23 @@ def test_old_history_db_gets_the_bass_figure_column(tmp_path):
     store = MusicHistory(str(path))
     assert store.record(kit="four", bass_figure="rolling8")
     assert store.recent(1)[0]["bass_figure"] == "rolling8"
+
+
+def test_bass_develops_in_the_second_drop_only_up_to_a_chord_tone_in_key():
+    """#6884 (ревью Б1): у рисунков без своих октав во втором дропе последняя нота каждого второго такта — подхват вверх
+    на тон аккорда в ладу (≥ ``DEVELOP_MIN_LEAP`` полутонов, в регистре); вне ``drop2`` и у ``acid16``/``octave8``/линий
+    бас не меняется."""
+    from types import SimpleNamespace
+
+    from rob_box_music.model import Chord, Key, Part, PitchEvent
+    key = Key(9, "minor")
+    notes = tuple(PitchEvent(45, bar * 4 + beat + 0.5, 0.5, 2) for bar in range(4) for beat in range(4))
+    part = Part("bass", "jbass", None, notes, 0.0, (36, 52))
+    chords = [(bar, Chord(0, (57, 60, 64), "min")) for bar in range(4)]
+    sections = [SimpleNamespace(name="drop", bars=2), SimpleNamespace(name="drop2", bars=2)]
+    out = bass.develop(part, key, sections, "offbeat", chords, (36, 52))
+    changed = [(a.beat, a.midi, b.midi) for a, b in zip(notes, out.pitches) if a.midi != b.midi]
+    assert changed == [(15.5, 45, 48)], changed  # такт 3 (второй такт drop2), последняя нота: A2 → C3
+    assert bass.develop(part, key, sections, "octave8", chords, (36, 52)) == part
+    assert bass.develop(part, key, sections, "walking", chords, (36, 52)) == part
+    assert bass.develop(part, key, [SimpleNamespace(name="drop", bars=4)], "offbeat", chords, (36, 52)) == part
