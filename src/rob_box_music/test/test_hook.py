@@ -313,3 +313,16 @@ def test_recent_hooks_of_past_sets_go_last():
     for seed in range(8):
         order = [h.source for h, _k in hook_candidates(prof, MELODIES, random.Random(seed), history)]
         assert order == ["short", "slow", "long"], seed
+
+
+def test_corridor_narrower_than_an_octave_is_a_hook_error_not_a_crash():
+    """#6884 (CI #266): тема под высоким хуком — коридор от низа хука до верха лида уже октавы; нота, которой в нём нет
+    места ни в одной октаве, — :class:`HookError` (хук без темы), а не ``ValueError`` из ``min`` (``compose_error``)."""
+    with pytest.raises(hooks.HookError):
+        hooks._placement([60, 61, 62, 66], 0, (70, 74))
+    placed, folded = hooks._placement([60, 62, 64], 0, (58, 74))
+    assert all(58 <= m <= 74 for m in placed) and folded == 0
+    # parse_rtttl отдаёт новый список на каждый вызов: кеш разбора не делит состояние между вызывающими
+    first = parse_rtttl(MELODIES[next(iter(MELODIES))])[2]
+    first.append((None, 1.0))
+    assert parse_rtttl(MELODIES[next(iter(MELODIES))])[2] != first
