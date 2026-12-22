@@ -338,11 +338,51 @@ def riff(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], syn
 #: октавы уже есть, ``walking``/``riff`` — линии, а не рисунок такта.
 DEVELOP_KINDS: Tuple[str, ...] = ("drop2",)
 DEVELOP_MIN_LEAP = 3
+#: Подход к фразе (#6884, ревью Б1: «филл на конце фразы»): в последнем такте каждой фразы из :data:`WALKUP_PHRASE`
+#: тактов в секциях видов :data:`WALKUP_KINDS` две последние ноты — ход ступенями лада к первой ноте следующего такта
+#: (бас звучит и там): снизу, у пола регистра — сверху; нет места в регистре или такт уже подходит к следующему
+#: (последняя нота в тоне от цели, подход автора материала) — как было. Фраза — 4 такта: дропы клубных форм — 8 тактов, за
+#: первым идёт брейк без баса, и с фразой 8 подход звучал раз за трек (последний дроп → аутро, замер 0.7.215).
+WALKUP_KINDS: Tuple[str, ...] = ("drop", "drop2")
+WALKUP_PHRASE = 4
+
+
+def walkup_bars(sections: Sequence) -> set:
+    """Такты формы, которыми кончаются фразы :data:`WALKUP_PHRASE` тактов в секциях :data:`WALKUP_KINDS`."""
+    bars, start = set(), 0
+    for sec in sections:
+        if kn.section_kind(sec.name) in WALKUP_KINDS:
+            bars.update(range(start + WALKUP_PHRASE - 1, start + sec.bars, WALKUP_PHRASE))
+        start += sec.bars
+    return bars
+
+
+def _walkups(pitches: List[PitchEvent], key: Key, bars: set, register: Tuple[int, int]) -> None:
+    """Две последние ноты тактов ``bars`` — две ступени лада к первой ноте следующего такта (на месте): снизу, а у пола
+    регистра — сверху (иначе подход у баса на нижних тониках не звучал бы вовсе)."""
+    by_bar: Dict[int, List[int]] = {}
+    for i, e in enumerate(pitches):
+        by_bar.setdefault(int(e.beat // BEATS_PER_BAR), []).append(i)
+    scale = kn.scale_pitch_classes(key.root, key.mode)
+    for bar in sorted(bars):
+        here, after = by_bar.get(bar, []), by_bar.get(bar + 1, [])
+        if len(here) < 3 or not after:
+            continue
+        target = pitches[after[0]].midi
+        if 0 < abs(pitches[here[-1]].midi - target) <= 2:
+            continue  # такт уже подходит к следующему (подход баса автора материала) — его не трогаем
+        below = [m for m in range(target - 1, register[0] - 1, -1) if m % 12 in scale][:2]
+        above = [m for m in range(target + 1, register[1] + 1) if m % 12 in scale][:2]
+        steps = below if len(below) == 2 else above
+        if len(steps) == 2:
+            pitches[here[-2]] = replace(pitches[here[-2]], midi=steps[1])
+            pitches[here[-1]] = replace(pitches[here[-1]], midi=steps[0])
 
 
 def develop(part: Part, key: Key, sections: Sequence, figure: str,
             bar_chords: Sequence[Tuple[int, Chord]], register: Tuple[int, int]) -> Part:
-    """Бас ``part`` с развитием во втором дропе (:data:`DEVELOP_KINDS`); ``sections`` — секции формы по порядку (``name``,
+    """Бас ``part`` с развитием во втором дропе (:data:`DEVELOP_KINDS`) и подходом к фразе в дропах (:func:`_walkups`);
+    ``sections`` — секции формы по порядку (``name``,
     ``bars``), ``bar_chords`` — аккорд такта (его тоны — звуки ``voicing``, только в ладу ``key``: вводный тон мажорной V
     — у пэда, не у баса). Нет места в регистре — нота как была."""
     spec = kn.BASS_FIGURES.get(figure)
@@ -362,6 +402,7 @@ def develop(part: Part, key: Key, sections: Sequence, figure: str,
         up = [m for m in range(e.midi + DEVELOP_MIN_LEAP, register[1] + 1) if m % 12 in tones.get(bar, ())]
         if up:
             pitches[i] = replace(e, midi=up[0])
+    _walkups(pitches, key, walkup_bars(sections), register)
     return replace(part, pitches=tuple(pitches))
 
 
@@ -511,5 +552,5 @@ def against_lead(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chor
 
 
 __all__ = ["ANCHORS", "BassTone", "RIFF_EIGHTHS", "ROOT_TONE", "WALK_TONES", "acid16", "against_lead", "bar_notes", "broken",
-           "DEVELOP_KINDS", "DEVELOP_MIN_LEAP", "develop", "figure_bass", "material_tones", "note_beats", "octave8", "offbeat", "perfect_fifth", "riff", "rolling8",
-           "walking"]
+           "DEVELOP_KINDS", "DEVELOP_MIN_LEAP", "WALKUP_KINDS", "WALKUP_PHRASE", "develop", "figure_bass", "material_tones", "note_beats", "octave8", "offbeat", "perfect_fifth", "riff", "rolling8",
+           "walking", "walkup_bars"]
