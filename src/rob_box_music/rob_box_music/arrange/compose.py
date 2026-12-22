@@ -676,7 +676,8 @@ def melody_harmonizer(style: kn.Style, key: Key, history: Sequence[Mapping], rng
 
     def loop(notes: Sequence[PitchEvent], slots: int) -> Tuple[harmony.ChordSym, ...]:
         return harmony.qualify(key, notes, beats, harmony.melody_progression(
-            key, notes, beats, slots, ring=True, progressions=style.progressions, recent=recent, rng=rng, hh=hh),
+            key, notes, beats, slots, ring=True, progressions=style.progressions, recent=recent, rng=rng, hh=hh,
+            min_chords=style.min_loop_chords),
             dominant=dominant, ring=True)
 
     def theme(notes: Sequence[PitchEvent], slots: int) -> Tuple[harmony.ChordSym, ...]:
