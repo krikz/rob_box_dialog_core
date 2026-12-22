@@ -26,6 +26,8 @@ from rob_box_music.theme import match_style_text, seeded_profile, style_marks
 STYLES = ("breaks", "dnb")
 BREAKS = sorted(n for n, i in kn.SAMPLE_CATALOG.items() if i.role == "break")
 PACK = json.loads((Path(kn.__file__).resolve().parent / "data" / "sample_sonicpi.json").read_text(encoding="utf-8"))
+#: Брейк-лупы пака Renardo (#6884 Б2) — свой файл каталога.
+LOOPS = json.loads((Path(kn.__file__).resolve().parent / "data" / "sample_pack_breaks.json").read_text(encoding="utf-8"))
 
 
 def _plan(theme: str, seed: int, style: str):
@@ -33,15 +35,24 @@ def _plan(theme: str, seed: int, style: str):
 
 
 def test_breaks_come_from_the_pack_catalog_with_tempo_and_level_of_the_catalog():
-    """Брейк — только файл пака с ролью ``break`` (амены Sonic Pi), темп = доли·60/длина, уровень — rms каталога."""
+    """Брейк — только файл пака с ролью ``break`` (амены Sonic Pi и лупы пака Renardo, #6884 Б2), темп = доли·60/длина,
+    уровень — rms каталога."""
     pack_breaks = {n for n, m in PACK["samples"].items() if m["role"] == "break"}
-    assert set(BREAKS) == pack_breaks == set(kn.PACK_BREAK_BEATS)
-    for name in BREAKS:
+    assert pack_breaks == set(kn.PACK_BREAK_BEATS)
+    assert set(BREAKS) == pack_breaks | set(kn.PACK_LOOP_BREAKS) == pack_breaks | set(LOOPS["samples"])
+    for name in kn.PACK_LOOP_BREAKS:
+        info, meta = kn.SAMPLE_CATALOG[name], LOOPS["samples"][name]
+        assert info.path == meta["path"] and info.loop_arg == f"../../{meta['path']}"
+        assert info.beats == meta["beats"] and abs(info.seconds * info.bpm / 60 - info.beats) < 0.05
+        assert (info.mean_db, info.peak_db) == (meta["rms_db"], meta["peak_db"])
+        assert abs(info.bpm - meta["bpm_exact"]) < 0.5 and meta["grid_fit_16th"] >= 0.9
+    for name in pack_breaks:
         info, meta = kn.SAMPLE_CATALOG[name], PACK["samples"][name]
         assert info.path == f"{PACK['pack_dir']}/{meta['path']}" and info.loop_arg == f"../../sonicpi/{meta['path']}"
         assert info.beats == kn.PACK_BREAK_BEATS[name] and abs(info.seconds * info.bpm / 60 - info.beats) < 0.05
         assert (info.mean_db, info.peak_db) == (meta["rms_db"], meta["peak_db"])
-    assert {kn.SAMPLE_CATALOG[n].bpm for n in BREAKS} == {137, 140, 126}
+    assert {kn.SAMPLE_CATALOG[n].bpm for n in pack_breaks} == {137, 140, 126}
+    assert {kn.SAMPLE_CATALOG[n].bpm for n in kn.PACK_LOOP_BREAKS} == {114, 120, 102, 138, 164, 174}
 
 
 @pytest.mark.parametrize("name", BREAKS)
@@ -188,12 +199,14 @@ def _tracks(style: str, seeds=range(6), numbers=(1, 2, 3)):
 
 
 def test_breaks_and_dnb_never_play_the_same_break_file():
-    """Офлайн-S7 20.12: пара breaks–dnb сливалась сильнее всех — оба брали один из трёх брейков пака."""
+    """Офлайн-S7 20.12: пара breaks–dnb сливалась сильнее всех — оба брали один из трёх брейков пака. #6884 Б2: у
+    каждого стиля свой пул брейков (не один файл), пулы не пересекаются."""
     breaks = {t.parts["loop"].synth_or_sample for t in _tracks("breaks")}
     dnb = {t.parts["loop"].synth_or_sample for t in _tracks("dnb")}
-    assert breaks == {"sonicpi_loop_breakbeat"}
-    assert dnb == {"sonicpi_loop_amen", "sonicpi_loop_amen_full"}
-    assert set(kn.STYLES["breaks"].loop_names) <= set(BREAKS) and set(kn.STYLES["dnb"].loop_names) <= set(BREAKS)
+    own_breaks, own_dnb = set(kn.STYLES["breaks"].loop_names), set(kn.STYLES["dnb"].loop_names)
+    assert not own_breaks & own_dnb and own_breaks <= set(BREAKS) and own_dnb <= set(BREAKS)
+    assert breaks <= own_breaks and len(breaks) >= 2
+    assert dnb <= own_dnb and len(dnb) >= 2
 
 
 def test_breaks_and_dnb_basses_do_not_overlap():
