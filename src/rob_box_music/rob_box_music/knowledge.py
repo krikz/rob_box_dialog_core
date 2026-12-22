@@ -1261,6 +1261,9 @@ BASS_FIGURES: Mapping[str, BassFigure] = {
     # «и» 2-й, «е» 3-й, «и» и «а» 4-й доли; 3-я и 5-я — октавой выше): мимо ломаной бочки (0, 2, 10, 13) и бочки
     # пика (0, 8), ни одной ноты на доле. Звучит 2 доли на такт — как ``broken`` (2½), а не вдвое меньше.
     "pops": BassFigure(steps=(3, 6, 9, 14, 15), fifth_last=False, accents=(3, 2, 3, 2, 3), lift=(2, 4)),
+    # #6884 Б4: оффбит октавами (итало/synthwave) — шаги ``offbeat``, «и» 2-й и 4-й доли октавой выше (тоника–октава),
+    # без квинты. Звучащее время то же, что у ``offbeat`` (полдоли на долю): модель громкости роли одна.
+    "octoff": BassFigure(steps=(2, 6, 10, 14), fifth_last=False, lift=(1, 3)),
 }
 #: Рисунок баса ↔ синт (ADR-0152 PR-9, одна таблица): рисунок из таблицы звучит только перечисленными синтами, а
 #: синт из таблицы — только рисунками, которые его называют (``arrange.mix.bass_pair_ok``). ``tb303`` держит низ на
@@ -1828,9 +1831,9 @@ _SYNTHWAVE_LOOKS: Tuple[Tuple[int, Look], ...] = (
 _RETROWAVE_LOOKS: Tuple[Tuple[int, Look], ...] = ((7, Look(KICK_PATTERNS["four_on_floor"], 0.3)), *_SYNTHWAVE_LOOKS[1:])
 #: Бочки (#3550) — драм-машина 80-х пака (``tr808``/``pure``), не клубные ``deep``/``house``.
 _SYNTHWAVE_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
-    "synthwave": GenreWindow((100, 120), ("tr808", "pure"), _SYNTHWAVE_LOOKS, ("offbeat",),
+    "synthwave": GenreWindow((100, 120), ("tr808", "pure"), _SYNTHWAVE_LOOKS, ("offbeat", "octoff"),
                              ("held", "held", "arp", "arp8")),
-    "retrowave": GenreWindow((108, 120), ("pure", "tr808"), _RETROWAVE_LOOKS, ("offbeat", "rolling8"),
+    "retrowave": GenreWindow((108, 120), ("pure", "tr808"), _RETROWAVE_LOOKS, ("offbeat", "rolling8", "octoff"),
                              ("held", "arp", "arp")),
 }
 #: Тембры synthwave — семьи тем как у клуба. Лиды — читаемые темой (:data:`THEME_LEAD_OK`): ``saw``, ``brass``,

@@ -251,7 +251,8 @@ name = "rob-box-dialog-core"
 # 0.7.216: каркасы ударных (rob_box_project#6884 Б4): по 4 рисунка хэтов у rave (offbeat, gallop), synthwave (drive, ghost), chiptune (chip8, chiproll), breaks (ride, open), dnb (shuffle, ride) вместо 2; у стилей с широкими хэтами (club, synthwave, breaks, dnb) акценты каждого каркаса делятся между сторонами поровну (тест).
 # 0.7.217: формы lofi и jazz (rob_box_project#6884 Б4): по 4 вместо 2 — lofi breakfirst48 (брейк сразу после темы) и lofi64 (петли по 8 тактов), jazz trade48 (два соло по 8 тактов) и head32 (голова дважды, энергия 1–2); Style.energy_forms обоих стилей.
 # 0.7.218: рисунок пэда arp8 — ломаный аккорд восьмыми (rob_box_project#6884 Б4): arrange.pad.arp8 (arp_events с шагом), PAD_FIGURES["arp8"] (прибавка +4.8 — оценка, как у arp); в пулах lofi/chillhop, dnb, synthwave.
-version = "0.7.218"
+# 0.7.219: рисунок баса octoff — оффбит октавами (rob_box_project#6884 Б4): BASS_FIGURES["octoff"] (шаги offbeat, «и» 2-й и 4-й доли октавой выше), bass.octoff; в окнах synthwave и retrowave.
+version = "0.7.219"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
