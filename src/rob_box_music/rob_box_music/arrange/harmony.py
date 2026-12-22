@@ -230,10 +230,11 @@ def _style_moves(progressions: Iterable[Sequence[int]]) -> frozenset:
     return frozenset((p[i - 1], p[i]) for p in progressions for i in range(len(p)) if p[i - 1] != p[i])
 
 
-def _log_step(table: Table, a: int, b: int, moves: frozenset) -> float:
-    """log P(a → b) слота: удержание — ``HOOK_HARMONY.hold_p``, смена — переход таблицы корпуса (таблица — переходы
-    между разными аккордами), переход петель стиля — плюс ``style_bonus``."""
-    hh = kn.HOOK_HARMONY
+def _log_step(table: Table, a: int, b: int, moves: frozenset, hh: Optional[kn.HookHarmony] = None) -> float:
+    """log P(a → b) слота: удержание — ``hold_p``, смена — переход таблицы корпуса (таблица — переходы между разными
+    аккордами), переход петель стиля — плюс ``style_bonus``; числа — ``hh`` (``Style.hook_harmony``, #6883 Г1) или
+    ``HOOK_HARMONY``."""
+    hh = hh or kn.HOOK_HARMONY
     if a == b:
         return math.log(hh.hold_p)
     row = table["next"][a]
@@ -243,19 +244,21 @@ def _log_step(table: Table, a: int, b: int, moves: frozenset) -> float:
 def viterbi(key: Key, notes: Sequence[PitchEvent], chord_beats: float, slots: int,
             fixed: Sequence[Optional[AnyChord]] = (), table: Optional[Table] = None, *, ring: bool = False,
             degrees: Sequence[int] = range(7), progressions: Iterable[Sequence[int]] = (),
-            clash: Optional[Sequence[PitchEvent]] = None) -> Tuple[int, ...]:
+            clash: Optional[Sequence[PitchEvent]] = None,
+            hh: Optional[kn.HookHarmony] = None) -> Tuple[int, ...]:
     """Ступени ``slots`` слотов по ``melody_weight × эмиссия + log P(переход)`` (HMM, ADR-0154 альтернатива F;
-    числа — ``knowledge.HOOK_HARMONY``). Лучший путь из :func:`paths`."""
+    числа — ``hh`` или ``knowledge.HOOK_HARMONY``). Лучший путь из :func:`paths`."""
     return paths(key, notes, chord_beats, slots, fixed, table, ring=ring, degrees=degrees,
-                 progressions=progressions, clash=clash)[0][1]
+                 progressions=progressions, clash=clash, hh=hh)[0][1]
 
 
 def paths(key: Key, notes: Sequence[PitchEvent], chord_beats: float, slots: int,
           fixed: Sequence[Optional[AnyChord]] = (), table: Optional[Table] = None, *, ring: bool = False,
           degrees: Sequence[int] = range(7), progressions: Iterable[Sequence[int]] = (),
-          clash: Optional[Sequence[PitchEvent]] = None) -> List[Tuple[float, Tuple[int, ...]]]:
+          clash: Optional[Sequence[PitchEvent]] = None,
+          hh: Optional[kn.HookHarmony] = None) -> List[Tuple[float, Tuple[int, ...]]]:
     """Лучшие пути Витерби, от лучшего: (оценка, ступени); у петли (``ring``) — по одному на каждую первую ступень,
-    у цепочки — один.
+    у цепочки — один. ``hh`` — числа гармонии стиля (``Style.hook_harmony``, #6883 Г1), по умолчанию ``HOOK_HARMONY``.
 
     ``notes`` — мелодия в долях от начала первого слота, аккорд держится ``chord_beats`` долей. ``fixed`` —
     аккорды, известные заранее (аккорды материала: ступень или :class:`ChordSym` с качеством автора), ``None`` —
@@ -267,12 +270,12 @@ def paths(key: Key, notes: Sequence[PitchEvent], chord_beats: float, slots: int,
     звучащие голоса для штрафа b9 (по умолчанию ``notes``). Ничья — меньшие ступени.
     """
     table = table or transition_table(key.mode)
-    w = kn.HOOK_HARMONY.melody_weight
+    w = (hh or kn.HOOK_HARMONY).melody_weight
     pins = _pins(key, fixed, slots)
     gains = [[w * score for score, _q in row] for row in _emissions(key, notes, chord_beats, slots, clash, pins)]
     allowed = _allowed(key, [None if p is None else p.degree for p in pins], degrees)
     dims = _dims(key, pins, allowed)
-    logs = _log_matrix(table, progressions)
+    logs = _log_matrix(table, progressions, hh)
     starts = [(f,) for f in allowed[0]] if ring else [allowed[0]]  # петля — путь на каждую первую ступень
     found = (_forward(table, gains, allowed, logs, firsts, ring, dims) for firsts in starts)
     out = [sp for sp in found if sp is not None and sp[0] > -math.inf]
@@ -315,10 +318,11 @@ def _top(cands: Iterable[Path]) -> Optional[Path]:
     return best
 
 
-def _log_matrix(table: Table, progressions: Iterable[Sequence[int]]) -> List[List[float]]:
+def _log_matrix(table: Table, progressions: Iterable[Sequence[int]],
+                hh: Optional[kn.HookHarmony] = None) -> List[List[float]]:
     """log P(a → b) слота (:func:`_log_step`)."""
     moves = _style_moves(progressions)
-    return [[_log_step(table, a, b, moves) for b in range(7)] for a in range(7)]
+    return [[_log_step(table, a, b, moves, hh) for b in range(7)] for a in range(7)]
 
 
 def _forward(table: Table, gains: Sequence[Sequence[float]], allowed: Sequence[Sequence[int]],
@@ -521,13 +525,13 @@ def _author_chords(material: ScoreMaterial, key: Key, spans: Sequence[Optional[C
 
 def melody_progression(key: Key, notes: Sequence[PitchEvent], chord_beats: float, slots: int, *,
                        ring: bool = False, progressions: Iterable[Sequence[int]] = (), recent: Sequence[str] = (),
-                       rng: Optional[random.Random] = None) -> Tuple[int, ...]:
+                       rng: Optional[random.Random] = None, hh: Optional[kn.HookHarmony] = None) -> Tuple[int, ...]:
     """Ступени слотов под мелодию без аккордов автора (хук и тема RTTTL, мотив; ADR-0154 PR-7, аудит Ф1):
     :func:`paths` по выученной таблице лада, ``ring`` — петля хука (стык «последний → первый» в оценке).
     ``recent`` — прогрессии прошлых треков (свежие первыми): путь, сыгранный ``PROGRESSION_CAP`` раз за
     ``PROGRESSION_LOOKBACK``, не берётся, пока есть другой (A13); ничья лучших — ``diversity.weighted_pick`` сидом.
-    Лад не семиступенный — ``ValueError``."""
-    found = paths(key, notes, chord_beats, slots, ring=ring, progressions=progressions)
+    Лад не семиступенный — ``ValueError``. ``hh`` — числа гармонии стиля (#6883 Г1)."""
+    found = paths(key, notes, chord_beats, slots, ring=ring, progressions=progressions, hh=hh)
     window = list(recent)[:PROGRESSION_LOOKBACK]
     allowed = [sp for sp in found if window.count(progression_name(sp[1])) < PROGRESSION_CAP] or found
     top = {progression_name(p): p for score, p in allowed if score == allowed[0][0]}

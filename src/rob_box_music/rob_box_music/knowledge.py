@@ -777,7 +777,8 @@ __all__ = [
     "SET_TRACK_SECONDS", "THEMES",
     "ThemeRow", "HOOK_KEY_FIT_MIN", "HOOK_DEFECT_PLACES",
     "KICK_PATTERNS", "LEAD_MAX_MIDI", "LEVEL_CEILINGS", "MOOD_ENERGY", "PLAY_SYNTH", "ROLES",
-    "PACK_BREAK_BEATS", "PACK_DRUMS", "PACK_TEXTURES", "PLAY_SAMPLE_DB", "RENARDO_DRUMS", "play_sample_offset_db",
+    "CHANGES_HOOK_HARMONY", "PACK_BREAK_BEATS", "PACK_DRUMS", "PACK_TEXTURES", "PLAY_SAMPLE_DB", "RENARDO_DRUMS",
+    "play_sample_offset_db",
     "APPROACH_MAX_BEATS", "ROOTS", "SAMPLE_CATALOG", "SAMPLE_EDGE_S", "SC_SERVER_RATE_HZ", "AUDIO_CHANNELS", "AUDIO_EDGE_S",
     "AUDIO_DEFAULT_BPM", "SAMPLE_GROUPS", "SAMPLE_PACK_DIR",
     "SAMPLE_ROLES", "SCALES",
@@ -1665,6 +1666,10 @@ class Style:
     # Гармоническая доминанта (#3550, ревью аранжировщика 22.12, Г4): в миноре V перед i — мажорная, с вводным тоном
     # (``arrange.harmony.harmonic_dominants``). Без неё каденция v–i натурального минора без тяготения; lo-fi держит v.
     harmonic_dominant: bool = True
+    # Числа гармонии под мелодию стиля (#6883, ревью аранжировщика Г1): удержание аккорда и бонус петель стиля;
+    # ``None`` — общие :data:`HOOK_HARMONY`. Джаз и lo-fi под хук держали один аккорд на весь трек (Тетрис: 96–98 %
+    # тактов на тонике, соло 16 тактов на Am9).
+    hook_harmony: Optional[HookHarmony] = None
     # Свинг (ADR-0153 S4): шаги такта, которые опаздывают на ``SetPlan.swing`` доли восьмой (``arrange.rhythm.swing``):
     # у клуба — нечётные 16-е (гоуст-хэты каркасов), у lo-fi — оффбит-восьмые 2/6/10/14 (ratio долгой и короткой
     # восьмой = (1 + swing)/(1 − swing)). Хэты качаются всегда, роли ``swing_roles`` — тоже (ноты — ``offset_ms``).
@@ -2135,6 +2140,11 @@ _LOFI_SECTIONS: Tuple[str, ...] = tuple(dict.fromkeys(name for form in _LOFI_FOR
 #: Секции брейк-лупа: петли формы, кроме ``groove2``/``groove5`` (брейк уходит) и окон блэнда.
 _LOFI_BREAK_SECTIONS: Tuple[str, ...] = ("drop", "groove3", "break", "break2", "groove4")
 _LOFI_WINDOW = _LOFI_GENRE_WINDOWS["lofi"]
+#: Гармония под хук джаза и lo-fi (#6883, ревью аранжировщика Г1): аккорд держится реже (``hold_p`` 0.15 против 0.25) —
+#: смены под мелодию, а не один аккорд на трек (Тетрис: тоника 96–98 % тактов → 48–56 %). Замер `dump_styles_hooks`
+#: (9 стилей × 3 трека с хуками): ревью предлагало 0.10 и бонус петель 1.5 — покрытие мелодии аккордом у джаз-трека
+#: на хуке ``robot`` падало 68/76 → 58/76; при 0.15 и прежнем бонусе 0.5 там 68/76, у остальных — не хуже −2/62.
+CHANGES_HOOK_HARMONY = HookHarmony(hold_p=0.15)
 _LOFI_STYLE = Style(
     synth_fit=0.3,  # ADR-0158 §3.2: В10: вердикта Шифу на слух нет — предложение ADR-0158 §3.2
     bpm=_LOFI_WINDOW.bpm, swing=(0.09, 0.14), modes=("dorian", "minor", "major"),
@@ -2147,6 +2157,7 @@ _LOFI_STYLE = Style(
     pad_figures=_LOFI_WINDOW.pad_figures, comp_rhythms=_LOFI_COMP_RHYTHMS, lead_figures=("motif",), chord_size=4,
     progressions=_LOFI_PROGRESSIONS,
     harmonic_dominant=False,  # #3550 Г4: lo-fi держит минорную v (мягкая каденция жанра), остальные — мажорную V
+    hook_harmony=CHANGES_HOOK_HARMONY,  # #6883 Г1: смены аккордов, а не тоника на весь трек
     forms=_LOFI_FORMS, opening_form="lofi48", energy_forms=_LOFI_ENERGY_FORMS, blend=_CLUB_BLEND,
     # Брейк-луп пака (роль ``loop``, нарезка восьмыми по порядку — ``chop``, ``tempo=`` растягивает под темп сета) в
     # петлях :data:`_LOFI_BREAK_SECTIONS`; шипение пластинки (роль ``fx`` из подложек ``texture``) — каждый такт всей
@@ -2405,6 +2416,7 @@ _JAZZ_WINDOW = _JAZZ_GENRE_WINDOWS["swing"]
 _JAZZ_STYLE = Style(
     synth_fit=0.3,  # ADR-0158 §3.2: не принимался Шифу на слух — ADR-0158 §3.2
     bpm=_JAZZ_WINDOW.bpm, swing=(0.20, 0.25), modes=("major", "dorian", "minor"),
+    hook_harmony=CHANGES_HOOK_HARMONY,  # #6883 Г1: ii–V–I под хук, а не один аккорд на весь трек
     kick_pool=_JAZZ_WINDOW.kick_pool, looks=_JAZZ_LOOKS, kits=_JAZZ_KITS,
     registers={"bass": (28, 50), "pad": (46, 72), "lead": (60, 86)},
     timbres=_JAZZ_TIMBRES, default_timbre="warm", bass_figures=_JAZZ_WINDOW.bass_figures,

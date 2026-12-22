@@ -274,3 +274,16 @@ def test_hook_without_theme_keeps_working_when_the_section_melody_is_silent():
     fixed = cp.melody_harmonizer(kn.STYLES["club"], C, (), random.Random(0))
     arranged = cp._arrange(kn.STYLES["club"], spec, hook, C, "blip", fixed)
     assert len(arranged.chords) == sum(bars for _n, bars, _e, _r in spec)
+
+
+def test_style_hook_harmony_changes_chords_more_often_for_jazz_and_lofi():
+    """#6883 Г1: у джаза и lo-fi аккорд держится реже (``CHANGES_HOOK_HARMONY.hold_p`` < общего) — под мелодию на
+    тонах i и V петля из четырёх тактов меняет аккорды, а не стоит на i; у остальных стилей числа общие."""
+    assert kn.STYLES["jazz"].hook_harmony is kn.CHANGES_HOOK_HARMONY is kn.STYLES["lofi"].hook_harmony
+    assert kn.CHANGES_HOOK_HARMONY.hold_p < kn.HOOK_HARMONY.hold_p
+    assert all(kn.STYLES[s].hook_harmony is None for s in ("club", "rave", "synthwave", "chiptune", "breaks", "dnb"))
+    # ля минор: при общих числах — i на все четыре такта, у джаза/lo-fi — i–V–i–V (найдено перебором мелодий)
+    notes = (bar(69, 72, 72, 72) + bar(76, 76, 69, 74, start=4) + bar(72, 69, 79, 69, start=8)
+             + bar(79, 72, 69, 76, start=12))
+    assert harmony.viterbi(A_MINOR, notes, 4.0, 4, ring=True) == (0, 0, 0, 0)
+    assert harmony.viterbi(A_MINOR, notes, 4.0, 4, ring=True, hh=kn.CHANGES_HOOK_HARMONY) == (0, 4, 0, 4)
