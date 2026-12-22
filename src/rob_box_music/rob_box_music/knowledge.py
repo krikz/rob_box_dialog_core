@@ -738,6 +738,21 @@ def _renardo_drum(name: str) -> SampleInfo:
                       str(meta["path"]), float(meta["peak_db"]), float(meta["rms_db"]))
 
 
+#: Брейк-лупы паков Renardo робота (``1_pitchglitch_samples``, rob_box_project#6884 Б2): по 2 на breaks, dnb и lofi
+#: сверх брейков Sonic Pi. Длина в долях (``beats``) — по сетке онсетов и бэкбиту малого (``data/sample_pack_breaks.json``,
+#: ``_comment``); темп оригинала — ``beats``·60/``seconds``, целым, как у :data:`PACK_BREAK_BEATS`. На роботе не слушано.
+_PACK_LOOPS_DATA = json.loads(
+    (Path(__file__).resolve().parent / "data" / "sample_pack_breaks.json").read_text(encoding="utf-8"))
+PACK_LOOP_BREAKS: Tuple[str, ...] = tuple(_PACK_LOOPS_DATA["samples"])
+
+
+def _pack_loop_break(name: str) -> SampleInfo:
+    meta = _PACK_LOOPS_DATA["samples"][name]
+    seconds = float(meta["seconds"])
+    return SampleInfo(name, str(meta["group"]), "break", seconds, int(meta["channels"]), str(meta["path"]),
+                      float(meta["peak_db"]), float(meta["rms_db"]), round(int(meta["beats"]) * 60.0 / seconds))
+
+
 def _drums_of(style: str, role: str) -> Tuple[str, ...]:
     """Удары :data:`RENARDO_DRUMS`, отобранные для стиля ``style`` в роль ``role`` (``hats`` — хэт, ``clap`` — клэп или
     малый), в порядке файла."""
@@ -753,6 +768,7 @@ SAMPLE_CATALOG: Mapping[str, SampleInfo] = {
        if m["role"] == "break" and n in PACK_BREAK_BEATS},
     **{n: _pack_drum(n) for n in PACK_DRUMS},
     **{n: _renardo_drum(n) for n in RENARDO_DRUMS},
+    **{n: _pack_loop_break(n) for n in PACK_LOOP_BREAKS},
     **{n: _pack_texture(n) for n in PACK_TEXTURES},
 }
 #: Группа каталога → описание (подсказки модели в v1).
@@ -779,7 +795,7 @@ __all__ = [
     "SET_TRACK_SECONDS", "THEMES",
     "ThemeRow", "HOOK_KEY_FIT_MIN", "HOOK_DEFECT_PLACES",
     "KICK_PATTERNS", "LEAD_MAX_MIDI", "LEVEL_CEILINGS", "MOOD_ENERGY", "PLAY_SYNTH", "ROLES",
-    "CHANGES_HOOK_HARMONY", "PACK_BREAK_BEATS", "PACK_DRUMS", "PACK_TEXTURES", "PLAY_SAMPLE_DB", "RENARDO_DRUMS",
+    "CHANGES_HOOK_HARMONY", "PACK_BREAK_BEATS", "PACK_DRUMS", "PACK_LOOP_BREAKS", "PACK_TEXTURES", "PLAY_SAMPLE_DB", "RENARDO_DRUMS",
     "play_sample_offset_db",
     "APPROACH_MAX_BEATS", "ROOTS", "SAMPLE_CATALOG", "SAMPLE_EDGE_S", "SC_SERVER_RATE_HZ", "AUDIO_CHANNELS", "AUDIO_EDGE_S",
     "AUDIO_DEFAULT_BPM", "SAMPLE_GROUPS", "SAMPLE_PACK_DIR",
@@ -2043,8 +2059,9 @@ _BREAKS_FIELDS = dict(
     drum_files={"clap": ("sonicpi_drum_snare_hard", "sonicpi_sn_dolf") + _drums_of("breaks", "clap"),
                 "hats": ("sonicpi_hat_noiz", "sonicpi_hat_zap") + _drums_of("breaks", "hats")},
     backbeat_kinds=("build", "build2", "drop", "drop2"),
-    # #3550: брейк breaks — ``loop_breakbeat`` (оригинал 126 BPM: в окне 128–140 почти без ускорения), амены — dnb
-    loop_names=("sonicpi_loop_breakbeat",),
+    # #3550: брейк breaks — ``loop_breakbeat`` (оригинал 126 BPM: в окне 128–140 почти без ускорения), амены — dnb;
+    # #6884 Б2: и брейки пака Renardo ``break_1`` (114) и ``jungle_1`` (120) — ускорение 1.1–1.2
+    loop_names=("sonicpi_loop_breakbeat", "pg_loop_break_1", "pg_loop_jungle_1"),
     # A9: норма низа breaks 0.6–0.85 (§3, гипотеза до эталона В1) — нижняя граница, как до #3550
     a9_model_low=0.6,
 )
@@ -2071,8 +2088,9 @@ _DNB_FIELDS = dict(
     stereo={"hats": {"pan": 0.6, "first": 1}, "pad": {"pan": 1.0, "detune": 0.15, "haas_ms": 20.0}},
     drum_files={"clap": ("sonicpi_sn_zome", "sonicpi_elec_mid_snare") + _drums_of("dnb", "clap"),
                 "hats": ("sonicpi_hat_psych", "sonicpi_perc_snap") + _drums_of("dnb", "hats")},
-    # #3550: брейк dnb и джангла — амен (оригинал 137–140 BPM, разогнанный до 160–176, — звук жанра)
-    loop_names=("sonicpi_loop_amen", "sonicpi_loop_amen_full"),
+    # #3550: брейк dnb и джангла — амен (оригинал 137–140 BPM, разогнанный до 160–176, — звук жанра); #6884 Б2: и
+    # лупы пака Renardo в своём темпе — ``dnb_2`` (164) и «жидкий» ``Full_Drumloop_01`` (174)
+    loop_names=("sonicpi_loop_amen", "sonicpi_loop_amen_full", "pg_loop_dnb_2", "pg_drumloop_liquid_174"),
     # A9: норма низа dnb 0.6–0.85 (§3) — суб громче, порог модели 0.65
     a9_model_low=0.65,
 )
@@ -2203,6 +2221,10 @@ _LOFI_STYLE = Style(
     # петлях :data:`_LOFI_BREAK_SECTIONS`; шипение пластинки (роль ``fx`` из подложек ``texture``) — каждый такт всей
     # формы (``fx_bars`` 1: файл 8 с, удар — такт).
     layer_sections={"loop": _LOFI_BREAK_SECTIONS, "fx": _LOFI_SECTIONS}, genre_windows=_LOFI_GENRE_WINDOWS,
+    # Брейки: Sonic Pi, замедленные до 0.6–0.7 (как до #6884), и хип-хоп лупы пака Renardo (#6884 Б2): ``hiphop_1``
+    # (102, замедление 0.7–0.9), ``jazzhop_1`` (138, полутемп — 0.5–0.67). Список явный: брейки dnb/breaks — не сюда.
+    loop_names=("sonicpi_loop_amen", "sonicpi_loop_amen_full", "sonicpi_loop_breakbeat", "pg_loop_hiphop_1",
+                "pg_loop_jazzhop_1"),
     # Уровни: робот 08.10 (comping/walking) — низ 0.77/0.76 по медиане окон 20 с. #3557: бочка громче на 1 дБ (судья:
     # «бочка тихая»), бас тише на 1 дБ (целые ноты звучат дольше четвертей walking). Итерация 2 (судья 13.10): малый
     # +3 дБ («не даёт ответа на 2 и 4»), хэт −3 дБ («доминирует»), шипение −54 → −42 (на −54 не слышно). Итерация 3:
