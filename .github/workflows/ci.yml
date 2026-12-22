@@ -74,23 +74,10 @@ jobs:
           path: _robot
           fetch-depth: 1
 
-      - name: Overlay robot files (core files are never overwritten)
-        run: bash scripts/ci/robot_overlay.sh _robot
-
-      - name: Core tests from the installed package
-        run: |
-          set -o pipefail
-          for pkg in rob_box_dialog rob_box_dialog_host rob_box_core rob_box_llm; do
-            echo "::group::$pkg"
-            # тестовые каталоги без __init__.py: в sys.path попадает только test/, ядро - из venv
-            ( cd "src/$pkg" && "$VENV/bin/pytest" -v -p no:cacheprovider test )
-            echo "::endgroup::"
-          done
-          echo "::group::rob_box_harness"
-          # у harness test/ - пакет: importlib-режим, чтобы pytest не положил src/rob_box_harness в sys.path.
-          ( cd src/rob_box_harness && "$VENV/bin/pytest" -v -p no:cacheprovider --import-mode=importlib \
-              -o asyncio_mode=auto test )
-          echo "::endgroup::"
+      - name: Cross-checks with the robot (overlay + core, music, dry stand tests)
+        # Один скрипт с CI робота («G: Core Cross-Check», rob_box_project#4932): там ядро по тегу пина и чекаут PR
+        # робота. Скрипт накладывает чекаут робота (robot_overlay.sh) и удаляет его.
+        run: bash scripts/ci/robot_cross_check.sh _robot
 
       - name: TTS provider coverage gate (minimax_tts >= 85%)
         # rob_box_project «G: TTS Provider Tests + Coverage» гонял это на копии src/rob_box_llm; копию уберут
@@ -103,30 +90,6 @@ jobs:
           "$VENV/bin/python" -m pip install pytest-cov
           ( cd src/rob_box_llm && "$VENV/bin/pytest" -p no:cacheprovider test -k 'minimax or tts_conformance' \
               --cov=rob_box_llm.providers.minimax_tts --cov-report=term-missing --cov-fail-under=85 )
-
-      - name: Music tests from the installed package
-        # rob_box_project#4932: тесты rob_box_music идут здесь - в CI робота копию ядра (и эти тесты) уберут (шаг 3).
-        # Из корня репо через -c: каталог пакета не попадает в sys.path ни у pytest, ни у воркеров xdist (`python -c`
-        # кладёт в путь текущий каталог) - код только из venv. test_theme.py берёт библиотеку мелодий
-        # rob_box_mcp_tools, test_sample_pack_catalogs.py - замки resource_pack: это файлы робота с шага overlay.
-        run: |
-          "$VENV/bin/python" -m pip install pytest-xdist
-          ( cd / && "$VENV/bin/python" -c "import rob_box_music as m; assert '/src/' not in m.__file__, m.__file__; print(m.__file__)" )
-          "$VENV/bin/pytest" -c src/rob_box_music/pytest.ini -p no:cacheprovider -n 4 src/rob_box_music/test
-
-      - name: Dry stand and console from the installed package
-        run: |
-          "$VENV/bin/python" - <<'EOF'
-          import sys
-          sys.path.insert(0, "scripts/dialog")
-          import dry_stand, rob_box_dialog, rob_box_dialog_host.dialog_v2_ports as ports
-          assert dry_stand.core_installed()
-          for m in (rob_box_dialog, ports):
-              assert "/src/" not in m.__file__, m.__file__
-              print(m.__name__, "->", m.__file__)
-          EOF
-          "$VENV/bin/pytest" -v -p no:cacheprovider tests/unit/dialog
-          "$VENV/bin/python" scripts/dialog/dry_marathon.py --acts 1 --list
 
       - name: Guard tests
         run: |
