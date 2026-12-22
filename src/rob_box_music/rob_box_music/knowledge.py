@@ -299,7 +299,9 @@ class SynthTraits:
 #: ``strangerpulsepad``/``retrobass``, ``·2…3.2``) предел ≥ MIDI 106, у ``tb303`` срез ограничен ``clip(…, 7200)`` — вне
 #: коридоров ролей. Одно место применения — ``arrange.mix.role_palette``: синт не берётся в роль, чей коридор
 #: (``Style.registers``) выше предела; никакого ``if style``.
-NYQUIST_MAX_MIDI: Mapping[str, int] = {"cs80lead": 76, "brass": 91, "supersawlead": 95, "strangerarp": 100}
+NYQUIST_MAX_MIDI: Mapping[str, int] = {"cs80lead": 76, "brass": 91, "supersawlead": 95, "strangerarp": 100,
+                                       # #6884 Б3: резонаторы ``DynKlank`` до 11.87·freq → 665 Гц ≈ MIDI 88
+                                       "steeldrum": 88}
 
 
 @dataclass(frozen=True)
@@ -339,6 +341,13 @@ LEAD_CLARITY: Mapping[str, LeadClarity] = {
     "supersawlead": LeadClarity(0.0, 1587.7, 0.514, 0.263), "strangerarp": LeadClarity(0.0, 1587.7, 0.723, 0.252),
     "strangerbrass": LeadClarity(5.0, 1587.7, 0.987, 0.353),
     "imperialbrass": LeadClarity(5.0, 1587.7, 0.985, 0.335),
+    # 22.12 (rob_box_project#6884 Б3, тот же ``--clarity``, образ голоса Lyrical amd64, scsynth NRT 16 кГц): из 16
+    # замеренных в громкости, но не в читаемости лидов прошёл один ``steeldrum`` — атака 25 мс, без хвоста (нота
+    # затухает за ``sus``: разделение −24 дБ), чистота 0.827, яркость 0.345. Не прошли: ``organ`` (хвост 343 мс),
+    # ``organ2`` (тусклый, 0.09), ``eoboe``/``soprano``/``flute``/``ecello`` (атака 95–210 мс, чистота 0.003–0.91),
+    # ``tubularbell``/``bell``/``creep``. Повторный замер старых строк тем же харнессом — в пределах: ``varsaw``
+    # 65/0/0.972/0.354 (то же), ``viola`` 40/0/0.871/0.555, ``kalimba`` 5/1183/0.998/0.018.
+    "steeldrum": LeadClarity(25.0, 0.0, 0.827, 0.345),
 }
 #: Пороги читаемости темы (ADR-0153 §2.4). Атака — щелчок ноты, а не нарастание; хвост — не длиннее 16-й при 132 BPM
 #: (114 мс): восьмые темы не перекрываются; чистота — без хоруса-размазни; яркость — доля 1–4 кГц выше самого
@@ -386,7 +395,10 @@ SYNTH_PALETTE: Mapping[str, Tuple[str, ...]] = {
              # ADR-0153 S1: лиды стиля ``rave`` (замер #3430, досылка ``CRITICAL_SYNTHS``).
              "rave", "supersawlead",
              # ADR-0153 S2: лиды synthwave/chiptune (замер #3430/#3422, досылка ``CRITICAL_SYNTHS``).
-             "strangerarp", "saw", "pulse", "varsaw"),
+             "strangerarp", "saw", "pulse", "varsaw",
+             # rob_box_project#6884 Б3: стил-пэн «яркой» семьи (замер громкости 05.10 — :data:`LAYER_MEASURED_DB`,
+             # читаемость 22.12 — :data:`LEAD_CLARITY`; досылка ``CRITICAL_SYNTHS`` робота)
+             "steeldrum"),
     "bass": ("bass", "retrobass", "dub", "jbass", "wobblebass", "subbass", "tb303",
              # ADR-0153 S2: 8-битный бас chiptune (``octave8``)
              "pulse"),
@@ -1114,7 +1126,9 @@ _CLUB_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
              "pad": ("sinepad", "space", "strangerpulsepad")},
     "hard": {"lead": ("arpy", "blip", "brass", "pluck"), "bass": ("jbass", "wobblebass", "tb303"),
              "pad": ("sinepad", "strings", "strangerpulsepad")},
-    "bright": {"lead": ("pluck", "blip", "orient", "keys"), "bass": ("bass", "jbass"),
+    # #6884 Б3: ``steeldrum`` — стил-пэн (читаемость — :data:`LEAD_CLARITY` 22.12), лицо «яркой» семьи (дети, зима)
+    # вместо ``keys`` (он остаётся в ``dark`` и ``warm``): в семье 3–4 лида
+    "bright": {"lead": ("pluck", "blip", "orient", "steeldrum"), "bass": ("bass", "jbass"),
                "pad": ("strings", "ambi", "sinepad")},
     "warm": {"lead": ("pluck", "arpy", "keys", "brass"), "bass": ("bass", "jbass", "subbass"),
              "pad": ("sinepad", "ambi", "warmpad")},
@@ -2003,7 +2017,7 @@ _DNB_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
 _BREAKBEAT_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
     "dark": {"lead": ("pluck", "keys"), "bass": ("jbass", "bass"), "pad": ("space", "sinepad")},
     "hard": {"lead": ("pluck", "orient"), "bass": ("jbass", "bass"), "pad": ("sinepad", "space")},
-    "bright": {"lead": ("pluck", "orient", "keys"), "bass": ("bass", "jbass"), "pad": ("sinepad", "space")},
+    "bright": {"lead": ("pluck", "orient", "keys", "steeldrum"), "bass": ("bass", "jbass"), "pad": ("sinepad", "space")},
     "warm": {"lead": ("pluck", "keys"), "bass": ("bass", "jbass"), "pad": ("space", "sinepad")},
 }
 _DNB_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
