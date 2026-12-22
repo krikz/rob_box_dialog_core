@@ -160,6 +160,9 @@ class Harmonizer(NamedTuple):
     theme: Degrees
     loop_tones: Optional[Tones] = None
     theme_tones: Optional[Tones] = None
+    #: Гармоническая доминанта мелодии без аккордов автора (#3550, Г4): в окнах блэнда V снова диатоническая
+    #: (:func:`_natural_v_in_blend`). У материала — аккорды автора как есть.
+    dominant: bool = False
 
 
 class Arranged(NamedTuple):
@@ -582,11 +585,25 @@ class _BarPlan(NamedTuple):
                 self.tones.pop(start + at, None)  # тон баса автора — к его аккорду, у нового — прима
 
 
+def _natural_v_in_blend(style: kn.Style, spec: FormSpec, key: Key, degrees: Mapping[int, harmony.ChordSym]
+                        ) -> Dict[int, harmony.ChordSym]:
+    """В окнах блэнда (первые и последние ``Style.blend[0]`` тактов формы) V — диатоническая (#3550, Г4): там трек
+    звучит вместе с соседом в соседней тональности, и вводный тон мажорной V — вне ладов обоих (инвариант H3,
+    ``set_invariants.key_conflicts``)."""
+    window = style.blend[0]
+    total = sum(bars for _start, bars, _name, _roles in _sections(spec))
+    natural = harmony.sym(key, 4)
+    return {bar: natural if chord == harmony.ChordSym(4, "maj") and (bar < window or bar >= total - window) else chord
+            for bar, chord in degrees.items()}
+
+
 def _arrange(style: kn.Style, spec: FormSpec, motif: Hook, key: Key, lead_synth: str, harm: Harmonizer) -> Arranged:
     """Лид, гармония под звучащую мелодию секций (:func:`_harmonize`) и пэд под лидом; пэд не помещается —
     ``ValueError``."""
     lead_part = _lead(style, spec, motif, key, lead_synth)
     loop, degrees, tones = _harmonize(spec, motif, key, harm, style.cadence, develop_register(style))
+    if harm.dominant:
+        degrees = _natural_v_in_blend(style, spec, key, degrees)
     pad_top = min(style.registers["pad"][1], min(e.midi for e in lead_part.pitches) - PAD_GAP)
     bars = sorted(degrees)
     register, chords = _pad_chords(style, key, [degrees[b] for b in bars], pad_top)
@@ -650,14 +667,18 @@ def melody_harmonizer(style: kn.Style, key: Key, history: Sequence[Mapping], rng
     recent = recent_values(history, "progression")
     beats = _slot_beats()
 
+    dominant = style.harmonic_dominant  # V перед i в миноре — мажорная (#3550, Г4)
+
     def loop(notes: Sequence[PitchEvent], slots: int) -> Tuple[harmony.ChordSym, ...]:
         return harmony.qualify(key, notes, beats, harmony.melody_progression(
-            key, notes, beats, slots, ring=True, progressions=style.progressions, recent=recent, rng=rng))
+            key, notes, beats, slots, ring=True, progressions=style.progressions, recent=recent, rng=rng),
+            dominant=dominant, ring=True)
 
     def theme(notes: Sequence[PitchEvent], slots: int) -> Tuple[harmony.ChordSym, ...]:
         return harmony.qualify(key, notes, beats,
-                               harmony.melody_progression(key, notes, beats, slots, progressions=style.progressions))
-    return Harmonizer(loop, theme)
+                               harmony.melody_progression(key, notes, beats, slots, progressions=style.progressions),
+                               dominant=dominant)
+    return Harmonizer(loop, theme, dominant=dominant)
 
 
 def _theme_hook(style: kn.Style, spec: FormSpec, profile: ThemeProfile, melodies: Mapping[str, str],

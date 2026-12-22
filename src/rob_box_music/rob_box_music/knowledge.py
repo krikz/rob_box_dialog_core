@@ -1615,6 +1615,9 @@ class Style:
     # Файлы лупа стиля (#3550): пусто — любой файл ролей ``loop_roles``; иначе только эти. Брейки пака — три файла
     # на breaks и dnb разом (амен, полный амен, ``loop_breakbeat``): общий брейк делал два стиля одним звуком.
     loop_names: Tuple[str, ...] = ()
+    # Гармоническая доминанта (#3550, ревью аранжировщика 22.12, Г4): в миноре V перед i — мажорная, с вводным тоном
+    # (``arrange.harmony.harmonic_dominants``). Без неё каденция v–i натурального минора без тяготения; lo-fi держит v.
+    harmonic_dominant: bool = True
     # Свинг (ADR-0153 S4): шаги такта, которые опаздывают на ``SetPlan.swing`` доли восьмой (``arrange.rhythm.swing``):
     # у клуба — нечётные 16-е (гоуст-хэты каркасов), у lo-fi — оффбит-восьмые 2/6/10/14 (ratio долгой и короткой
     # восьмой = (1 + swing)/(1 − swing)). Хэты качаются всегда, роли ``swing_roles`` — тоже (ноты — ``offset_ms``).
@@ -2075,6 +2078,7 @@ _LOFI_STYLE = Style(
     registers={"bass": (40, 52), "pad": (45, 64), "lead": (59, 79)},
     timbres=_LOFI_TIMBRES, default_timbre="warm", bass_figures=_LOFI_WINDOW.bass_figures,
     pad_figures=_LOFI_WINDOW.pad_figures, lead_figures=("motif",), chord_size=4, progressions=_LOFI_PROGRESSIONS,
+    harmonic_dominant=False,  # #3550 Г4: lo-fi держит минорную v (мягкая каденция жанра), остальные — мажорную V
     forms=_LOFI_FORMS, opening_form="lofi48", energy_forms=_LOFI_ENERGY_FORMS, blend=_CLUB_BLEND,
     # Брейк-луп пака (роль ``loop``, нарезка восьмыми по порядку — ``chop``, ``tempo=`` растягивает под темп сета) в
     # петлях :data:`_LOFI_BREAK_SECTIONS`; шипение пластинки (роль ``fx`` из подложек ``texture``) — каждый такт всей

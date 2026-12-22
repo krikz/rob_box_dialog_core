@@ -101,10 +101,13 @@ def test_key_registers_and_order(seed):
     track = track_for(seed)
     _program, by_role = _events(track)
     pcs = kn.scale_pitch_classes(track.key.root, track.key.mode)
+    # #3550 (Г4): мажорная V перед i в миноре — вводный тон лада (VII#) допустим только в пэде, у стилей с harmonic_dominant
+    leading = {(track.key.root + 11) % 12} if "maj" in kn.DEGREE_QUALITIES.get(track.key.mode, {}).get(4, ()) else set()
     span = {}
     for role in kn.TONAL_ROLES:
         midis = [e.midi for e in by_role[role]]
-        assert {m % 12 for m in midis} <= pcs, role
+        allowed = pcs | (leading if role == "pad" and kn.STYLES[track.style].harmonic_dominant else set())
+        assert {m % 12 for m in midis} <= allowed, role
         lo, hi = kn.REGISTERS[role]
         assert lo <= min(midis) and max(midis) <= hi, role
         span[role] = (min(midis), max(midis))

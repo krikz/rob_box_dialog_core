@@ -340,13 +340,53 @@ def _forward(table: Table, gains: Sequence[Sequence[float]], allowed: Sequence[S
 
 
 def qualify(key: Key, notes: Sequence[PitchEvent], chord_beats: float, degrees: Sequence[int],
-            fixed: Sequence[Optional[AnyChord]] = (), clash: Optional[Sequence[PitchEvent]] = None
-            ) -> Tuple[ChordSym, ...]:
+            fixed: Sequence[Optional[AnyChord]] = (), clash: Optional[Sequence[PitchEvent]] = None, *,
+            dominant: bool = False, ring: bool = False) -> Tuple[ChordSym, ...]:
     """Аккорды слотов ступеней ``degrees`` (аудит 07.10 Ф2): аккорд ``fixed`` слота (аккорд автора) на той же ступени —
     его качество; иначе качество ступени (:func:`qualities`), лучше всех покрывшее звучащую мелодию слота — та же
-    эмиссия, по которой Витерби выбрал ступень."""
-    rows = _emissions(key, notes, chord_beats, len(degrees), clash, _pins(key, fixed, len(degrees)))
-    return tuple(ChordSym(d, rows[i][d][1]) for i, d in enumerate(degrees))
+    эмиссия, по которой Витерби выбрал ступень. ``dominant`` — V перед i в миноре мажорная (:func:`harmonic_dominants`,
+    ``Style.harmonic_dominant``); ``ring`` — петля: за последним слотом идёт первый."""
+    pins = _pins(key, fixed, len(degrees))
+    rows = _emissions(key, notes, chord_beats, len(degrees), clash, pins)
+    chords = tuple(ChordSym(d, rows[i][d][1]) for i, d in enumerate(degrees))
+    if not dominant:
+        return chords
+    return harmonic_dominants(key, chords, notes if clash is None else clash, chord_beats, ring=ring,
+                              free=[p is None for p in pins])
+
+
+#: Натуральная VII мелодии против вводного тона мажорной V (#3550, ревью Штурмана Г4): V остаётся минорной, если VII лада
+#: звучит в слоте на сильной доле или занимает больше этой доли веса слота (вводный тон аккорда — полутоном выше неё).
+NATURAL_SEVENTH_SHARE = 0.25
+
+
+def _natural_seventh(key: Key, notes: Sequence[PitchEvent], slot: int, chord_beats: float) -> bool:
+    """Звучит ли в слоте натуральная VII лада (``scale[6]``): на сильной доле или долей веса больше
+    :data:`NATURAL_SEVENTH_SHARE`."""
+    pc = (key.root + kn.SCALES[key.mode][6]) % 12
+    inside = _slot_notes(notes, slot, chord_beats)
+    hh = kn.HOOK_HARMONY
+    total = sum(_weight(e, hh) for e in inside) or 1.0
+    seventh = [e for e in inside if e.midi % 12 == pc]
+    return any(_strong(e) for e in seventh) or sum(_weight(e, hh) for e in seventh) / total > NATURAL_SEVENTH_SHARE
+
+
+def harmonic_dominants(key: Key, chords: Sequence[ChordSym], notes: Sequence[PitchEvent], chord_beats: float, *,
+                       ring: bool = False, free: Optional[Sequence[bool]] = None) -> Tuple[ChordSym, ...]:
+    """Гармоническая доминанта (#3550, ревью аранжировщика 22.12, Г4): в ладу, где у V есть мажорное качество
+    (``knowledge.DEGREE_QUALITIES``: минор, дорийский), V перед i — мажорная, с вводным тоном. Эмиссия брала её, только
+    если вводный тон пел сам хук; у мотива (натуральный минор) и у большинства хуков его нет — из ~500 слотов V мажорных
+    было 4 (только jazz), каденция v–i без тяготения. Не меняется: аккорд автора (``free`` — слот свободен), V не перед i,
+    слот с натуральной VII мелодии (:func:`_natural_seventh`). ``ring`` — петля: за последним слотом идёт первый."""
+    if "maj" not in kn.DEGREE_QUALITIES.get(key.mode, {}).get(4, ()):
+        return tuple(chords)
+    out = list(chords)
+    for i, chord in enumerate(chords):
+        nxt = chords[i + 1] if i + 1 < len(chords) else (chords[0] if ring and len(chords) > 1 else None)
+        if (chord.degree == 4 and chord.quality != "maj" and nxt is not None and nxt.degree == 0
+                and (free is None or free[i]) and not _natural_seventh(key, notes, i, chord_beats)):
+            out[i] = ChordSym(4, "maj")
+    return tuple(out)
 
 
 def author_chord(chord: ChordSpan, key: Key) -> Optional[ChordSym]:
@@ -529,6 +569,7 @@ def voice_chain(style: kn.Style, key: Key, degrees: Sequence[AnyChord], register
 
 __all__ = ["AnyChord", "CADENCE_MIN_P", "COMMON_TONES_MIN", "ChordSym", "PROGRESSION_CAP", "PROGRESSION_LOOKBACK",
            "PROGRESSION_SKIPPED", "PROGRESSION_WINDOW", "author_chord", "chord_pcs", "diminished", "fit_progression",
-           "from_material", "material_beat", "material_chords", "material_slots", "melody_progression", "pad_chords",
+           "from_material", "harmonic_dominants", "material_beat", "material_chords", "material_slots",
+           "melody_progression", "NATURAL_SEVENTH_SHARE", "pad_chords",
            "paths", "progression_name", "qualify", "qualities", "strong_b9", "sym", "table_mode", "transfer_b9",
            "transition_table", "unresolved_dims", "viterbi", "voice_chain", "voicings"]
