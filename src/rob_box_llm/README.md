@@ -161,18 +161,10 @@ PYTHONPATH=. python3 -m coverage run --source=rob_box_llm -m pytest test/
 python3 -m coverage report --include='rob_box_llm/*'
 ```
 
-Or from the repo root via the bundled `Makefile`:
-
-```bash
-make test-tts           # full suite + 85% coverage gate (CI parity)
-make test-tts-fast      # skip the coverage gate for faster local feedback
-make test-tts-verbose   # -vv + stdout-captured logs for debugging
-```
-
-The CI job `.github/workflows/G-TTS-Provider-Tests.yml` runs the same
-`pytest -k 'minimax or tts_conformance' … --cov-fail-under=85` invocation
-on every push and PR, and uploads the coverage report
-(`coverage.xml` + `htmlcov/`) as a build artifact.
+CI: the step «TTS provider coverage gate» of `.github/workflows/ci.yml` runs the
+same `pytest -k 'minimax or tts_conformance' … --cov-fail-under=85` on the
+installed package (the robot monorepo no longer has its own copy or workflow,
+rob_box_project#4932).
 
 All tests are offline — the OpenAI SDK client is replaced with a fake,
 and `MiniMaxTTSProvider` is exercised against `httpx.MockTransport`.
