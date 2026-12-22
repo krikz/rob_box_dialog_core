@@ -1785,11 +1785,14 @@ _RAVE_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
     "warm": {"lead": ("saw", "brass", "pluck"), "bass": ("jbass", "subbass", "tb303"), "pad": ("strings", "saw")},
 }
 #: Каркасы рейва (#3550) — свои, плотнее клубных: хэт на каждой 16-й с акцентом на «и» (``drive``) или парами 16-х
-#: на «и» (``stomp``). Ровные: рейв не качается (S2 ADR-0153: свинг-ratio ≤ 1.2). psr-слоя DJ_Dave нет — это лицо клуба.
+#: на «и» (``stomp``); #6884 Б4 — хэт на «и» с подхватом второй и четвёртой (``offbeat``) и «галоп» 16-х (``gallop``).
+#: Ровные: рейв не качается (S2 ADR-0153: свинг-ratio ≤ 1.2). psr-слоя DJ_Dave нет — это лицо клуба.
 _NO_PERC = "................"
 _RAVE_KITS: Mapping[str, Mapping[str, str]] = {
     "drive": {"hats": "xxXxxxXxxxXxxxXx", "perc": _NO_PERC},
     "stomp": {"hats": "..Xx..Xx..Xx..Xx", "perc": _NO_PERC},
+    "offbeat": {"hats": "..X...Xx..X...Xx", "perc": _NO_PERC},
+    "gallop": {"hats": "x.XxX.XxX.XxX.Xx", "perc": _NO_PERC},
 }
 #: Звук рейва (#3550): хэты и малый — свои файлы пака (яркие ``hat_zan``/``hat_bdu`` громче клубных, малый ``sn_dub``/
 #: ``elec_snare``), узкая сцена (хэты почти в центре, пэд без Хааса — жёсткий моно-удар), свип секций открыт выше
@@ -1844,11 +1847,15 @@ _SYNTHWAVE_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
     "warm": {"lead": ("keys", "saw", "brass"), "bass": ("bass", "jbass", "subbass"),
              "pad": ("warmpad", "strangerpulsepad", "strings")},
 }
-#: Каркасы synthwave (#3550) — редкие: хэт только на «и» доли (``glide``) и подхват последней 16-й (``lift``); psr-слоя
-#: нет. Онсетов вдвое меньше клуба — медленный «проезд», а не клубный драйв.
+#: Каркасы synthwave (#3550) — редкие: хэт только на «и» доли (``glide``) и подхват последней 16-й (``lift``); #6884 Б4 —
+#: восьмые с подхватом (``drive``, 9 ударов) и «и» с гоустом после первой и третьей (``ghost``). psr-слоя нет.
+#: Онсетов вдвое меньше клуба — медленный «проезд», а не клубный драйв. Удары каждого каркаса делят акценты между
+#: сторонами поровну (стерео хэтов меняет сторону на каждом ударе).
 _SYNTHWAVE_KITS: Mapping[str, Mapping[str, str]] = {
     "glide": {"hats": "..X...X...X...X.", "perc": _NO_PERC},
     "lift": {"hats": "..X...X...X..xX.", "perc": _NO_PERC},
+    "drive": {"hats": "x.X.x.X.x.X.x.Xx", "perc": _NO_PERC},
+    "ghost": {"hats": "..X.g.X...X.g.X.", "perc": _NO_PERC},
 }
 #: Звук synthwave (#3550): большой малый 80-х на 2 и 4 в build и дропах (``sn_generic``/``elec_lo_snare``, громче
 #: клубного клэпа), тихие хэты, самая широкая сцена электроники (пэд на полные L/R с Хаасом 25 мс и расстройкой,
@@ -1902,10 +1909,13 @@ _CHIPTUNE_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
     for family in ("dark", "hard", "bright", "warm")
 }
 #: Каркасы chiptune (#3550): хэт-щелчок на каждой 16-й — с акцентом на доле (``chip16``) или через 16-ю (``chiptick``):
-#: самый плотный рисунок электроники, psr-слоя DJ_Dave нет.
+#: самый плотный рисунок электроники; #6884 Б4 — восьмые с дробью на «и» второй и четвёртой (``chip8``) и 16-е с дробью в конце такта
+#: (``chiproll``). psr-слоя DJ_Dave нет.
 _CHIPTUNE_KITS: Mapping[str, Mapping[str, str]] = {
     "chip16": {"hats": "XxxxXxxxXxxxXxxx", "perc": _NO_PERC},
     "chiptick": {"hats": "XxXxXxXxXxXxXxXx", "perc": _NO_PERC},
+    "chip8": {"hats": "X.x.Xxx.X.x.Xxx.", "perc": _NO_PERC},
+    "chiproll": {"hats": "XxxxXxxxXxxxXxXx", "perc": _NO_PERC},
 }
 #: Звук chiptune (#3550): ударные — 8-битные щелчки пака (``elec_tick``/``elec_twip`` хэты, ``elec_hi_snare``/``elec_pop``
 #: малый), моно (стерео ролей нет: приставка — один канал), без свипа секций (волны открыты), лид громче клуба.
@@ -2001,9 +2011,13 @@ _BREAKBEAT_FIELDS = dict(
 #: Свип (#3550): не клубный слайдер. У клуба build 400→4000 и брейк 1200 на басе, пэде и лиде; у breaks брейк
 #: пака держит верх, а тональные роли прикрыты (build 800→2200, брейк 700, дроп 2200) — иначе трек 1 breaks и клуба
 #: на одной теме делят одну кривую среза (пробник 19.11: ``mix.lpf`` bass/pad/lead совпал побайтно).
+#: Каркасы breaks: фанк-16-е (``funk``, ``skip``); #6884 Б4 — райд восьмыми с подхватом (``ride``) и восьмые с
+#: гоустом перед третьей долей (``open``). Акценты каждого делятся между сторонами поровну.
 _BREAKS_KITS: Mapping[str, Mapping[str, str]] = {
     "funk": {"hats": "x.Xxx.X.x.Xxx.Xx", "perc": _NO_PERC},
     "skip": {"hats": "x.X..xX.x.X..xXx", "perc": _NO_PERC},
+    "ride": {"hats": "X.x.X.x.X.x.X.xx", "perc": _NO_PERC},
+    "open": {"hats": "x.X.x.Xgx.X.x.X.", "perc": _NO_PERC},
 }
 _BREAKS_SECTION_LPF: Mapping[str, Tuple[float, float]] = {
     **{name: (2200.0, 2200.0) for name in ("intro", "intro_low", "drop", "drop2", "outro")},
@@ -2033,6 +2047,9 @@ _BREAKS_FIELDS = dict(
 _DNB_KITS: Mapping[str, Mapping[str, str]] = {
     "roller": {"hats": "x.x.x.x.x.x.x.x.", "perc": _NO_PERC},
     "tick": {"hats": "..x...x...x.x.x.", "perc": _NO_PERC},
+    # #6884 Б4: восьмые с гоустами перед малым (``shuffle``) и райд с акцентом на долях и дублем перед малым (``ride``)
+    "shuffle": {"hats": "x.xgx.x.x.xgx.x.", "perc": _NO_PERC},
+    "ride": {"hats": "X.x.X.xxX.x.X.x.", "perc": _NO_PERC},
 }
 _DNB_SECTION_LPF: Mapping[str, Tuple[float, float]] = {
     **{name: (1500.0, 1500.0) for name in ("intro", "intro_low", "drop", "drop2", "outro")},
