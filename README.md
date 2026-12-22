@@ -57,7 +57,9 @@ bash scripts/ci/core_guards.sh                                              # г
 
 CI (`.github/workflows/ci.yml`) проверяет на Python 3.10, 3.11 и 3.12. Часть тестов сверяет ядро с файлами робота:
 профилем робота, `rob_box_dialog_msgs`, сценариями марафона, хостами. Для них CI накладывает чекаут публичного
-`rob_box_project@develop` (`scripts/ci/robot_overlay.sh`). Файлы ядра при этом не перезаписываются.
+`rob_box_project@develop` (`scripts/ci/robot_overlay.sh`). Файлы ядра при этом не перезаписываются; пин ядра
+в Dockerfile робота оверлей ставит на версию ядра под тестом (генератор каталога инструментов робота требует их
+равенства).
 
 ## Версии
 
