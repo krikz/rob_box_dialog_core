@@ -12,6 +12,8 @@
   пэда начинается подхватом на первой доле.
 * ``arp`` — арпеджио (ADR-0153 S2): один тон аккорда такта на каждой 16-й, порядок голосов — ``Style.arp_order``;
   без сайдчейна. Тоны — голоса того же обращения, что держал бы пэд: в регистре и в ладу по построению.
+* ``arp8`` — ломаный аккорд (#6884 Б4): то же арпеджио восьмыми, вдвое медленнее (клавиши lo-fi, «жидкий» dnb,
+  неспешный synthwave); без сайдчейна, без пауз между нотами.
 * ``comping`` — comping (ADR-0153 S4): 2–3 коротких аккорда на такт по ритмам ``Style.comp_rhythms`` (такт за тактом по
   кругу), септаккорды при ``Style.chord_size`` 4; на сильных долях 1 и 3 — никогда (там хук), без сайдчейна.
 * ``power_chords`` — пауэр-аккорды рока (ADR-0153 S5): прима, чистая квинта и октава примы ступени такта — без терции;
@@ -87,17 +89,32 @@ def arp(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synt
     return Part("pad", synth, rhythm.grid(range(STEPS_PER_BAR)), arp_events(style.arp_order, spans), 0.0, register)
 
 
-def arp_events(order: Sequence[int], spans: Sequence[Tuple[float, float, Tuple[int, ...]]]) -> Tuple[PitchEvent, ...]:
-    """Арпеджио по отрезкам ``(доля начала, долей, обращение)``: на 16-й ``k`` такта — голос ``order[k % len]``
-    обращения (снизу вверх, по кругу), до следующей 16-й; первая 16-я доли — акцент 3. Отрезок — такт (``arp``) или
-    аккорд автора любой длины на сетке 16-х (песня из материала, ADR-0154 PR-7B)."""
+#: Шаг ``arp8`` в 16-х: восьмая.
+ARP8_STEPS = 2
+
+
+def arp8(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
+         register: Tuple[int, int]) -> Part:
+    """Ломаный аккорд восьмыми по тактам ``bar_chords``: на восьмой ``k`` такта — голос ``style.arp_order[k % len]``
+    аккорда, до следующей восьмой (как :func:`arp`, шаг :data:`ARP8_STEPS`); восьмая на доле — акцент 3."""
+    spans = [(bar * BEATS_PER_BAR, float(BEATS_PER_BAR), chord.voicing) for bar, chord in bar_chords]
+    return Part("pad", synth, rhythm.grid(range(0, STEPS_PER_BAR, ARP8_STEPS)),
+                arp_events(style.arp_order, spans, ARP8_STEPS), 0.0, register)
+
+
+def arp_events(order: Sequence[int], spans: Sequence[Tuple[float, float, Tuple[int, ...]]],
+               steps: int = 1) -> Tuple[PitchEvent, ...]:
+    """Арпеджио по отрезкам ``(доля начала, долей, обращение)``: на ноте ``k`` такта (шаг — ``steps`` 16-х) — голос
+    ``order[k % len]`` обращения (снизу вверх, по кругу), до следующей ноты; нота на доле — акцент 3. Отрезок — такт
+    (``arp``/``arp8``) или аккорд автора любой длины на сетке 16-х (песня из материала, ADR-0154 PR-7B)."""
     events = []
+    length = STEP_BEATS * steps
     for start, beats, voicing in spans:
         tones = sorted(voicing)
-        for k in range(int(round(beats / STEP_BEATS))):
-            beat = start + k * STEP_BEATS
+        for k in range(int(round(beats / length))):
+            beat = start + k * length
             step = int(round(beat / STEP_BEATS)) % STEPS_PER_BAR
-            events.append(PitchEvent(tones[order[step % len(order)] % len(tones)], beat, STEP_BEATS,
+            events.append(PitchEvent(tones[order[(step // steps) % len(order)] % len(tones)], beat, length,
                                      3 if step % 4 == 0 else 2))
     return tuple(events)
 
@@ -155,5 +172,5 @@ def power_chords(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chor
     return Part("pad", synth, rhythm.grid(steps), tuple(events), 0.0, register)
 
 
-__all__ = ["FIFTH", "STAB_STEPS", "STRONG_STEPS", "arp", "arp_events", "comping", "held", "power_chords",
+__all__ = ["ARP8_STEPS", "FIFTH", "STAB_STEPS", "STRONG_STEPS", "arp", "arp8", "arp_events", "comping", "held", "power_chords",
            "power_voicing", "pumped16", "stabs"]
