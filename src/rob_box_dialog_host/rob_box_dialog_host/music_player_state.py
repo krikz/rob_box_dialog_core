@@ -35,6 +35,9 @@ ADR-0149 §2.3) пишет только владелец плеера v2: JSON
 ``{"event", "track_id", "ts", ...поля события}``, см.
 :func:`build_music_event_payload`.
 
+Код живого сета (``/voice/music/code``, rob_box_project#6949 Ж4) — тот же владелец, latched: лайвкод-карточка
+играющего трека и номера строк, переписанных сменой вариации, см. :func:`build_music_code_payload`.
+
 Модуль без ROS-импортов: его используют и публикатор (``rob_box_mcp_tools``),
 и подписчики (``rob_box_voice``), а юнит-тесты гоняют его без rclpy.
 """
@@ -57,6 +60,16 @@ MUSIC_EVENTS = frozenset({"queued", "started", "nearly_finished", "finished", "r
 
 STATE_PLAYING = "playing"
 STATE_IDLE = "idle"
+
+#: Код живого сета (rob_box_project#6949 Ж4): что робот «переписал» на ходу — короткая лайвкод-карточка играющего
+#: трека (``p1 >> jbass(rolling8)``). Пишет владелец плеера (``mcp_server``) по изменению: карточка трека сета и каждая
+#: смена вариации. QoS — как у :data:`MUSIC_STATE_TOPIC` (latched): вошедший позже сразу видит, что звучит.
+MUSIC_CODE_TOPIC = "/voice/music/code"
+#: Версия тела :func:`build_music_code_payload`; читатель тела другой версии не показывает.
+MUSIC_CODE_VERSION = 1
+#: Пределы тела (контракт с мостиком площадки, доска 22.12 16:09Z): строк и знаков в строке — через Wi-Fi шлюза.
+MUSIC_CODE_MAX_LINES = 60
+MUSIC_CODE_MAX_CHARS = 120
 
 #: Сколько секунд после ``stops_at`` подписчик ещё верит «playing».
 #: Плеер сам переводит сессию в idle через ~0.3 с после ``stops_at``;
@@ -153,6 +166,40 @@ def build_music_event_payload(event: str, track_id: Optional[str], ts: Optional[
                "ts": time.time() if ts is None else float(ts)}
     payload.update(fields)
     return json.dumps(payload, ensure_ascii=False)
+
+
+def build_music_code_payload(track_id: str, lines: Any, changed: Any = (), *, set_id: Optional[str] = None,
+                             section: Optional[str] = None, ts: Optional[float] = None) -> str:
+    """JSON для :data:`MUSIC_CODE_TOPIC`::
+
+        {"v": 1, "set": str | null, "track": <track_id>, "section": str | null, "t": float,
+         "lines": [str, ...], "changed": [номера строк lines, переписанных этим шагом]}
+
+    ``track`` — тот же непрозрачный ``track_id``, что в :data:`MUSIC_STATE_TOPIC`: карточку показывают, только пока
+    играет этот трек (снимок ``state``), — отдельного «код погас» нет. Строки режутся до :data:`MUSIC_CODE_MAX_LINES`
+    × :data:`MUSIC_CODE_MAX_CHARS`; номера ``changed`` вне строк отбрасываются."""
+    kept = [str(line)[:MUSIC_CODE_MAX_CHARS] for line in list(lines)[:MUSIC_CODE_MAX_LINES]]
+    marks = sorted({int(i) for i in changed if 0 <= int(i) < len(kept)})
+    return json.dumps({"v": MUSIC_CODE_VERSION, "set": _str_or_none(set_id), "track": str(track_id),
+                       "section": _str_or_none(section), "t": time.time() if ts is None else float(ts),
+                       "lines": kept, "changed": marks}, ensure_ascii=False)
+
+
+def parse_music_code(data: Optional[str]) -> Optional[Mapping[str, Any]]:
+    """Разобрать тело :data:`MUSIC_CODE_TOPIC`; ``None`` — мусор или другая версия (показывать нечего)."""
+    try:
+        payload = json.loads(data or "")
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict) or payload.get("v") != MUSIC_CODE_VERSION or not payload.get("track"):
+        return None
+    lines = payload.get("lines")
+    if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+        return None
+    changed = payload.get("changed") or []
+    if not isinstance(changed, list) or not all(isinstance(i, int) and 0 <= i < len(lines) for i in changed):
+        return None
+    return payload
 
 
 def parse_music_state(data: Optional[str]) -> Optional[MusicPlayerState]:
