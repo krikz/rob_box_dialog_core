@@ -216,15 +216,23 @@ def aliases_of(title: str, artist: str) -> Tuple[str, ...]:
 _MOJIBAKE_RE = re.compile(r"[ÐÑ][\u0080-\u00bf\u0400-\u04ff]|[ÐÑ]{2}|[ÃÂ][\u0080-\u00bf]")
 #: Части названия: «Автор - Пьеса / перевод (подзаголовок)».
 _TITLE_PARTS_RE = re.compile(r"\s+/\s+|\s+\|\s+|\s+-\s+|\s*[()\[\]]\s*")
+#: Имя файла PDMX (IPFS-хэш, с расширением или без) вместо названия — у партитур без названия ни в CSV, ни в файле
+#: (4 в паке 2026.12.20.1, «QmNa7KoUNeF4…mxl»): вслух не читается, как и кракозябры (rob_box_project#6855).
+_FILE_HASH_RE = re.compile(r"Qm[1-9A-HJ-NP-Za-km-z]{44}(?:\.\w+)?")
 
 
 def readable_title(text: str) -> str:
     """Название для речи без частей с кракозябрами: «In the hall of the mountain-king / Ð.ÐÑÐг: …» → «In the hall of
     the mountain-king»; ничего чистого не осталось — «» (фразу строят без названия, а не читают мусор вслух)."""
+    if _FILE_HASH_RE.fullmatch(text.strip()):
+        return ""
     if not _MOJIBAKE_RE.search(text):
         return text
-    parts = [p.strip() for p in _TITLE_PARTS_RE.split(text)]
-    return " — ".join(p for p in parts if p and not _MOJIBAKE_RE.search(p) and not re.search("[ÐÑ]", p))
+    # Остаток разделителя у части («… (Shchedryk) / (Carol of the bells)» → «/», «(Mnohaya lita) - Dmitri…» →
+    # «- Dmitri…») — не слово (rob_box_project#6855): без этого выходило «Shchedryk — / — Carol of the bells».
+    parts = [p.strip(" \t-–—/|\\") for p in _TITLE_PARTS_RE.split(text)]
+    return " — ".join(p for p in parts
+                      if re.search(r"\w", p) and not _MOJIBAKE_RE.search(p) and not re.search("[ÐÑ]", p))
 
 
 # ── Чистка идентичности записи RTTTL ─────────────────────────────────────────────────────────────────────────

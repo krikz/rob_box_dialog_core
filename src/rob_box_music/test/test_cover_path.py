@@ -160,6 +160,14 @@ def test_readable_title_drops_mojibake_parts_only():
     assert readable_title("In the hall of the mountain-king / Ð.ÐÑÐг: Ð ÐеÑеÑе гоÑного") == "In the hall of the mountain-king"
     assert readable_title("ÐÐÑÑÌÑÐ (Katyusha)") == "Katyusha"
     assert readable_title("CyÐep Ð³yÐ") == ""
+    # PDMX QmbGmSArjVP9…: разделитель между скобками не становится частью названия (rob_box_project#6855)
+    assert readable_title("ÐÐµÐÑÐÐº (Shchedryk) / (Carol of the bells)") == "Shchedryk — Carol of the bells"
+    assert readable_title("ÐÐµÐÑÐÐº - (Shchedryk) | [Carol]") == "Shchedryk — Carol"
+    assert readable_title("ÐÐ½Ð¾Ð³ÐÑ ÐÐµÑÐ (Mnohaya lita) - Dmitri Bortniansky") == "Mnohaya lita — Dmitri Bortniansky"
+    # имя файла PDMX вместо названия — не название (4 в паке 2026.12.20.1)
+    assert readable_title("QmNa7KoUNeF4fbyrZDY36ZX1qYHNhozLFsb4fwpPypUFPj.mxl") == ""
+    assert readable_title("QmNa7KoUNeF4fbyrZDY36ZX1qYHNhozLFsb4fwpPypUFPj") == ""
+    assert readable_title("Theme QmNa7KoUNeF4") == "Theme QmNa7KoUNeF4"
     assert readable_title("ESPAÑA CAÑI") == "ESPAÑA CAÑI", "испанское Ñ перед латиницей — не кракозябры"
     assert readable_title("Полёт валькирий") == "Полёт валькирий"
 
