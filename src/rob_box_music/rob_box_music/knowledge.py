@@ -196,7 +196,7 @@ THEMES: Mapping[str, ThemeRow] = {
          "deepspac", "spacecha", "doctorwh")),
     "cyber": ThemeRow(
         ("кибер", "робот", "матриц", "неон", "техно", "будущ", "cyber", "robot"), (134, 138), "phrygian",
-        ("axelf_3", "axel_f", "robotroc", "robot", "popcorn", "popcorn_6", "aroundth_3"), style="synthwave"),
+        ("axelf_3", "axel_f", "robotroc", "robot", "popcorn", "popcorn_6", "aroundth"), style="synthwave"),
     "kids": ThemeRow(
         ("детск", "дети", "детей", "праздн", "рожден", "мульт", "игрушк", "kids"), (128, 132), "major",
         ("happybir", "chickend", "macarena", "yellowsu", "teletubb", "bobthebu", "spongebo", "flintsto_2",
@@ -208,8 +208,10 @@ THEMES: Mapping[str, ThemeRow] = {
         ("новогод", "новый", "зим", "рождеств", "ёлк", "елк", "снег", "мороз"), (128, 132), "major",
         ("jinglebe_6", "jinglebe_3", "lastchri_5", "haveyour"), pooled=False),
 }
-#: Хуки без темы (тема не из таблицы): узнаваемые мелодии, тоже из локальной библиотеки.
-DEFAULT_HOOKS: Tuple[str, ...] = ("tetris", "axelf_3", "popcorn", "macarena", "nokiatun_2", "aroundth_3", "robot")
+#: Хуки без темы (тема не из таблицы): узнаваемые мелодии, тоже из локальной библиотеки. #6884: «Around the World» —
+#: запись ``aroundth`` (риф вступления, 125 bpm, дефект хука 0), а не ``aroundth_3`` (200 bpm, половина нот короче
+#: шага сетки в темпе трека — ``hook.hook_defect`` 0.50 при 120–136 bpm; Штурман, разбор архива 22.12).
+DEFAULT_HOOKS: Tuple[str, ...] = ("tetris", "axelf_3", "popcorn", "macarena", "nokiatun_2", "aroundth", "robot")
 
 #: Слова просьбы и темы, которые не называют мелодию (#3399: «вечеринка по темам терминатора» искала
 #: «по»/«темам» и находила мусор). Сверка — по основе слова (``engine.search.stem``): падежи не перечисляются.
