@@ -243,7 +243,8 @@ name = "rob-box-dialog-core"
 # 0.7.208: второй рисунок баса breaks — pops (rob_box_project#6884, ревью Б3): синкопы на шагах 3, 6, 9, 14, 15 мимо ломаной бочки и долей, 3-я и 5-я — октавой выше; окна breakbeat/bigbeat берут broken или pops.
 # 0.7.209: клавиши lo-fi — второй рисунок comping (rob_box_project#6884): _LOFI_COMP_RHYTHMS — ленивые удары Rhodes мимо долей 1 и 3; окна lofi (held, held, comping), chillhop (held, comping).
 # 0.7.210: рок — наборы риффов баса и ритмов пауэр-аккордов по сиду (rob_box_project#6884): Style.bass_riff_sets / power_rhythm_sets, трек берёт набор своей осью ГСЧ; рок: + галоп, прима–квинта, тяжёлый с протяжкой; + «толчок» через такт, удары со стопами. Строки 0.7.204–0.7.209 дописаны здесь (в их PR их не было).
-version = "0.7.210"
+# 0.7.211: гармония под хук джаза и lo-fi — свои числа (rob_box_project#6883 Г1): Style.hook_harmony, knowledge.CHANGES_HOOK_HARMONY (hold_p 0.15 против 0.25); harmony.paths/viterbi/melody_progression принимают hh. Тетрис в джазе и lo-fi — смены аккордов вместо тоники на весь трек.
+version = "0.7.211"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"

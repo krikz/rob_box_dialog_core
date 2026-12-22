@@ -672,15 +672,17 @@ def melody_harmonizer(style: kn.Style, key: Key, history: Sequence[Mapping], rng
     beats = _slot_beats()
 
     dominant = style.harmonic_dominant  # V перед i в миноре — мажорная (#3550, Г4)
+    hh = style.hook_harmony  # числа гармонии стиля (#6883 Г1): None — общие ``HOOK_HARMONY``
 
     def loop(notes: Sequence[PitchEvent], slots: int) -> Tuple[harmony.ChordSym, ...]:
         return harmony.qualify(key, notes, beats, harmony.melody_progression(
-            key, notes, beats, slots, ring=True, progressions=style.progressions, recent=recent, rng=rng),
+            key, notes, beats, slots, ring=True, progressions=style.progressions, recent=recent, rng=rng, hh=hh),
             dominant=dominant, ring=True)
 
     def theme(notes: Sequence[PitchEvent], slots: int) -> Tuple[harmony.ChordSym, ...]:
         return harmony.qualify(key, notes, beats,
-                               harmony.melody_progression(key, notes, beats, slots, progressions=style.progressions),
+                               harmony.melody_progression(key, notes, beats, slots, progressions=style.progressions,
+                                                          hh=hh),
                                dominant=dominant)
     return Harmonizer(loop, theme, dominant=dominant)
 
