@@ -9,8 +9,10 @@
 * ``octave8`` — шаги ``rolling8``, каждая вторая нота октавой выше: 8-битный бас ``pulse`` (ADR-0153 S2).
 * ``acid16`` — 12 16-х на такт мимо долей с акцентами, октавными прыжками и срезом фильтра на каждую ноту; только
   ``tb303`` семьи ``hard`` (``knowledge.BASS_FIGURE_SYNTHS``, ADR-0152 PR-9).
+* ``reese`` — две тянущиеся ноты на такт под бочку half-time dnb (шаги 2 и 11 до бочки на 10 и следующей на 0, #3550).
 
-Все комплементарны бочке (прямой или ломаной): ни одной ноты на доле, нота кончается к доле (ADR-0149 §3.4).
+Все комплементарны бочке (прямой или ломаной): ни одной ноты на доле, нота кончается к доле (ADR-0149 §3.4); у
+``reese`` — к следующей бочке half-time (``BassFigure.lengths``), а не к доле.
 
 Линия ``walking`` (ADR-0153 S4, ``knowledge.BASS_LINES``) — четверти на долях: доля 1 — тон аккорда такта, 2–3 — тоны
 аккорда (терция, квинта, септима — по чётности такта) ближе к предыдущей ноте, 4 — подход полутоном к первой ноте
@@ -107,7 +109,8 @@ def figure_bass(figure: kn.BassFigure, bars: Sequence[Tuple[int, Tuple[int, ...]
             accent = figure.accents[i] if figure.accents else 3 if i == 0 else 2
             lifted = midi + 12 if i in figure.lift and midi + 12 <= register[1] else midi
             lpf = figure.lpf[(bar % 2) * len(steps) + i] if figure.lpf else 0.0
-            out.append(PitchEvent(lifted, bar * BEATS_PER_BAR + step * STEP_BEATS, note_beats(steps, i), accent, lpf))
+            beats = figure.lengths[i] * STEP_BEATS if figure.lengths else note_beats(steps, i)
+            out.append(PitchEvent(lifted, bar * BEATS_PER_BAR + step * STEP_BEATS, beats, accent, lpf))
     if tones:
         _approaches(out, firsts, tones, steps, register)
     return tuple(out)
@@ -119,7 +122,8 @@ def _approaches(out: List[PitchEvent], firsts: Mapping[int, int], tones: Mapping
     регистр — с другой). Только если нота коротка для хроматики (``model.APPROACH_MAX_BEATS``) и бас звучит в
     следующем такте."""
     last = len(steps) - 1
-    if note_beats(steps, last) > APPROACH_MAX_BEATS:
+    # длина — сама нота (у ``reese`` она тянется до бочки, ``BassFigure.lengths``), а не шаги рисунка
+    if not firsts or out[min(firsts.values()) + last].dur_beats > APPROACH_MAX_BEATS:
         return
     for bar, start in firsts.items():
         side = tones.get(bar, ROOT_TONE).approach
@@ -264,6 +268,13 @@ def broken(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], s
     """Бас в обход ломаной бочки (``breaks``): тоника ×3 + квинта на шагах 1, 6, 9, 14, мимо шагов
     рисунка ``breakbeat``; уровень ставит ``arrange.mix``."""
     return _part("broken", style, key, bar_chords, synth, register, tones)
+
+
+def reese(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
+          register: Tuple[int, int], tones: Tones = None) -> Part:
+    """Бас dnb под бочку half-time (#3550): тоника с шага 2 до бочки на 10, квинта с 11 до бочки следующего такта;
+    уровень ставит ``arrange.mix``."""
+    return _part("reese", style, key, bar_chords, synth, register, tones)
 
 
 def octave8(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,

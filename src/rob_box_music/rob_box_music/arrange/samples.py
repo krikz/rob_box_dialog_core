@@ -49,13 +49,16 @@ def usable(info: kn.SampleInfo, key: Key) -> bool:
     return tick and (not info.tonal or info.key == (key.root, key.mode))
 
 
-def pool(roles: Sequence[str], key: Key) -> List[str]:
-    return sorted(n for n, i in kn.SAMPLE_CATALOG.items() if i.role in roles and usable(i, key))
+def pool(roles: Sequence[str], key: Key, only: Sequence[str] = ()) -> List[str]:
+    """Файлы ролей ``roles``, годные в тональности ``key``; ``only`` — только эти имена (``Style.loop_names``)."""
+    return sorted(n for n, i in kn.SAMPLE_CATALOG.items()
+                  if i.role in roles and usable(i, key) and (not only or n in only))
 
 
-def pick(roles: Sequence[str], key: Key, history: Sequence[Mapping], field: str, rng: random.Random) -> str:
-    """Сэмпл роли со штрафом за недавнее по колонке ``field`` истории (свежие первыми)."""
-    return weighted_pick(pool(roles, key), recent_values(history[:HISTORY], field), rng, decay=DECAY)
+def pick(roles: Sequence[str], key: Key, history: Sequence[Mapping], field: str, rng: random.Random,
+         only: Sequence[str] = ()) -> str:
+    """Сэмпл роли со штрафом за недавнее по колонке ``field`` истории (свежие первыми); ``only`` — см. :func:`pool`."""
+    return weighted_pick(pool(roles, key, only), recent_values(history[:HISTORY], field), rng, decay=DECAY)
 
 
 def perc_pool(key: Key, history: Sequence[Mapping], rng: random.Random) -> Tuple[str, ...]:

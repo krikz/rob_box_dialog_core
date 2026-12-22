@@ -151,7 +151,13 @@ def test_tones_keep_steps_register_and_end_by_the_beat(figure):
     assert [e.beat for e in events] == [e.beat for e in plain]  # шаги рисунка те же — мимо бочки, как было
     assert all(round(e.beat * 4) % 4 != 0 for e in events)
     assert all(REGISTER[0] <= e.midi <= REGISTER[1] for e in events)
-    assert all(e.beat + e.dur_beats <= int(e.beat) + 1 + 1e-9 for e in events)
+    if fig.lengths:  # бочка half-time (``reese``, #3550): нота тянется до следующего шага рисунка или конца такта
+        bar_end = {e.beat: (int(e.beat) // 4 + 1) * 4 for e in events}
+        starts = sorted(e.beat for e in events)
+        assert all(e.beat + e.dur_beats <= min([s for s in starts if s > e.beat] + [bar_end[e.beat]]) + 1e-9
+                   for e in events)
+    else:
+        assert all(e.beat + e.dur_beats <= int(e.beat) + 1 + 1e-9 for e in events)
 
 
 @pytest.mark.parametrize("figure", sorted(kn.BASS_FIGURES))

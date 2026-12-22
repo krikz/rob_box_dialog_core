@@ -71,7 +71,7 @@ from . import bass, harmony, hook as hooks, lead, mix, pad, rhythm, samples
 #: bar_chords, synth, register) -> Part``; мотив лида без хука — ``(style, key, rng) -> ноты``.
 BASS_GENERATORS: Mapping[str, Callable[..., Part]] = {
     "offbeat": bass.offbeat, "rolling8": bass.rolling8, "broken": bass.broken, "acid16": bass.acid16,
-    "octave8": bass.octave8, "walking": bass.walking, "riff": bass.riff}
+    "octave8": bass.octave8, "reese": bass.reese, "walking": bass.walking, "riff": bass.riff}
 PAD_GENERATORS: Mapping[str, Callable[..., Part]] = {
     "pumped16": pad.pumped16, "held": pad.held, "stabs": pad.stabs, "arp": pad.arp, "comping": pad.comping,
     "power_chords": pad.power_chords}
@@ -787,7 +787,7 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
             for name in ("kit", "sample", "loop", "fx", "drums", "fills", "hands")}
     kit = _kit(style, history, axis["kit"])
     perc = samples.perc_pool(key, history, axis["sample"]) if "sample" in style.layer_sections else ()
-    loop = samples.pick(style.loop_roles, key, history, "sample", axis["loop"])
+    loop = samples.pick(style.loop_roles, key, history, "sample", axis["loop"], only=style.loop_names)
     fx = samples.pick(style.fx_roles, key, history, "fx", axis["fx"])
     kick = step.kick or pick_kick(style, history, random.Random(f"{seed}:kick"))
     swing_ms = rhythm.swing_offset_ms(plan.swing, plan.bpm)
