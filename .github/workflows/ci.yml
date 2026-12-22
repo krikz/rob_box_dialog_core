@@ -5,7 +5,8 @@ name: "Core CI"
 # Ставит ядро в ЧИСТЫЙ venv (ни ROS, ни src/ в sys.path) на трёх версиях Python и гоняет:
 #   * тесты пакетов ядра против поставленного пакета (и rob_box_music - отдельным шагом, xdist);
 #   * порог покрытия провайдера TTS MiniMax (85%) - на модуле из venv;
-#   * tests/unit/dialog (сухой стенд и консоль: фейковая LLM за настоящим мостом команд) и dry_marathon.py --list;
+#   * tests/unit/dialog робота (сухой стенд и консоль: фейковая LLM за настоящим мостом команд) и dry_marathon.py
+#     --list — с наложения чекаута робота (стенд — файлы робота, rob_box_project#4932 шаг 7);
 #   * тесты гардов (scripts/lint) и сами гарды (scripts/ci/core_guards.sh).
 # 3.10 - Python робота (ROS Humble), 3.11/3.12 - колонка и консоль на Windows, 3.14 - Python ROS 2 Lyrical
 # (rob_box_project#6302). OpenAI SDK - какой ставит pip по зависимостям пакета (SDK 3 на httpx2, как на роботе).

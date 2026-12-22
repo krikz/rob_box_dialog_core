@@ -18,7 +18,7 @@ from scipy.signal import butter, sosfilt
 
 from common import SR
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / "src" / "rob_box_music"), str(REPO / "src" / "rob_box_dialog")]
 
 ROLES = ("kick", "hats", "clap", "bass")

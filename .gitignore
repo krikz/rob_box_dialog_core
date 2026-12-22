@@ -7,7 +7,7 @@ dist/
 .pytest_cache/
 .mypy_cache/
 .coverage
-# ключи консоли и стенда (scripts/dialogue/.env.example - образец без значений)
+# ключи консоли и спайков (образец - scripts/dialogue/.env.example в репо робота)
 .env
 # чекаут робота для сверок в CI (ADR-0167 Ш2, до Ш3/Ш5)
 /_robot/

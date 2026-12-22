@@ -3,7 +3,7 @@
 
 Запуск (Windows, Git Bash; нужны numpy, scipy, soundfile, librosa, httpx, ffmpeg с rubberband)::
 
-    PYTHONUTF8=1 python scripts/dialog/rap_sync/run_spike.py --out <каталог> --env-file scripts/dialog/.env
+    PYTHONUTF8=1 python scripts/rap_sync/run_spike.py --out <каталог> --env-file <файл .env с ключом MiniMax>
 
 Синтезы кэшируются в ``<out>/cache`` (``ledger.jsonl`` — каждый настоящий вызов API). Результат: ``renders/`` —
 все сведения, ``ab/pairN_{A,B}.{wav,ogg}`` + ``ab_key.json`` (ключ — рядом, не в ``ab/``: Шифу слушает вслепую), ``metrics.json``.

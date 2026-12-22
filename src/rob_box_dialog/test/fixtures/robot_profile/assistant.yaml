@@ -1,7 +1,7 @@
 # Тестовый профиль продукта «робот» для тестов ядра (ADR-0167 Ш1б): копия профиля робота
 # docker/sound/config/assistant.yaml, его таблицы вейков и персоны. Ядро вейков и имени робота не знает (нейтральные
 # умолчания); тесты правил над речью робота грузят этот профиль фикстурой (test/conftest.py, test/robot_wake_fixture.py).
-# Копию сверяет с настоящим профилем робота tests/unit/dialog/test_robot_profile_fixture_0167.py.
+# Копию сверяет с настоящим профилем робота src/rob_box_dialog/test/test_robot_profile_fixture_0167.py.
 format: 4
 name: РОББОКС
 wake_words: wake_words.yaml

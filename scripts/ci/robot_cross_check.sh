@@ -3,7 +3,8 @@
 #
 # Тесты ядра частью сверяют ядро с файлами робота: профиль робота docker/sound/config, сообщения rob_box_dialog_msgs,
 # сценарии марафона .github/e2e, вердикт шага e2e_tool_match, хосты rob_box_voice/rob_box_supervisor, библиотека
-# мелодий rob_box_mcp_tools, замки resource_pack. Гоняют их двое:
+# мелодий rob_box_mcp_tools, замки resource_pack; стенд и консоль диалога робота (scripts/dialog, scripts/dialogue,
+# tests/unit/dialog) — на ядре под тестом. Гоняют их двое:
 #   * CI ядра (.github/workflows/ci.yml) — ядро этой рабочей копии, чекаут робота develop;
 #   * CI робота («G: Core Cross-Check» в rob_box_project) — ядро по тегу пина, чекаут PR робота: правка файла робота,
 #     который сверяет ядро, краснеет на своём PR, а не на ближайшем PR ядра.
@@ -45,6 +46,8 @@ echo "::group::rob_box_music"
 echo "::endgroup::"
 
 echo "::group::dry stand and console"
+# Стенд, консоль и их тесты - файлы робота с наложения (rob_box_project#4932 шаг 7): здесь они идут на ядре под тестом.
+# Тесты стенда сканируют и код ядра из venv (владельцы тулов и таблица вейков передаются явно).
 "$PY" - <<'EOF'
 import sys
 sys.path.insert(0, "scripts/dialog")

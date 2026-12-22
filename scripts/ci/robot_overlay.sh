@@ -7,6 +7,10 @@
 # Правило: НИ ОДИН файл ядра не перезаписывается. Каталоги ядра исключены целиком (иначе старые копии ядра из
 # rob_box_project, пока они там есть, воскресили бы удалённые здесь файлы), остальное - --ignore-existing.
 #
+# Стенд и консоль диалога (scripts/dialog, scripts/dialogue) и их тесты (tests/unit/dialog) - файлы робота
+# (rob_box_project#4932 шаг 7): копий здесь нет, наложение их приносит, и robot_cross_check.sh гоняет их на ядре
+# под тестом. Спайк «речь в такт» ядра - scripts/rap_sync (у робота его нет).
+#
 #   bash scripts/ci/robot_overlay.sh <каталог чекаута робота>
 set -euo pipefail
 ROBOT="${1:?каталог чекаута rob_box_project}"
@@ -21,12 +25,9 @@ rsync -a --ignore-existing \
   --exclude=/src/rob_box_dialog \
   --exclude=/src/rob_box_dialog_host \
   --exclude=/src/rob_box_music \
-  --exclude=/scripts/dialog \
-  --exclude=/scripts/dialogue \
   --exclude=/scripts/lint \
   --exclude=/scripts/ci/core_guards.sh \
   --exclude=/scripts/ci/robot_overlay.sh \
-  --exclude=/tests/unit/dialog \
   --exclude=/packaging \
   --exclude=/pyproject.toml \
   --exclude=/pytest.ini \
