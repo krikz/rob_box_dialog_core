@@ -15,7 +15,7 @@ import pytest
 from melodies import compose_p
 from rob_box_music import knowledge as kn
 from rob_box_music.diversity import track_history
-from rob_box_music.theme import HOOK_POOL, POOL_HOOKS, match_row, seeded_profile
+from rob_box_music.theme import HOOK_POOL, POOL_HOOKS, WIDE_POOL, WIDE_POOL_HOOKS, match_row, seeded_profile
 
 #: Темы серии приёмки (ADR-0149 §7.1) и ещё одна → строка таблицы.
 THEMES = {
@@ -35,9 +35,12 @@ def test_theme_words_pick_the_row(text, row):
 
 
 def test_unknown_theme_is_pool_not_a_fake_theme():
+    """Пул без находок (#6884 Б5): весь ``HOOK_POOL`` и ``WIDE_POOL_HOOKS`` мелодий широкого пула вперемешку."""
     prof = seeded_profile("бухгалтерский отчёт")
     assert prof.row is None and prof.source == "pool" and prof.theme_hooks == ()
-    assert len(prof.hook_ids) == POOL_HOOKS and set(prof.hook_ids) <= set(HOOK_POOL)
+    assert len(prof.hook_ids) == len(set(prof.hook_ids)) == POOL_HOOKS == len(HOOK_POOL) + WIDE_POOL_HOOKS
+    assert set(HOOK_POOL) <= set(prof.hook_ids) <= set(HOOK_POOL) | set(WIDE_POOL)
+    assert prof.hook_ids[:len(HOOK_POOL)] != HOOK_POOL, "вперемешку, а не 21 первыми"
     lo, hi = kn.STYLES["club"].bpm
     assert lo <= prof.bpm <= hi and prof.mode in kn.STYLES["club"].modes
 
@@ -98,6 +101,27 @@ def test_found_melodies_are_theme_hooks_first():
     assert prof.theme_hooks == prof.hook_ids and set(kn.THEMES["space"].hooks) <= set(prof.hook_ids)
     alone = seeded_profile("терминатор", found=("terminat",))
     assert alone.row is None and alone.hook_ids == alone.theme_hooks == ("terminat",)
+
+
+def test_wide_pool_rotates_with_the_pool_seed_and_keeps_tempo_and_key():
+    """#6884 Б5: другой сет той же фразы (сид пула) — другие мелодии широкого пула; темп, тоника и лад — от темы."""
+    base = seeded_profile("")
+    sets = [seeded_profile("", pool_seed=seed) for seed in range(6)]
+    assert all((p.bpm, p.root, p.mode) == (base.bpm, base.root, base.mode) for p in sets)
+    wide = [set(p.hook_ids) - set(HOOK_POOL) for p in sets]
+    assert len(set().union(*wide)) >= 3 * WIDE_POOL_HOOKS
+    assert seeded_profile("", pool_seed=3) == seeded_profile("", pool_seed=3)
+
+
+def test_wide_pool_is_unique_and_has_no_occasion_or_core_hooks():
+    from rob_box_music.theme import _OCCASION_HOOKS
+    assert len(WIDE_POOL) == len(set(WIDE_POOL)) >= 300
+    assert not set(WIDE_POOL) & (set(HOOK_POOL) | _OCCASION_HOOKS)
+
+
+def test_wide_pool_melodies_are_in_the_local_library(library):
+    """Каждая мелодия широкого пула — в архиве движка (``RtttlLibrary``), как её откроет плеер."""
+    assert len(_melodies(library, WIDE_POOL)) == len(WIDE_POOL)
 
 
 def test_unknown_themes_get_different_pools():

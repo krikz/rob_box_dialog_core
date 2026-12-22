@@ -13,9 +13,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import random
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
 from . import knowledge as kn
@@ -23,12 +25,22 @@ from .works import concept_queries
 
 #: Мелодии строк ``pooled=False`` (праздник, дети): в пул чужих тем не идут, даже из общего пула.
 _OCCASION_HOOKS = frozenset(h for row in kn.THEMES.values() if not row.pooled for h in row.hooks)
-#: Широкий пул хуков темы без находок: мелодии строк ``pooled`` и общего пула без праздничных; сету достаётся
-#: весь (:data:`POOL_HOOKS`) — свежие из него по истории идут первыми (#3399).
+#: Пул хуков темы без находок: мелодии строк ``pooled`` и общего пула без праздничных — сету достаётся весь, свежие
+#: из него по истории идут первыми (#3399).
 HOOK_POOL: Tuple[str, ...] = tuple(h for h in dict.fromkeys((
     *(h for row in kn.THEMES.values() if row.pooled for h in row.hooks), *kn.DEFAULT_HOOKS))
     if h not in _OCCASION_HOOKS)
-POOL_HOOKS = len(HOOK_POOL)
+#: Широкий пул (rob_box_project#6884 Б5: 21 мелодия на все сеты без темы — «одно и то же»): узнаваемые записи архива
+#: RTTTL робота, отбор и критерии — ``data/hook_pool_wide.json`` (``_comment``). Сет без находок берёт к
+#: :data:`HOOK_POOL` ещё :data:`WIDE_POOL_HOOKS` из него — по хешу темы и сиду пула (:func:`seeded_profile`).
+WIDE_POOL: Tuple[str, ...] = tuple(
+    h["name"] for h in json.loads((Path(__file__).resolve().parent / "data" / "hook_pool_wide.json").read_text(
+        encoding="utf-8"))["hooks"] if h["name"] not in _OCCASION_HOOKS and h["name"] not in HOOK_POOL)
+#: Сколько мелодий широкого пула идёт в сет без находок: очередь хуков считает дефект и контур каждой — сотни на
+#: трек на Pi долго, 40 — порядок пула :data:`HOOK_POOL`.
+WIDE_POOL_HOOKS = 40
+#: Хуков в профиле темы без находок.
+POOL_HOOKS = len(HOOK_POOL) + min(WIDE_POOL_HOOKS, len(WIDE_POOL))
 
 
 @dataclass(frozen=True)
@@ -150,14 +162,24 @@ def style_for(*texts: Optional[str]) -> str:
     return kn.DEFAULT_STYLE
 
 
+def pool_hooks(digest: int, pool_seed: Optional[int] = None) -> Tuple[str, ...]:
+    """Хуки сета без находок: весь :data:`HOOK_POOL` и :data:`WIDE_POOL_HOOKS` из :data:`WIDE_POOL`, вперемешку —
+    по хешу темы и ``pool_seed`` (сид сета: другой сет той же фразы — другие 40; ``None`` — только хеш)."""
+    rng = random.Random(f"{digest}:{pool_seed}" if pool_seed is not None else digest)
+    hooks = [*HOOK_POOL, *rng.sample(WIDE_POOL, min(WIDE_POOL_HOOKS, len(WIDE_POOL)))]
+    rng.shuffle(hooks)
+    return tuple(hooks)
+
+
 def seeded_profile(theme_text: str, style: str = kn.DEFAULT_STYLE, found: Sequence[str] = (),
                    exact: bool = False, parts: Sequence[Sequence[str]] = (),
-                   materials: Sequence[str] = ()) -> ThemeProfile:
+                   materials: Sequence[str] = (), pool_seed: Optional[int] = None) -> ThemeProfile:
     """Профиль темы за микросекунды, без сети и LLM; ``found`` — мелодии по словам темы (поиск, лучшие первыми).
     ``exact`` — тема и есть название найденной записи («Twinkle Twinkle Little Star»): строка таблицы тем («star» →
     ``space``) не применяется — ни её хуки, ни темп и лад (#3427). Пустая тема без находок — профиль стиля с пулом
     по хешу. ``parts`` — находки ``found`` по частям темы-перечисления (франшизы в порядке названного). ``materials`` — партитуры по названию
-    (ADR-0154 §3.5): строку таблицы тем не отменяют — темп, лад и строка («интерстеллар» → ``space``, #3463) остаются."""
+    (ADR-0154 §3.5): строку таблицы тем не отменяют — темп, лад и строка («интерстеллар» → ``space``, #3463) остаются.
+    ``pool_seed`` — сид пула хуков темы без находок (:func:`pool_hooks`); темп, тоника и лад от него не зависят."""
     text = " ".join(theme_text.lower().split())
     window = kn.STYLES[style]
     name = None if exact and found else match_row(text)
@@ -173,13 +195,13 @@ def seeded_profile(theme_text: str, style: str = kn.DEFAULT_STYLE, found: Sequen
         mode = row.mode if row.mode in window.modes else window.modes[digest % len(window.modes)]
         row_hooks = row.hooks
     theme_hooks = tuple(dict.fromkeys((*found, *row_hooks)))
-    hooks = theme_hooks or tuple(random.Random(digest).sample(HOOK_POOL, POOL_HOOKS))
+    hooks = theme_hooks or pool_hooks(digest, pool_seed)
     bpm = lo + (digest >> 8) % (hi - lo + 1)
     return ThemeProfile(text, style, bpm, (digest >> 16) % 12, mode, hooks, name, theme_hooks,
                         tuple(tuple(p) for p in parts if p), tuple(dict.fromkeys(materials)),
                         tuple(dict.fromkeys(found)))
 
 
-__all__ = ["HOOK_POOL", "POOL_HOOKS", "ThemeProfile", "match_row", "match_style", "match_style_text", "match_window_text",
+__all__ = ["HOOK_POOL", "POOL_HOOKS", "ThemeProfile", "WIDE_POOL", "WIDE_POOL_HOOKS", "pool_hooks", "match_row", "match_style", "match_style_text", "match_window_text",
            "seeded_profile",
            "style_for", "style_marks"]

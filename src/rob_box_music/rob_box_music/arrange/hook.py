@@ -173,7 +173,9 @@ def _placement(pitches: Sequence[int], shift: int, register: Tuple[int, int],
     Тема целиком сдвигается на ``shift`` плюс октавы — там, где меньше всего нот вне коридора (при равенстве низ
     ≥ :data:`PREFERRED_LOW`, затем начало ближе к ``prev`` — последней ноте предыдущего отрезка, если он есть, иначе
     середина ближе к :data:`TARGET_CENTER`); оставшиеся вне коридора ноты переносятся октавой в коридор — на ту, что
-    ближе к предыдущей ноте (контур мотива сохраняется где можно).
+    ближе к предыдущей ноте (контур мотива сохраняется где можно). Коридор уже октавы, и ноте в нём места нет ни в
+    одной октаве — :class:`HookError` (rob_box_project#6884: тема «O Fortuna» под высоким хуком — коридор темы от низа
+    хука до верха лида — падала ``ValueError`` из ``min``, компоновка трека — ``compose_error``).
     """
     lo, hi = register
     center = (min(pitches) + max(pitches)) / 2
@@ -191,7 +193,10 @@ def _placement(pitches: Sequence[int], shift: int, register: Tuple[int, int],
         m = midi + best
         if not lo <= m <= hi:
             last = placed[-1] if placed else (TARGET_CENTER if prev is None else prev)
-            m = min((m + 12 * k for k in range(-9, 10) if lo <= m + 12 * k <= hi), key=lambda c: abs(c - last))
+            options = [m + 12 * k for k in range(-9, 10) if lo <= m + 12 * k <= hi]
+            if not options:
+                raise HookError(f"коридор {lo}–{hi} уже октавы: ноте {midi} в нём места нет")
+            m = min(options, key=lambda c: abs(c - last))
         placed.append(m)
     return placed, outside(best)
 
