@@ -254,7 +254,8 @@ name = "rob-box-dialog-core"
 # 0.7.219: рисунок баса octoff — оффбит октавами (rob_box_project#6884 Б4): BASS_FIGURES["octoff"] (шаги offbeat, «и» 2-й и 4-й доли октавой выше), bass.octoff; в окнах synthwave и retrowave.
 # 0.7.220: брейк-лупы пака Renardo (rob_box_project#6884 Б2): data/sample_pack_breaks.json, PACK_LOOP_BREAKS — break_1 (114) и jungle_1 (120) у breaks, dnb_2 (164) и Full_Drumloop_01 (174) у dnb, hiphop_1 (102) и jazzhop_1 (138) у lofi; доли файла — по сетке онсетов и бэкбиту; loop_names lofi явный.
 # 0.7.221: лид steeldrum (rob_box_project#6884 Б3): читаемость --clarity 22.12 (атака 25 мс, без хвоста, чистота 0.827, яркость 0.345) — LEAD_CLARITY, SYNTH_PALETTE, NYQUIST_MAX_MIDI 88; в «яркой» семье клуба (вместо keys) и breaks. Роботу нужен steeldrum в CRITICAL_SYNTHS до пина.
-version = "0.7.221"
+# 0.7.222: лиды rhodes, triwave, spark (rob_box_project#6884 Б3): из 32 синтов renardo — --clarity и --sweep lead 22.12; LAYER_MEASURED_DB/LAYER_BANDS/LEAD_CLARITY/SYNTH_PALETTE; rhodes — lofi, jazz (dark/warm), synthwave (bright/warm); triwave — chiptune, synthwave hard; spark — rave dark/hard, breaks hard. Роботу — три синта в CRITICAL_SYNTHS до пина.
+version = "0.7.222"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
