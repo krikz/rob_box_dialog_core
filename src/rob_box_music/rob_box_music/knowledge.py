@@ -777,7 +777,7 @@ __all__ = [
     "SET_TRACK_SECONDS", "THEMES",
     "ThemeRow", "HOOK_KEY_FIT_MIN", "HOOK_DEFECT_PLACES",
     "KICK_PATTERNS", "LEAD_MAX_MIDI", "LEVEL_CEILINGS", "MOOD_ENERGY", "PLAY_SYNTH", "ROLES",
-    "PACK_BREAK_BEATS", "PACK_DRUMS", "PACK_TEXTURES", "RENARDO_DRUMS",
+    "PACK_BREAK_BEATS", "PACK_DRUMS", "PACK_TEXTURES", "PLAY_SAMPLE_DB", "RENARDO_DRUMS", "play_sample_offset_db",
     "APPROACH_MAX_BEATS", "ROOTS", "SAMPLE_CATALOG", "SAMPLE_EDGE_S", "SC_SERVER_RATE_HZ", "AUDIO_CHANNELS", "AUDIO_EDGE_S",
     "AUDIO_DEFAULT_BPM", "SAMPLE_GROUPS", "SAMPLE_PACK_DIR",
     "SAMPLE_ROLES", "SCALES",
@@ -895,6 +895,25 @@ LANE_DB_AT_UNIT: Mapping[str, Mapping[str, float]] = {
 }
 #: Потолок ``amp`` одного слоя (``club_arranger.MAX_LAYER_AMP`` импортирует отсюда).
 MAX_LAYER_AMP = 0.85
+
+#: dB RMS удара ``play(символ, sample=N)`` дефолтного пака в одной рамке (#6884): NRT scsynth 16 кГц образа
+#: voice-assistant (renardo_lib робота), 124 BPM, 8 тактов; хэт ``-`` — оффбит 16-х ``..-.``, ``amp`` 0.14; клэп ``*`` —
+#: доли 2 и 4, ``amp`` 0.24 (22.12.2026, ``arranger_review/scripts/hats_probe.py``). Сэмпл 0 хэта = −73.58 — та же
+#: рамка, что ``LAYER_MEASURED_DB['hats']['offbeat']`` (−74.0). Поправка уровня сэмпла — разница с сэмплом 0
+#: (:func:`play_sample_offset_db`). В таблице — только годные: хэт 1 — середина 0.74 (не звенит), 6 — почти весь
+#: выше 8 кГц файла; клэп 2 — тот же звук, что 0, длиннее (0.92 с).
+PLAY_SAMPLE_DB: Mapping[str, Mapping[int, float]] = {
+    "-": {0: -73.58, 2: -61.56, 3: -67.04, 4: -62.66, 5: -62.13},
+    "*": {0: -54.31, 1: -43.63, 3: -52.26, 4: -44.36, 5: -43.97},
+}
+
+
+def play_sample_offset_db(symbol: str, sample: int) -> float:
+    """Поправка уровня ``play(символ, sample=N)`` против сэмпла 0 (:data:`PLAY_SAMPLE_DB`); символа или сэмпла нет в
+    таблице — 0 (замер модели громкости — на сэмпле 0)."""
+    table = PLAY_SAMPLE_DB.get(symbol, {})
+    return table[sample] - table[0] if sample in table and 0 in table else 0.0
+
 
 #: Вариант модели громкости ударной роли v2: рисунок, ближайший к сетке ``arrange.rhythm`` (хэты — оффбит).
 DRUM_LOUDNESS_KEY: Mapping[str, str] = {"kick": "four_on_floor", "hats": "offbeat", "clap": "clap"}
@@ -1654,6 +1673,9 @@ class Style:
     # Удары файлами паков (ADR-0153 S4): роль → пул ключей :data:`SAMPLE_CATALOG` (бочка — :data:`KICK_SOUNDS`
     # с ``pack`` через ``kick_pool``); роли нет — ``play()`` дефолтного пака Renardo.
     drum_files: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    # Удары ``play()`` дефолтного пака (роли без ``drum_files``, #6884): роль → номера сэмплов символа по сиду трека;
+    # уровень — с поправкой :data:`PLAY_SAMPLE_DB`. Роли нет — сэмпл 0, как до #6884.
+    play_samples: Mapping[str, Tuple[int, ...]] = field(default_factory=dict)
     # Ритмы comping (``arrange.pad.comping``): на такт по кругу — удары ``(шаг 16-х, длина в 16-х)``.
     comp_rhythms: Tuple[Tuple[Tuple[int, int], ...], ...] = ()
     # Ударные (ADR-0153 S5). Бэкбит малого — в секциях этих видов (:func:`section_kind`; клуб — только дропы). Ролл
@@ -2402,6 +2424,9 @@ STYLES: Mapping[str, Style] = {
         blend=_CLUB_BLEND, layer_sections=_CLUB_LAYER_SECTIONS, genre_windows=_CLUB_GENRE_WINDOWS,
         role_level_db=_CLUB_ROLE_LEVEL_DB, duck_roles=_CLUB_DUCK_ROLES, section_lpf=_CLUB_SECTION_LPF,
         lpf_roles=_CLUB_LPF_ROLES, lpf_tail_sections=_CLUB_LPF_TAIL_SECTIONS, stereo=_CLUB_STEREO,
+        # #6884: хэт и клэп клуба — сэмплы ``play('-')``/``play('*')`` по сиду трека (было: сэмпл 0 на все треки; хэт 0 —
+        # самый тихий в папке, ``amp`` на потолке), уровень — :data:`PLAY_SAMPLE_DB`.
+        play_samples={"hats": (0, 2, 3, 4, 5), "clap": (0, 1, 3, 4, 5)},
         # A9′ (низ дропа на роботе ≥ 0.5) + запас в σ остатка модели (0.095 доли на дроп по 133 дропам, #3449):
         # при 0.55 ser7 терял ожидаемый LR дропов (0.64 → 0.56), при 0.6 LR ни в одном сете трёх серий не хуже
         a9_model_low=0.6,

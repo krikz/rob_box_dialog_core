@@ -74,6 +74,8 @@ def _unit(role: str, part: Part) -> Tuple[float, float]:
     kick = kn.kick_of(part.play_symbol, part.sample) if role == "kick" else None
     if kick is not None:
         db += kn.KICK_SOUNDS[kick].loudness_offset_db
+    elif role in kn.DRUM_SYMBOLS:
+        db += kn.play_sample_offset_db(part.play_symbol, part.sample)  # сэмпл ``play()`` не 0 (#6884)
     return db, kn.AMP_EXPONENT.get(option, 1.0)
 
 

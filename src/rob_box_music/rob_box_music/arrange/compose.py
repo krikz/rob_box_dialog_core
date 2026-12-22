@@ -269,13 +269,17 @@ def _breathe(style: kn.Style, motif: Hook, name: str, bars: int, line: Sequence[
 def _drum_sources(style: kn.Style, kick: kn.KickSound, roles: Sequence[str],
                   rng: Optional[random.Random]) -> Dict[str, Tuple[str, int, str]]:
     """``(synth_or_sample, sample, symbol)`` ударной роли: бочка — ``play(символ, sample=N)`` или файл пака
-    (``KickSound.pack``); клэп и хэты — файл пула ``Style.drum_files`` роли по сиду (ADR-0153 S4), иначе ``play()``."""
+    (``KickSound.pack``); клэп и хэты — файл пула ``Style.drum_files`` роли по сиду (ADR-0153 S4), иначе ``play()`` с
+    сэмплом из ``Style.play_samples`` роли по сиду (#6884; нет пула — сэмпл 0)."""
     out = {"kick": (kick.pack, 0, "") if kick.pack else (kn.PLAY_SYNTH, kick.sample, kick.symbol)}
     for role in (r for r in roles if r != "kick"):
         files = style.drum_files.get(role)
+        samples = style.play_samples.get(role)
         out[role] = (kn.PLAY_SYNTH, 0, "")
         if files:
             out[role] = (weighted_pick(list(files), (), rng or random.Random(0)), 0, "")
+        elif samples:
+            out[role] = (kn.PLAY_SYNTH, weighted_pick(list(samples), (), rng or random.Random(0)), "")
     return out
 
 

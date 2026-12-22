@@ -233,7 +233,9 @@ def test_kick_is_a_sample_from_the_style_pool(seed):
     kick = next(k for k in pool if k.sample == track.parts["kick"].sample)
     assert kick.low >= 0.9
     assert {e.sample for e in _events(track)["kick"]} == {f"{kick.symbol}{kick.sample}"}
-    assert {e.sample for e in _events(track)["hats"]} == {"-0"}, "остальные ударные — без sample="
+    hats = track.parts["hats"].sample
+    assert hats in kn.STYLES["club"].play_samples["hats"], "хэт — сэмпл из пула клуба (#6884)"
+    assert {e.sample for e in _events(track)["hats"]} == {f"-{hats}"}
 
 
 def test_validator_guards_the_sidechain():
@@ -249,3 +251,22 @@ def test_validator_guards_the_sidechain():
         validate(replace(track, mix=replace(track.mix, duck=track.mix.duck[1:])))
     with pytest.raises(TrackError, match="parts.kick.sample"):
         validate(replace(track, parts={**track.parts, "kick": replace(track.parts["kick"], sample=-1)}))
+
+
+def test_club_hats_and_clap_take_a_play_sample_from_the_pool_with_its_level():
+    """#6884: хэт и клэп клуба — сэмпл ``play()`` из ``Style.play_samples`` по сиду (было: сэмпл 0 на все треки); уровень
+    роли тот же — ``amp`` с поправкой :data:`knowledge.PLAY_SAMPLE_DB` (сэмпл громче — ``amp`` меньше)."""
+    club = kn.STYLES["club"]
+    used = set()
+    for seed in SEEDS:
+        track = _track(seed)
+        part = track.parts["hats"]
+        used.add(part.sample)
+        offset = kn.play_sample_offset_db("-", part.sample)
+        base = replace(part, sample=0)
+        if mix.level_amp("hats", base) < kn.MAX_LAYER_AMP and mix.level_amp("hats", part) < kn.MAX_LAYER_AMP:
+            assert mix.level_amp("hats", part) == pytest.approx(mix.level_amp("hats", base) * 10 ** (-offset / 20))
+    assert used <= set(club.play_samples["hats"]) and len(used) >= 3, used
+    assert set(club.play_samples["hats"]) <= set(kn.PLAY_SAMPLE_DB["-"])
+    assert set(club.play_samples["clap"]) <= set(kn.PLAY_SAMPLE_DB["*"])
+    assert kn.play_sample_offset_db("-", 0) == 0.0 and kn.play_sample_offset_db("-", 99) == 0.0
