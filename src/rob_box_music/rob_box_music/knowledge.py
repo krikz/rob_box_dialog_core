@@ -1670,6 +1670,9 @@ class Style:
     # ``None`` — общие :data:`HOOK_HARMONY`. Джаз и lo-fi под хук держали один аккорд на весь трек (Тетрис: 96–98 %
     # тактов на тонике, соло 16 тактов на Am9).
     hook_harmony: Optional[HookHarmony] = None
+    # Минимум разных ступеней петли хука из ≥ 4 слотов (#6883, ревью Г2; ``harmony.melody_progression``): кандидаты —
+    # пути Витерби и петли ``progressions`` с поворотами, одна оценка. 1 — без правила (как до #6883).
+    min_loop_chords: int = 1
     # Свинг (ADR-0153 S4): шаги такта, которые опаздывают на ``SetPlan.swing`` доли восьмой (``arrange.rhythm.swing``):
     # у клуба — нечётные 16-е (гоуст-хэты каркасов), у lo-fi — оффбит-восьмые 2/6/10/14 (ratio долгой и короткой
     # восьмой = (1 + swing)/(1 − swing)). Хэты качаются всегда, роли ``swing_roles`` — тоже (ноты — ``offset_ms``).
@@ -2158,6 +2161,7 @@ _LOFI_STYLE = Style(
     progressions=_LOFI_PROGRESSIONS,
     harmonic_dominant=False,  # #3550 Г4: lo-fi держит минорную v (мягкая каденция жанра), остальные — мажорную V
     hook_harmony=CHANGES_HOOK_HARMONY,  # #6883 Г1: смены аккордов, а не тоника на весь трек
+    min_loop_chords=3,  # #6883 Г2: петля хука — не меньше трёх ступеней
     forms=_LOFI_FORMS, opening_form="lofi48", energy_forms=_LOFI_ENERGY_FORMS, blend=_CLUB_BLEND,
     # Брейк-луп пака (роль ``loop``, нарезка восьмыми по порядку — ``chop``, ``tempo=`` растягивает под темп сета) в
     # петлях :data:`_LOFI_BREAK_SECTIONS`; шипение пластинки (роль ``fx`` из подложек ``texture``) — каждый такт всей
@@ -2301,6 +2305,7 @@ _ROCK_SECTION_LPF: Mapping[str, Tuple[float, float]] = {"outro_tail": (LPF_TOP_H
 _ROCK_WINDOW = _ROCK_GENRE_WINDOWS["classic"]
 _ROCK_STYLE = Style(
     synth_fit=0.0,  # ADR-0158 §3.2: вердикт Шифу 13.10 «не рок, а какой-то калл», #3597
+    min_loop_chords=3,  # #6883 Г2: петля хука — не меньше трёх ступеней
     bpm=_ROCK_WINDOW.bpm, swing=(0.0, 0.02), modes=("minor", "mixolydian"),
     kick_pool=_ROCK_WINDOW.kick_pool, looks=_ROCK_WINDOW.looks, kits=_ROCK_KITS,
     registers={"bass": (36, 52), "pad": (43, 67), "lead": (55, 84)},
@@ -2417,6 +2422,7 @@ _JAZZ_STYLE = Style(
     synth_fit=0.3,  # ADR-0158 §3.2: не принимался Шифу на слух — ADR-0158 §3.2
     bpm=_JAZZ_WINDOW.bpm, swing=(0.20, 0.25), modes=("major", "dorian", "minor"),
     hook_harmony=CHANGES_HOOK_HARMONY,  # #6883 Г1: ii–V–I под хук, а не один аккорд на весь трек
+    min_loop_chords=3,  # #6883 Г2: петля хука — не меньше трёх ступеней (ii–V–I, обороты)
     kick_pool=_JAZZ_WINDOW.kick_pool, looks=_JAZZ_LOOKS, kits=_JAZZ_KITS,
     registers={"bass": (28, 50), "pad": (46, 72), "lead": (60, 86)},
     timbres=_JAZZ_TIMBRES, default_timbre="warm", bass_figures=_JAZZ_WINDOW.bass_figures,
@@ -2492,6 +2498,7 @@ STYLES: Mapping[str, Style] = {
     ),
     # ADR-0153 S2: поля стиля — первое окно, как у клуба и рейва.
     "synthwave": Style(
+        min_loop_chords=3,  # #6883 Г2: петля хука — не меньше трёх ступеней
         bpm=_SYNTHWAVE_GENRE_WINDOWS["synthwave"].bpm, kick_pool=_SYNTHWAVE_GENRE_WINDOWS["synthwave"].kick_pool,
         bass_figures=_SYNTHWAVE_GENRE_WINDOWS["synthwave"].bass_figures,
         pad_figures=_SYNTHWAVE_GENRE_WINDOWS["synthwave"].pad_figures, **_SYNTHWAVE_FIELDS),

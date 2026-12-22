@@ -287,3 +287,20 @@ def test_style_hook_harmony_changes_chords_more_often_for_jazz_and_lofi():
              + bar(79, 72, 69, 76, start=12))
     assert harmony.viterbi(A_MINOR, notes, 4.0, 4, ring=True) == (0, 0, 0, 0)
     assert harmony.viterbi(A_MINOR, notes, 4.0, 4, ring=True, hh=kn.CHANGES_HOOK_HARMONY) == (0, 4, 0, 4)
+
+
+def test_path_score_is_the_viterbi_measure_and_min_loop_chords_varies_the_loop():
+    """#6883 Г2: ``path_score`` — та же оценка, что у Витерби (лучший путь — та же сумма); ``min_chords`` 3 у петли из 4
+    слотов даёт ≥ 3 разных ступени, если такой кандидат есть (пути Витерби или петли стиля с поворотами), а без правила
+    ничего не меняет. Стили: jazz, lofi, rock, synthwave — 3, остальные — без правила."""
+    # до мажор, мелодия из перебора: без правила — ii на все четыре такта, с правилом — I ii ii V (петля джаза)
+    notes = (bar(65, 71, 60, 67) + bar(62, 72, 65, 72, start=4) + bar(65, 62, 71, 64, start=8)
+             + bar(65, 67, 62, 64, start=12))
+    loops = kn.STYLES["jazz"].progressions
+    best_score, best = harmony.paths(C, notes, 4.0, 4, ring=True, progressions=loops)[0]
+    assert harmony.path_score(C, notes, 4.0, best, ring=True, progressions=loops) == pytest.approx(best_score)
+    plain = harmony.melody_progression(C, notes, 4.0, 4, ring=True, progressions=loops)
+    assert plain == harmony.melody_progression(C, notes, 4.0, 4, ring=True, progressions=loops, min_chords=1)
+    varied = harmony.melody_progression(C, notes, 4.0, 4, ring=True, progressions=loops, min_chords=3)
+    assert plain == (1, 1, 1, 1) and varied == (0, 1, 1, 4), (plain, varied)
+    assert {s for s, st in kn.STYLES.items() if st.min_loop_chords == 3} == {"jazz", "lofi", "rock", "synthwave"}

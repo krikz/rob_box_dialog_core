@@ -523,15 +523,62 @@ def _author_chords(material: ScoreMaterial, key: Key, spans: Sequence[Optional[C
     return out
 
 
+def path_score(key: Key, notes: Sequence[PitchEvent], chord_beats: float, degrees: Sequence[int], *,
+               ring: bool = False, progressions: Iterable[Sequence[int]] = (), hh: Optional[kn.HookHarmony] = None,
+               table: Optional[Table] = None) -> float:
+    """Оценка пути ``degrees`` той же мерой, что у Витерби (:func:`paths`): ``melody_weight`` × эмиссия + log P старта
+    и переходов (петля — со стыком «последний → первый»); ступень, которую Витерби не берёт (:func:`unresolved_dims`),
+    и уменьшённое не перед разрешением — ``-inf``. Нужна, чтобы сравнить с путями Витерби петлю стиля (#6883 Г2)."""
+    table = table or transition_table(key.mode)
+    w = (hh or kn.HOOK_HARMONY).melody_weight
+    if not degrees or any(d in unresolved_dims(key) for d in degrees):
+        return -math.inf
+    rows = _emissions(key, notes, chord_beats, len(degrees))
+    logs = _log_matrix(table, progressions, hh)
+    dims = diminished(key)
+    moves = list(zip(degrees, degrees[1:])) + ([(degrees[-1], degrees[0])] if ring and len(degrees) > 1 else [])
+    if any(a in dims and b != kn.DIM_RESOLUTION for a, b in moves):
+        return -math.inf
+    return (math.log(table["start"][degrees[0]]) + sum(w * rows[i][d][0] for i, d in enumerate(degrees))
+            + sum(logs[a][b] for a, b in moves))
+
+
+def _loop_candidates(progressions: Iterable[Sequence[int]], slots: int) -> List[Tuple[int, ...]]:
+    """Петли стиля по кругу на ``slots`` слотов, со всеми поворотами (#6883 Г2)."""
+    out = []
+    for p in progressions:
+        for r in range(len(p)):
+            out.append(tuple(p[(r + i) % len(p)] for i in range(slots)))
+    return list(dict.fromkeys(out))
+
+
+def _varied(key: Key, notes: Sequence[PitchEvent], chord_beats: float, found: Sequence[Path],
+            progressions: Iterable[Sequence[int]], hh: Optional[kn.HookHarmony], min_chords: int) -> List[Path]:
+    """Петли не меньше чем из ``min_chords`` разных ступеней (#6883 Г2), от лучшей: пути Витерби ``found`` и петли
+    стиля со всеми поворотами (:func:`_loop_candidates`), оценка — :func:`path_score`; пусто — годных нет."""
+    slots = len(found[0][1]) if found else 0
+    progressions = list(progressions)
+    varied = [sp for sp in found if len(set(sp[1])) >= min_chords]
+    varied += [(path_score(key, notes, chord_beats, d, ring=True, progressions=progressions, hh=hh), d)
+               for d in _loop_candidates(progressions, slots) if len(set(d)) >= min_chords]
+    return sorted({d: (s, d) for s, d in varied if s > -math.inf}.values(), key=lambda sp: (-sp[0], sp[1]))
+
+
 def melody_progression(key: Key, notes: Sequence[PitchEvent], chord_beats: float, slots: int, *,
                        ring: bool = False, progressions: Iterable[Sequence[int]] = (), recent: Sequence[str] = (),
-                       rng: Optional[random.Random] = None, hh: Optional[kn.HookHarmony] = None) -> Tuple[int, ...]:
+                       rng: Optional[random.Random] = None, hh: Optional[kn.HookHarmony] = None,
+                       min_chords: int = 1) -> Tuple[int, ...]:
     """Ступени слотов под мелодию без аккордов автора (хук и тема RTTTL, мотив; ADR-0154 PR-7, аудит Ф1):
     :func:`paths` по выученной таблице лада, ``ring`` — петля хука (стык «последний → первый» в оценке).
     ``recent`` — прогрессии прошлых треков (свежие первыми): путь, сыгранный ``PROGRESSION_CAP`` раз за
     ``PROGRESSION_LOOKBACK``, не берётся, пока есть другой (A13); ничья лучших — ``diversity.weighted_pick`` сидом.
-    Лад не семиступенный — ``ValueError``. ``hh`` — числа гармонии стиля (#6883 Г1)."""
+    Лад не семиступенный — ``ValueError``. ``hh`` — числа гармонии стиля (#6883 Г1). ``min_chords`` (#6883 Г2,
+    ``Style.min_loop_chords``) — у петли из ≥ 4 слотов не меньше стольких разных ступеней: кандидаты — пути Витерби и
+    петли стиля со всеми поворотами (:func:`_loop_candidates`), оценка одна (:func:`path_score`); годных нет — как без
+    правила."""
     found = paths(key, notes, chord_beats, slots, ring=ring, progressions=progressions, hh=hh)
+    if ring and slots >= 4 and min_chords > 1:
+        found = _varied(key, notes, chord_beats, found, progressions, hh, min_chords) or found
     window = list(recent)[:PROGRESSION_LOOKBACK]
     allowed = [sp for sp in found if window.count(progression_name(sp[1])) < PROGRESSION_CAP] or found
     top = {progression_name(p): p for score, p in allowed if score == allowed[0][0]}
@@ -574,6 +621,6 @@ def voice_chain(style: kn.Style, key: Key, degrees: Sequence[AnyChord], register
 __all__ = ["AnyChord", "CADENCE_MIN_P", "COMMON_TONES_MIN", "ChordSym", "PROGRESSION_CAP", "PROGRESSION_LOOKBACK",
            "PROGRESSION_SKIPPED", "PROGRESSION_WINDOW", "author_chord", "chord_pcs", "diminished", "fit_progression",
            "from_material", "harmonic_dominants", "material_beat", "material_chords", "material_slots",
-           "melody_progression", "NATURAL_SEVENTH_SHARE", "pad_chords",
+           "melody_progression", "NATURAL_SEVENTH_SHARE", "pad_chords", "path_score",
            "paths", "progression_name", "qualify", "qualities", "strong_b9", "sym", "table_mode", "transfer_b9",
            "transition_table", "unresolved_dims", "viterbi", "voice_chain", "voicings"]
