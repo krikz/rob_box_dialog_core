@@ -552,6 +552,18 @@ def _loop_candidates(progressions: Iterable[Sequence[int]], slots: int) -> List[
     return list(dict.fromkeys(out))
 
 
+def _varied(key: Key, notes: Sequence[PitchEvent], chord_beats: float, found: Sequence[Path],
+            progressions: Iterable[Sequence[int]], hh: Optional[kn.HookHarmony], min_chords: int) -> List[Path]:
+    """Петли не меньше чем из ``min_chords`` разных ступеней (#6883 Г2), от лучшей: пути Витерби ``found`` и петли
+    стиля со всеми поворотами (:func:`_loop_candidates`), оценка — :func:`path_score`; пусто — годных нет."""
+    slots = len(found[0][1]) if found else 0
+    progressions = list(progressions)
+    varied = [sp for sp in found if len(set(sp[1])) >= min_chords]
+    varied += [(path_score(key, notes, chord_beats, d, ring=True, progressions=progressions, hh=hh), d)
+               for d in _loop_candidates(progressions, slots) if len(set(d)) >= min_chords]
+    return sorted({d: (s, d) for s, d in varied if s > -math.inf}.values(), key=lambda sp: (-sp[0], sp[1]))
+
+
 def melody_progression(key: Key, notes: Sequence[PitchEvent], chord_beats: float, slots: int, *,
                        ring: bool = False, progressions: Iterable[Sequence[int]] = (), recent: Sequence[str] = (),
                        rng: Optional[random.Random] = None, hh: Optional[kn.HookHarmony] = None,
@@ -566,11 +578,7 @@ def melody_progression(key: Key, notes: Sequence[PitchEvent], chord_beats: float
     правила."""
     found = paths(key, notes, chord_beats, slots, ring=ring, progressions=progressions, hh=hh)
     if ring and slots >= 4 and min_chords > 1:
-        varied = [sp for sp in found if len(set(sp[1])) >= min_chords]
-        varied += [(path_score(key, notes, chord_beats, d, ring=True, progressions=progressions, hh=hh), d)
-                   for d in _loop_candidates(progressions, slots) if len(set(d)) >= min_chords]
-        varied = sorted({d: (s, d) for s, d in varied if s > -math.inf}.values(), key=lambda sp: (-sp[0], sp[1]))
-        found = varied or found
+        found = _varied(key, notes, chord_beats, found, progressions, hh, min_chords) or found
     window = list(recent)[:PROGRESSION_LOOKBACK]
     allowed = [sp for sp in found if window.count(progression_name(sp[1])) < PROGRESSION_CAP] or found
     top = {progression_name(p): p for score, p in allowed if score == allowed[0][0]}
