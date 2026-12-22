@@ -71,7 +71,8 @@ from . import bass, harmony, hook as hooks, lead, mix, pad, rhythm, samples
 #: bar_chords, synth, register) -> Part``; мотив лида без хука — ``(style, key, rng) -> ноты``.
 BASS_GENERATORS: Mapping[str, Callable[..., Part]] = {
     "offbeat": bass.offbeat, "rolling8": bass.rolling8, "broken": bass.broken, "acid16": bass.acid16,
-    "octave8": bass.octave8, "reese": bass.reese, "pops": bass.pops, "walking": bass.walking, "riff": bass.riff}
+    "octave8": bass.octave8, "reese": bass.reese, "pops": bass.pops, "octoff": bass.octoff, "walking": bass.walking,
+    "riff": bass.riff}
 PAD_GENERATORS: Mapping[str, Callable[..., Part]] = {
     "pumped16": pad.pumped16, "held": pad.held, "stabs": pad.stabs, "arp": pad.arp, "arp8": pad.arp8,
     "comping": pad.comping, "power_chords": pad.power_chords}

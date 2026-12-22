@@ -208,6 +208,13 @@ def offbeat(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], 
     return _part("offbeat", style, key, bar_chords, synth, register, tones)
 
 
+def octoff(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
+           register: Tuple[int, int], tones: Tones = None) -> Part:
+    """Оффбит октавами (#6884 Б4): «и» каждой доли, полдоли, тоника и октава по очереди (октава — если влезает в
+    регистр); уровень ставит ``arrange.mix``."""
+    return _part("octoff", style, key, bar_chords, synth, register, tones)
+
+
 def rolling8(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
              register: Tuple[int, int], tones: Tones = None) -> Part:
     """Ролл тоникой на «и» и «а» каждой доли по тактам формы ``bar_chords``; уровень ставит ``arrange.mix``."""
@@ -552,5 +559,5 @@ def against_lead(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chor
 
 
 __all__ = ["ANCHORS", "BassTone", "RIFF_EIGHTHS", "ROOT_TONE", "WALK_TONES", "acid16", "against_lead", "bar_notes", "broken",
-           "DEVELOP_KINDS", "DEVELOP_MIN_LEAP", "WALKUP_KINDS", "WALKUP_PHRASE", "develop", "figure_bass", "material_tones", "note_beats", "octave8", "offbeat", "perfect_fifth", "riff", "rolling8",
+           "DEVELOP_KINDS", "DEVELOP_MIN_LEAP", "WALKUP_KINDS", "WALKUP_PHRASE", "develop", "figure_bass", "material_tones", "note_beats", "octave8", "octoff", "offbeat", "perfect_fifth", "riff", "rolling8",
            "walking", "walkup_bars"]
