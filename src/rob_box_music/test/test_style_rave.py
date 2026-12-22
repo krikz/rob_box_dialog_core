@@ -155,8 +155,9 @@ def test_reasoner_cannot_switch_the_style_inside_a_set():
 def _combinations():
     for family, figure in itertools.product(RAVE.timbres, ("pumped16", "held", "stabs")):
         pads = [s for s in RAVE.timbres[family]["pad"] if kn.PAD_FIGURES[figure].long_tails or mix.sustains_to_sus(s)]
+        # рисунки окон рейва и ``reese`` (#3550: проверялся здесь со всеми); ``broken``/``pops`` — рисунки breaks (#6884)
         for pad, bass, bass_figure in itertools.product(pads, RAVE.timbres[family]["bass"], kn.BASS_FIGURES):
-            if bass_figure != "broken" and mix.bass_pair_ok(bass_figure, bass):
+            if bass_figure not in ("broken", "pops") and mix.bass_pair_ok(bass_figure, bass):
                 yield family, figure, pad, bass, bass_figure
 
 

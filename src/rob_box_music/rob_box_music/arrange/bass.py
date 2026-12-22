@@ -277,6 +277,13 @@ def reese(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], sy
     return _part("reese", style, key, bar_chords, synth, register, tones)
 
 
+def pops(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
+         register: Tuple[int, int], tones: Tones = None) -> Part:
+    """Фанковый бас ``breaks`` (#6884, ревью Б3): синкопы на шагах 3, 6, 9, 14, 15 мимо ломаной бочки, 3-я и 5-я ноты —
+    октавные «попы»; уровень ставит ``arrange.mix``."""
+    return _part("pops", style, key, bar_chords, synth, register, tones)
+
+
 def octave8(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
             register: Tuple[int, int], tones: Tones = None) -> Part:
     """8-битный бас: восемь нот на «и» и «а» каждой доли, «а» — октавой выше (если влезает в регистр); только синтом

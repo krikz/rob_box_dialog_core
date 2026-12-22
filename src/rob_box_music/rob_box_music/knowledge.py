@@ -1251,6 +1251,10 @@ BASS_FIGURES: Mapping[str, BassFigure] = {
     # бочки следующего такта (1¼ доли) — гул под брейком, а не короткие удары ``broken`` (у breaks и dnb был один
     # рисунок — офлайн-S7 20.12 сливал эти стили сильнее всех пар).
     "reese": BassFigure(steps=(2, 11), fifth_last=True, lengths=(8, 5)),
+    # #6884 (ревью аранжировщика Б3): второй рисунок breaks — фанковые синкопы с октавными «попами» (ноты на «а» 1-й,
+    # «и» 2-й, «е» 3-й, «и» и «а» 4-й доли; 3-я и 5-я — октавой выше): мимо ломаной бочки (0, 2, 10, 13) и бочки
+    # пика (0, 8), ни одной ноты на доле. Звучит 2 доли на такт — как ``broken`` (2½), а не вдвое меньше.
+    "pops": BassFigure(steps=(3, 6, 9, 14, 15), fifth_last=False, accents=(3, 2, 3, 2, 3), lift=(2, 4)),
 }
 #: Рисунок баса ↔ синт (ADR-0152 PR-9, одна таблица): рисунок из таблицы звучит только перечисленными синтами, а
 #: синт из таблицы — только рисунками, которые его называют (``arrange.mix.bass_pair_ok``). ``tb303`` держит низ на
@@ -1930,8 +1934,10 @@ _DNB_LOOKS: Tuple[Tuple[int, Look], ...] = (
 #: Бочки (#3550) — свои пака: breaks — плотные ``heavy``/``fat``, dnb — тугие ``tek``/``sone`` (клубные ``techno``/
 #: ``garage``/``house``/``deep`` делали трек 1 breaks и клуба одинаковым по бочке).
 _BREAKS_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
-    "breakbeat": GenreWindow((128, 136), ("heavy", "fat"), _BREAKS_LOOKS, ("broken",), ("held", "stabs", "stabs")),
-    "bigbeat": GenreWindow((132, 140), ("fat", "heavy"), _BREAKS_LOOKS, ("broken",), ("stabs", "held")),
+    # #6884: у breaks два рисунка баса — ``broken`` и фанковый ``pops`` (было: один на весь стиль)
+    "breakbeat": GenreWindow((128, 136), ("heavy", "fat"), _BREAKS_LOOKS, ("broken", "pops"),
+                             ("held", "stabs", "stabs")),
+    "bigbeat": GenreWindow((132, 140), ("fat", "heavy"), _BREAKS_LOOKS, ("pops", "broken"), ("stabs", "held")),
 }
 _DNB_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
     # #3550: бас dnb — тянущийся ``reese`` под бочку half-time; ломаный ``broken`` — у breaks (в джангле — вторым)
