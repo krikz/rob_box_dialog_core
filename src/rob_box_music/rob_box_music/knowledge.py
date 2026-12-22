@@ -348,6 +348,15 @@ LEAD_CLARITY: Mapping[str, LeadClarity] = {
     # ``tubularbell``/``bell``/``creep``. Повторный замер старых строк тем же харнессом — в пределах: ``varsaw``
     # 65/0/0.972/0.354 (то же), ``viola`` 40/0/0.871/0.555, ``kalimba`` 5/1183/0.998/0.018.
     "steeldrum": LeadClarity(25.0, 0.0, 0.827, 0.345),
+    # 22.12 (#6884 Б3, второй заход): 32 синта renardo из «отправлено, без подтверждения» Sound Pi — сначала
+    # ``--clarity`` при ``amp`` 0.5, прошедшие — ``--sweep lead`` (:data:`LAYER_MEASURED_DB`) и повтор ``--clarity`` на
+    # цели роли. Прошли: ``rhodes`` (Pulse через ``BLowPass4`` по огибающей — электропиано mda), ``triwave`` (пила и
+    # треугольник октавой выше), ``spark`` (затухающая пила ±0.2 %), ``tworgan`` (тон-колёсный орган, но тише цели —
+    # не взят). Не прошли: ``fmrhodes``/``harp``/``nylon``/``xylophone``/колокола (хвост 230–1590 мс), ``moogpluck``/
+    # ``mpluck``/``ssaw``/``rlead``/``chipsy``/``star`` (чистота < 0.8), ``sine``/``vinsine`` (тусклые), органы
+    # ``borgan``/``donorgan`` (хвост), ``rsaw``/``linesaw``/``soft``/``glass`` (атака); ``sosbell`` не компилируется.
+    "rhodes": LeadClarity(0.0, 0.0, 0.999, 0.665), "triwave": LeadClarity(5.0, 87.7, 1.0, 0.795),
+    "spark": LeadClarity(5.0, 92.7, 0.972, 0.206),
 }
 #: Пороги читаемости темы (ADR-0153 §2.4). Атака — щелчок ноты, а не нарастание; хвост — не длиннее 16-й при 132 BPM
 #: (114 мс): восьмые темы не перекрываются; чистота — без хоруса-размазни; яркость — доля 1–4 кГц выше самого
@@ -398,7 +407,9 @@ SYNTH_PALETTE: Mapping[str, Tuple[str, ...]] = {
              "strangerarp", "saw", "pulse", "varsaw",
              # rob_box_project#6884 Б3: стил-пэн «яркой» семьи (замер громкости 05.10 — :data:`LAYER_MEASURED_DB`,
              # читаемость 22.12 — :data:`LEAD_CLARITY`; досылка ``CRITICAL_SYNTHS`` робота)
-             "steeldrum"),
+             "steeldrum",
+             # #6884 Б3, второй заход (громкость и читаемость 22.12; досылка ``CRITICAL_SYNTHS`` робота)
+             "rhodes", "triwave", "spark"),
     "bass": ("bass", "retrobass", "dub", "jbass", "wobblebass", "subbass", "tb303",
              # ADR-0153 S2: 8-битный бас chiptune (``octave8``)
              "pulse"),
@@ -848,7 +859,11 @@ LAYER_MEASURED_DB: Mapping[str, Tuple[float, Mapping[str, float]]] = {
                     "epiano": -51.6, "kalimba": -52.0, "cs80lead": -52.2, "orient": -52.8, "hoover": -53.3,
                     "eoboe": -53.6, "pulse": -53.9, "fuzz": -55.4, "organ2": -56.5, "steeldrum": -57.7,
                     "soprano": -57.8, "keys": -58.8, "saw": -58.8, "creep": -62.9, "rave": -64.9, "varsaw": -66.1,
-                    "bell": -67.3, "sitar": -69.2, "viola": -71.5, "flute": -72.5, "square": -72.5}),
+                    "bell": -67.3, "sitar": -69.2, "viola": -71.5, "flute": -72.5, "square": -72.5,
+                    # 22.12 (rob_box_project#6884 Б3, ``loudness_nrt_v2.py --sweep lead``, рамка 29.09, образ голоса
+                    # Lyrical amd64, scsynth NRT 16 кГц): лиды renardo, прошедшие ``--clarity``; разброс по 5 тоникам
+                    # 0.03–0.17 дБ. ``tworgan`` (−61.87) читаем, но на потолке ``amp`` до цели лида не достаёт — не взят
+                    "rhodes": -54.54, "triwave": -46.86, "spark": -53.01}),
     # 20.12 (rob_box_project#6593, ``loudness_nrt_v2.py --sweep bass bass jbass``, рамка 29.09, образ голоса Lyrical,
     # scsynth NRT 16 кГц): ``bass`` и ``jbass`` — на высоте нот (``oct`` + :data:`SYNTH_OCTAVE_DROP`), как их играет
     # рендер. Было на опущенной на две октавы высоте: −24.4 и −32.9 (харнесс без подъёма повторил: −24.34 / −32.87).
@@ -894,6 +909,8 @@ LAYER_BANDS: Mapping[str, Mapping[str, Tuple[float, float, float]]] = {
         "creep": (0.002, 0.578, 0.42), "rave": (0.037, 0.813, 0.15), "varsaw": (0.0, 0.99, 0.01),
         "bell": (0.009, 0.51, 0.481), "sitar": (0.002, 0.868, 0.13), "viola": (0.0, 0.844, 0.156),
         "flute": (0.253, 0.673, 0.074), "square": (0.0, 0.983, 0.017),
+        # 22.12, #6884 Б3 (тот же замер — :data:`LAYER_MEASURED_DB`)
+        "rhodes": (0.0, 0.979, 0.021), "triwave": (0.0, 0.996, 0.004), "spark": (0.0, 0.977, 0.023),
     },
     "bass": {
         # ``bass`` и ``jbass`` — полосы на опущенной высоте (до rob_box_project#6593). На высоте нот замер 20.12 даёт
@@ -1815,8 +1832,9 @@ _RAVE_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
 #: синтом», S7 08.10), а пилы и квадраты стэбами (``saw``/``pulse``/``strings`` — замеренные в роли пэда, без хвоста):
 #: рейв ярче и жёстче клуба серединой. ``blip`` (два голоса вширь, :data:`SYNTH_STEREO`) снят — рейв узкий.
 _RAVE_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
-    "dark": {"lead": ("saw", "brass", "arpy"), "bass": ("subbass", "jbass", "tb303"), "pad": ("saw", "strings")},
-    "hard": {"lead": ("saw", "brass", "arpy"), "bass": ("wobblebass", "jbass", "tb303"), "pad": ("saw", "pulse")},
+    # #6884 Б3: ``spark`` — затухающая пила (стэб-лид рейва)
+    "dark": {"lead": ("saw", "brass", "arpy", "spark"), "bass": ("subbass", "jbass", "tb303"), "pad": ("saw", "strings")},
+    "hard": {"lead": ("saw", "brass", "arpy", "spark"), "bass": ("wobblebass", "jbass", "tb303"), "pad": ("saw", "pulse")},
     "bright": {"lead": ("saw", "arpy", "orient"), "bass": ("jbass", "subbass", "tb303"), "pad": ("pulse", "strings")},
     "warm": {"lead": ("saw", "brass", "pluck"), "bass": ("jbass", "subbass", "tb303"), "pad": ("strings", "saw")},
 }
@@ -1877,11 +1895,12 @@ _SYNTHWAVE_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
 _SYNTHWAVE_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
     "dark": {"lead": ("saw", "keys", "brass"), "bass": ("subbass", "jbass"),
              "pad": ("strangerpulsepad", "warmpad", "strings")},
-    "hard": {"lead": ("saw", "brass"), "bass": ("jbass", "subbass"),
+    # #6884 Б3: ``triwave`` (пила с треугольником) в «жёсткой», ``rhodes`` (электропиано 80-х) в «яркой» и «тёплой»
+    "hard": {"lead": ("saw", "brass", "triwave"), "bass": ("jbass", "subbass"),
              "pad": ("strangerpulsepad", "pulse")},
-    "bright": {"lead": ("brass", "keys"), "bass": ("bass", "jbass"),
+    "bright": {"lead": ("brass", "keys", "rhodes"), "bass": ("bass", "jbass"),
                "pad": ("warmpad", "strings", "pulse")},
-    "warm": {"lead": ("keys", "saw", "brass"), "bass": ("bass", "jbass", "subbass"),
+    "warm": {"lead": ("keys", "saw", "brass", "rhodes"), "bass": ("bass", "jbass", "subbass"),
              "pad": ("warmpad", "strangerpulsepad", "strings")},
 }
 #: Каркасы synthwave (#3550) — редкие: хэт только на «и» доли (``glide``) и подхват последней 16-й (``lift``); #6884 Б4 —
@@ -1942,7 +1961,8 @@ _CHIPTUNE_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
 #: :data:`SYNTH_STEREO`, а 8-бит моно; ``saw`` — у рейва), пэд-арпеджио ``square``/``pulse``, бас ``pulse`` октавами
 #: (рисунок ``octave8`` вдвое чаще) или ``bass``/``jbass`` оффбитом (``subbass`` — суб клуба).
 _CHIPTUNE_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
-    family: {"lead": ("pulse", "orient"), "bass": ("pulse", "bass", "jbass"), "pad": ("square", "pulse")}
+    # #6884 Б3: ``triwave`` — треугольник октавой выше, как канал треугольника приставки
+    family: {"lead": ("pulse", "orient", "triwave"), "bass": ("pulse", "bass", "jbass"), "pad": ("square", "pulse")}
     for family in ("dark", "hard", "bright", "warm")
 }
 #: Каркасы chiptune (#3550): хэт-щелчок на каждой 16-й — с акцентом на доле (``chip16``) или через 16-ю (``chiptick``):
@@ -2016,7 +2036,7 @@ _DNB_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
 #: в паре breaks–dnb один бас звучал в 4 треках из 6 офлайн-рендера 20.12.
 _BREAKBEAT_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
     "dark": {"lead": ("pluck", "keys"), "bass": ("jbass", "bass"), "pad": ("space", "sinepad")},
-    "hard": {"lead": ("pluck", "orient"), "bass": ("jbass", "bass"), "pad": ("sinepad", "space")},
+    "hard": {"lead": ("pluck", "orient", "spark"), "bass": ("jbass", "bass"), "pad": ("sinepad", "space")},
     "bright": {"lead": ("pluck", "orient", "keys", "steeldrum"), "bass": ("bass", "jbass"), "pad": ("sinepad", "space")},
     "warm": {"lead": ("pluck", "keys"), "bass": ("bass", "jbass"), "pad": ("space", "sinepad")},
 }
@@ -2151,7 +2171,8 @@ _LOFI_KITS: Mapping[str, Mapping[str, str]] = {
 #: бас — ``bass``/``jbass`` с гармониками (``subbass``-синус в итерации 1 на колонках робота не читался: судья «бас
 #: пропадает», ноты 35–49). Семьи тем одинаковы: лицо стиля — клавиши и мягкий низ.
 _LOFI_FAMILY: Mapping[str, Tuple[str, ...]] = {
-    "lead": ("keys", "pluck"), "bass": ("bass", "jbass"), "pad": ("rhpiano",)}
+    # #6884 Б3: и ``rhodes`` (электропиано mda, читаемость и громкость — 22.12)
+    "lead": ("keys", "pluck", "rhodes"), "bass": ("bass", "jbass"), "pad": ("rhpiano",)}
 _LOFI_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
     family: _LOFI_FAMILY for family in ("dark", "hard", "bright", "warm")}
 #: Септаккорды ii–V–I и соседи по ступеням — априорный бонус Витерби под мелодию (аккорд на такт, ``HOOK_HARMONY``).
@@ -2434,10 +2455,11 @@ _JAZZ_KITS: Mapping[str, Mapping[str, str]] = {
 #: на потолке ``amp`` −28 дБ — цель −39 достаёт). ``jbass`` снят: на роботе тише модели на 6.5 дБ (``BASS_ROBOT_DB``),
 #: а A9-модель джаза бас не поднимает — раунд 2 #3549 (``sinepad``/``brass``/``jbass``) дал низ 0.04 при 0.25 у ``bass``.
 _JAZZ_TIMBRES: Mapping[str, Mapping[str, Tuple[str, ...]]] = {
-    "dark": {"lead": ("brass", "keys"), "bass": ("bass", "subbass"), "pad": ("sinepad", "space")},
+    # #6884 Б3: ``rhodes`` — электропиано в «тёмной» и «тёплой» (на потолке ``amp`` −44.9 при цели лида −45)
+    "dark": {"lead": ("brass", "keys", "rhodes"), "bass": ("bass", "subbass"), "pad": ("sinepad", "space")},
     "hard": {"lead": ("brass", "arpy", "keys"), "bass": ("bass", "subbass"), "pad": ("sinepad", "ambi")},
     "bright": {"lead": ("keys", "pluck", "brass"), "bass": ("bass", "subbass"), "pad": ("ambi", "sinepad")},
-    "warm": {"lead": ("brass", "keys", "pluck"), "bass": ("bass", "subbass"), "pad": ("sinepad", "ambi")},
+    "warm": {"lead": ("brass", "keys", "pluck", "rhodes"), "bass": ("bass", "subbass"), "pad": ("sinepad", "ambi")},
 }
 #: Петли ii–V–I и оборотов (I–vi–ii–V, iii–vi–ii–V): их переходы — априорный бонус Витерби под мелодию
 #: (``HookHarmony.style_bonus``), а не шаблон поверх темы.
