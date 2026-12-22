@@ -1119,9 +1119,24 @@ SECTION_KINDS: Mapping[str, str] = {"verse": "build", "verse2": "build2", "choru
                                     "groove2": "drop2", "groove3": "drop2", "groove4": "drop2"}
 
 
+#: Метка прохода живой формы (rob_box_project#6949 Ж2, ``arrange.live.live_form``): ``drop~2`` — секция ``drop`` во
+#: втором проходе середины формы. Вид секции и всё, что стиль задаёт по имени (слои, LPF), — от имени без метки
+#: (:func:`section_base`); имена секций формы при этом разные (гармония секций — по имени).
+PASS_MARK = "~"
+#: Потолок живой формы, тактов: 256 — ~7.8 мин при 132 BPM (одна тема живого сета — 5–8 мин, #6949 Ж2).
+LIVE_MAX_BARS = 256
+
+
+def section_base(name: str) -> str:
+    """Имя секции без метки прохода живой формы (:data:`PASS_MARK`): ``drop~2`` → ``drop``."""
+    return name.split(PASS_MARK, 1)[0]
+
+
 def section_kind(name: str) -> str:
-    """Вид секции ``name`` (:data:`SECTION_KINDS`); секция клуба — сама себе вид."""
-    return SECTION_KINDS.get(name, name)
+    """Вид секции ``name`` (:data:`SECTION_KINDS`); секция клуба — сама себе вид; проход живой формы — вид своей
+    секции (:func:`section_base`)."""
+    base = section_base(name)
+    return SECTION_KINDS.get(base, base)
 
 
 #: Тембры по теме (ADR-0149 §4.7 ``timbre_family``): роль → синты семьи; выбор внутри — по сиду трека со штрафом за
@@ -2706,7 +2721,7 @@ __all__ += ["DEFAULT_GENRE", "DEFAULT_STYLE", "DUCK_ROLES", "FORM_NAMES", "GENRE
             "CHOOSER_WEIGHTS", "PLAY_COUNT_WINDOW_SEC", "PLAY_HISTORY_LIMIT",
             "CHOOSER_CLEAR_GAP", "CHOOSER_DEADLINE_MS", "CHOOSER_LLM_DEADLINE_MS", "TITLE_EXACT", "TITLE_PARTIAL",
             "WORK_SCORE_CANDIDATES", "FORM_BARS_STEP", "TRACK_MAX_BARS",
-            "SECTION_KINDS", "section_kind", "WINDOW_WORDS", "CHANGES", "TENSION_AVOID"]
+            "SECTION_KINDS", "section_kind", "section_base", "PASS_MARK", "LIVE_MAX_BARS", "WINDOW_WORDS", "CHANGES", "TENSION_AVOID"]
 __all__ += ["CHOOSER_DICE_TEMPERATURE", "KNOWN_VIEWS_FLOOR", "KNOWN_VIEWS_FULL", "PIECE_LONG_BEATS",
             "REQUEST_SLOTS_WAIT_MS", "REQUEST_SLOTS_CALL_MS", "REQUEST_SLOTS_DOUBT_TEXT"]
 
