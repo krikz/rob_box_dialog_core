@@ -20,7 +20,7 @@ from rob_box_music.arrange.compose import compose
 from rob_box_music.diversity import MusicHistory, kick_name, track_composition, track_history
 from rob_box_music.model import TrackError, blend_bars, validate
 from rob_box_music.render.renardo import render
-from rob_box_music.set_plan import pick_genre, plan_bpm, recent_genres, seeded_plan
+from rob_box_music.set_plan import BPM_NEAR, pick_genre, plan_bpm, recent_genres, seeded_plan
 from rob_box_music.theme import seeded_profile
 
 CLUB = kn.STYLES[kn.DEFAULT_STYLE]
@@ -76,11 +76,37 @@ def test_one_tempo_and_one_window_for_the_whole_set():
         assert {t.history_key.genre for t in tracks} == {plan.genre}
 
 
-def test_theme_tempo_inside_the_window_is_kept_and_outside_is_seeded_in_it():
+def test_set_tempo_is_seeded_in_the_window_and_in_the_theme_span():
+    """#6884 Т1: темп сета — сидом в окне (раньше — от хеша текста темы, у «включи synthwave» один на все сеты); у
+    темы из таблицы — в пересечении её диапазона с окном; диапазон мимо окна — всё окно."""
     w = WINDOWS["deep"]
-    assert plan_bpm(w, 124, 1, "t") == 124
-    picks = {plan_bpm(w, 138, s, "t") for s in range(30)}
-    assert picks <= set(range(w.bpm[0], w.bpm[1] + 1)) and len(picks) > 1
+    lo, hi = w.bpm
+    picks = {plan_bpm(w, s, "t") for s in range(30)}
+    assert picks <= set(range(lo, hi + 1)) and len(picks) > 3
+    narrow = {plan_bpm(w, s, "t", span=(lo + 1, lo + 2)) for s in range(30)}
+    assert narrow == {lo + 1, lo + 2}
+    assert {plan_bpm(w, s, "t", span=(hi + 10, hi + 20)) for s in range(30)} <= set(range(lo, hi + 1))
+
+
+def test_set_tempo_keeps_away_from_the_last_set():
+    """Темп сета не ближе ``BPM_NEAR`` к темпу прошлого сета, пока в окне есть другой; узкий диапазон — как есть."""
+    w = WINDOWS["deep"]
+    lo, hi = w.bpm
+    for s in range(30):
+        assert abs(plan_bpm(w, s, "t", recent=[lo + 2]) - (lo + 2)) > BPM_NEAR
+    assert plan_bpm(w, 1, "t", span=(lo, lo), recent=[lo]) == lo
+
+
+def test_style_without_theme_changes_tempo_between_sets():
+    """«Включи synthwave» (одно окно жанра): десять сетов с общей историей — не один темп (было 1 из 10)."""
+    history: list = []
+    tempos = []
+    for seed in range(10):
+        plan = seeded_plan(seeded_profile("", "synthwave"), seed, 1, set_id=f"t{seed}", history=tuple(history))
+        tempos.append(plan.bpm)
+        history.insert(0, {"set_id": plan.set_id, "bpm": float(plan.bpm)})
+    assert len(set(tempos)) >= 5, tempos
+    assert all(abs(a - b) > BPM_NEAR for a, b in zip(tempos, tempos[1:])), tempos
 
 
 def test_thirty_seeds_give_every_window():

@@ -228,15 +228,17 @@ def test_deterministic_by_seed_and_history():
     assert [render(t, "A").code for t in a[:5]] == [render(t, "A").code for t in b[:5]]
 
 
-def test_seed_changes_material_not_tempo():
-    """Два сета на одну тему без истории: темп один и в окне club, материал разный."""
+def test_seed_changes_material_and_tempo_stays_one_per_set():
+    """Два сета на одну тему без истории: у каждого один темп в окне club (#6884 Т1: темп — от сида сета, не от
+    темы), материал разный."""
     prof = profile()
     sets = []
     for seed in (1, 2):
         plan = seeded_plan(prof, seed, genre="club")
         sets.append([compose(plan, no, melodies=MELODIES) for no in range(1, 6)])
     lo, hi = kn.STYLES["club"].bpm
-    assert {t.bpm for s in sets for t in s} == {prof.bpm} and lo <= prof.bpm <= hi
+    for s in sets:
+        assert len({t.bpm for t in s}) == 1 and lo <= s[0].bpm <= hi
     material = [[(t.history_key.kit, t.history_key.sample, t.history_key.fx, t.history_key.perc) for t in s]
                 for s in sets]
     assert material[0] != material[1]
