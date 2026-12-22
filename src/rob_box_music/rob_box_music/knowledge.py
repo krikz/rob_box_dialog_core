@@ -709,6 +709,10 @@ PACK_DRUMS: Tuple[str, ...] = (
     # щелчки 1–2 кГц, потери нет); малые — середина 150–2000 Гц 0.28–0.97. На 16 кГц робота не слушано.
     "sonicpi_bd_808", "sonicpi_bd_pure", "sonicpi_bd_chip", "sonicpi_bd_zum", "sonicpi_drum_heavy_kick",
     "sonicpi_bd_fat", "sonicpi_bd_tek", "sonicpi_bd_sone",
+    # rob_box_project#6884 Б2: ещё шесть бочек Sonic Pi в пулы электронных стилей (:data:`KICK_SOUNDS`, sha1 сверены
+    # с Sound Pi 22.12).
+    "sonicpi_bd_gas", "sonicpi_bd_boom", "sonicpi_bd_ada", "sonicpi_drum_bass_hard", "sonicpi_bd_zome",
+    "sonicpi_bd_klub",
     "sonicpi_sn_dub", "sonicpi_elec_snare", "sonicpi_sn_generic", "sonicpi_elec_lo_snare", "sonicpi_elec_hi_snare",
     "sonicpi_elec_pop", "sonicpi_drum_snare_hard", "sonicpi_sn_dolf", "sonicpi_sn_zome", "sonicpi_elec_mid_snare",
     "sonicpi_hat_zan", "sonicpi_hat_bdu", "sonicpi_hat_zild", "sonicpi_hat_sci", "sonicpi_elec_tick",
@@ -1390,6 +1394,21 @@ KICK_SOUNDS: Mapping[str, KickSound] = {
     "fat": KickSound("", 0, "bd_fat.flac", 0.82, 0.949, math.nan, False, pack="sonicpi_bd_fat"),
     "tek": KickSound("", 0, "bd_tek.flac", -4.18, 0.976, math.nan, False, pack="sonicpi_bd_tek"),
     "sone": KickSound("", 0, "bd_sone.flac", -6.88, 0.997, math.nan, False, pack="sonicpi_bd_sone"),
+    # rob_box_project#6884 Б2 (ревью: «по 2 бочки на стиль»): ещё шесть бочек Sonic Pi, пулы стилей по-прежнему не
+    # пересекаются — synthwave +``gas`` (чистый саб 0.45 с), +``boom`` (808-«бум», хвост режет sus ноты);
+    # chiptune +``ada`` (щелчок 0.10 с); breaks +``bass_hard``, +``zome`` (плотные удары); dnb +``klub`` (тугой
+    # короткий). ``low`` — доля < 200 Гц файла (каталог Б1). НА РОБОТЕ НЕ МЕРЕНЫ: ``loudness_offset_db`` — оценка по
+    # scsynth NRT 16 кГц той же рамки (одна бочка 4/4 @130, amp 1, ``loop``, sus 0.866 доли): запись робота по восьми
+    # замеренным выше ≈ −13.32 + 0.34 · RMS NRT (мастер робота сжимает разницу бочек втрое), остаток 0.9 дБ, без одной
+    # точки — 1.4 дБ (худшие — крайние по громкости ``808`` и ``fat``); поправка = прогноз записи + 5.42 − модель, как
+    # у замеренных.
+    "gas": KickSound("", 0, "bd_gas.flac", -3.43, 1.000, math.nan, False, pack="sonicpi_bd_gas"),
+    "boom": KickSound("", 0, "bd_boom.flac", -2.12, 1.000, math.nan, False, pack="sonicpi_bd_boom"),
+    "ada": KickSound("", 0, "bd_ada.flac", -0.67, 0.999, math.nan, False, pack="sonicpi_bd_ada"),
+    "bass_hard": KickSound("", 0, "drum_bass_hard.flac", -6.04, 1.000, math.nan, False,
+                           pack="sonicpi_drum_bass_hard"),
+    "zome": KickSound("", 0, "bd_zome.flac", -3.17, 0.992, math.nan, False, pack="sonicpi_bd_zome"),
+    "klub": KickSound("", 0, "bd_klub.flac", -7.02, 1.000, math.nan, False, pack="sonicpi_bd_klub"),
 }
 
 
@@ -1876,9 +1895,10 @@ _SYNTHWAVE_LOOKS: Tuple[Tuple[int, Look], ...] = (
 _RETROWAVE_LOOKS: Tuple[Tuple[int, Look], ...] = ((7, Look(KICK_PATTERNS["four_on_floor"], 0.3)), *_SYNTHWAVE_LOOKS[1:])
 #: Бочки (#3550) — драм-машина 80-х пака (``tr808``/``pure``), не клубные ``deep``/``house``.
 _SYNTHWAVE_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
-    "synthwave": GenreWindow((100, 120), ("tr808", "pure"), _SYNTHWAVE_LOOKS, ("offbeat", "octoff"),
+    "synthwave": GenreWindow((100, 120), ("tr808", "pure", "gas", "boom"), _SYNTHWAVE_LOOKS, ("offbeat", "octoff"),
                              ("held", "held", "arp", "arp8")),
-    "retrowave": GenreWindow((108, 120), ("pure", "tr808"), _RETROWAVE_LOOKS, ("offbeat", "rolling8", "octoff"),
+    "retrowave": GenreWindow((108, 120), ("pure", "tr808", "boom", "gas"), _RETROWAVE_LOOKS,
+                             ("offbeat", "rolling8", "octoff"),
                              ("held", "arp", "arp")),
 }
 #: Тембры synthwave — семьи тем как у клуба. Лиды — читаемые темой (:data:`THEME_LEAD_OK`): ``saw``, ``brass``,
@@ -1951,7 +1971,7 @@ _CHIP_LOOKS: Tuple[Tuple[int, Look], ...] = (
 #: #3550: бочки — короткие «щелчки» пака (``chip``/``zum``, 0.10–0.13 с), не клубные ``techno``/``garage``; бас —
 #: 8-битный ``octave8`` вдвое чаще оффбита (суб-баса у жанра нет по природе).
 _CHIPTUNE_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
-    "chiptune": GenreWindow((120, 160), ("chip", "zum"), _CHIP_LOOKS, ("octave8", "octave8", "offbeat"),
+    "chiptune": GenreWindow((120, 160), ("chip", "zum", "ada"), _CHIP_LOOKS, ("octave8", "octave8", "offbeat"),
                             ("arp", "arp", "stabs")),
 }
 #: Тембры chiptune (#3550): только «приставочные» волны — лид ``pulse``/``orient`` (``blip`` — два голоса вширь,
@@ -2013,14 +2033,15 @@ _DNB_LOOKS: Tuple[Tuple[int, Look], ...] = (
 #: ``garage``/``house``/``deep`` делали трек 1 breaks и клуба одинаковым по бочке).
 _BREAKS_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
     # #6884: у breaks два рисунка баса — ``broken`` и фанковый ``pops`` (было: один на весь стиль)
-    "breakbeat": GenreWindow((128, 136), ("heavy", "fat"), _BREAKS_LOOKS, ("broken", "pops"),
+    "breakbeat": GenreWindow((128, 136), ("heavy", "fat", "bass_hard", "zome"), _BREAKS_LOOKS, ("broken", "pops"),
                              ("held", "stabs", "stabs")),
-    "bigbeat": GenreWindow((132, 140), ("fat", "heavy"), _BREAKS_LOOKS, ("pops", "broken"), ("stabs", "held")),
+    "bigbeat": GenreWindow((132, 140), ("fat", "heavy", "zome", "bass_hard"), _BREAKS_LOOKS, ("pops", "broken"),
+                           ("stabs", "held")),
 }
 _DNB_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
     # #3550: бас dnb — тянущийся ``reese`` под бочку half-time; ломаный ``broken`` — у breaks (в джангле — вторым)
-    "dnb": GenreWindow((170, 176), ("tek", "sone"), _DNB_LOOKS, ("reese",), ("held", "held", "stabs", "arp8")),
-    "jungle": GenreWindow((160, 170), ("sone", "tek"), _DNB_LOOKS, ("reese", "broken"), ("held", "stabs")),
+    "dnb": GenreWindow((170, 176), ("tek", "sone", "klub"), _DNB_LOOKS, ("reese",), ("held", "held", "stabs", "arp8")),
+    "jungle": GenreWindow((160, 170), ("sone", "tek", "klub"), _DNB_LOOKS, ("reese", "broken"), ("held", "stabs")),
 }
 #: Тембры breaks/dnb — семьи тем как у клуба. Бас — замеренные с низом ≥ 0.9 (``BASS_MIN_LOW``): ``wobblebass``
 #: (ближайший к reese синт палитры; синта ``reese`` в Renardo нет — только файлы ``j``, замер #3430: низ 0.9),
