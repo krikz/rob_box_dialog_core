@@ -104,13 +104,19 @@ def test_tonal_roles_share_the_sixteenth_groove(tracks):
 
 
 def test_keys_hold_seventh_chords_one_per_bar(tracks):
-    """Клавиши (Rhodes) держат аккорд: ни одного аккорда короче такта, смена не чаще такта; септаккорд ступени."""
+    """Клавиши (Rhodes): ``held`` держит аккорд (ни одного короче такта, смена на первой доле), ``comping`` (#6884) —
+    ленивые удары мимо сильных долей 1 и 3 по ритмам стиля; аккорд — септаккорд ступени."""
     for _plan_, track, _program, _by in tracks:
-        assert track.history_key.pad_figure == "held"
+        figure = track.history_key.pad_figure
+        assert figure in ("held", "comping"), figure
         pad = track.parts["pad"]
         assert pad.synth_or_sample == "rhpiano"
-        assert all(e.dur_beats >= BEATS_PER_BAR for e in pad.pitches), "аккорд держится ≥ такта"
-        assert all(e.beat % BEATS_PER_BAR == 0 for e in pad.pitches), "смена — на первой доле такта"
+        if figure == "held":
+            assert all(e.dur_beats >= BEATS_PER_BAR for e in pad.pitches), "аккорд держится ≥ такта"
+            assert all(e.beat % BEATS_PER_BAR == 0 for e in pad.pitches), "смена — на первой доле такта"
+        else:
+            steps = {round((e.beat % BEATS_PER_BAR) * 4) for e in pad.pitches}
+            assert steps <= {st for r in LOFI.comp_rhythms for st, _n in r} and not steps & {0, 8}, steps
         for chords in track.harmony.progression.values():
             for chord in chords:
                 pcs = harmony.chord_pcs(LOFI, track.key, chord.degree, chord.quality or None)
@@ -218,3 +224,12 @@ def test_lofi_words_pick_the_style(text):
 @pytest.mark.parametrize("text", ["чили", "лофт", "логистика", "фай", "лоток"])
 def test_words_close_to_lofi_words_are_not_a_style(text):
     assert match_style_text(text) is None
+
+
+def test_lofi_plays_both_keys_figures_across_sets():
+    """#6884: у lo-fi два рисунка клавиш — ``held`` и ``comping`` (было: один ``held`` на весь стиль)."""
+    figures = set()
+    for seed in range(12):
+        plan = seeded_plan(seeded_profile("", "lofi"), seed, 2, set_id=f"k{seed}")
+        figures |= {compose(plan, no).history_key.pad_figure for no in (1, 2)}
+    assert figures == {"held", "comping"}, figures
