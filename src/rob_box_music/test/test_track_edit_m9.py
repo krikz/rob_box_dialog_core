@@ -18,8 +18,8 @@ TRACK = EditTarget(SYNTH, 134, "club", "warm", 0.0)
 @pytest.mark.parametrize(
     "text,route",
     [
-        (N504, "edit:develop+more_bass+heavier"),
-        ("робот " + N504, "edit:develop+more_bass+heavier"),
+        (N504, "edit:vary+more_bass+heavier"),
+        ("робот " + N504, "edit:vary+more_bass+heavier"),
         (N506, "edit:faster"),
         ("ускорить потом мы тут засыпаем оба", "edit:faster"),
         ("Робот, ускорить", "edit:faster"),
@@ -54,6 +54,7 @@ def test_negation_before_a_perfective_imperative_is_an_stt_slip(text, kinds):
     assert edits_in(text) == kinds
 
 
-def test_n504_plan_adds_bass_and_heaviness_and_keeps_the_theme():
+def test_n504_plan_develops_the_theme_and_adds_bass_and_heaviness():
     plan = plan_edit(edits_in(N504), TRACK)
-    assert plan.applied == ("more_bass", "heavier") and plan.kept == ("develop",) and plan.changes_sound
+    assert plan.applied == ("vary", "more_bass", "heavier") and plan.kept == ()
+    assert plan.changes_sound and plan.varies

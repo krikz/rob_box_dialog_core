@@ -194,6 +194,9 @@ class Mix:
     #: после неё на роботе (``arrange.mix.a9_model``); ``None`` — песня, без модели.
     a9_trim: Mapping[str, float] = field(default_factory=dict)
     a9_model: Optional[float] = None
+    #: Ход со слоями поверх формы (#6949 Ж5, ``layers.with_layers``): роли, что звучат в каждой секции. Пусто — слои не
+    #: трогали, звучит заказанное формой (``Section.roles``). Форма прежняя: пульс, блэнд и свопы считаются по ней.
+    heard: Tuple[FrozenSet[str], ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)
@@ -246,6 +249,11 @@ class Track:
     def style(self) -> str:
         """Ключ ``knowledge.STYLES`` трека (один стиль на сет, ADR-0153 §4.3)."""
         return self.history_key.style
+
+
+def sounding(track: Track, i: int) -> FrozenSet[str]:
+    """Роли, что звучат в секции ``i``: заказанные формой или оставленные ходом со слоями (``Mix.heard``)."""
+    return track.mix.heard[i] if track.mix.heard else frozenset(track.form.sections[i].roles)
 
 
 def _require(ok: bool, path: str, reason: str) -> None:
@@ -378,7 +386,8 @@ def _check_pitch(role: str, i: int, ev: PitchEvent, key: Key, limit_beats: float
 
 def _declared_tones(track: Track) -> Dict[int, FrozenSet[int]]:
     """Такт формы → тоны объявленного аккорда (``Harmony.progression`` — аккорды секции по тактам, :func:`chord_tones`
-    с размером аккорда стиля); такта без аккорда в словаре нет."""
+    с размером аккорда стиля); такта без аккорда в словаре нет. Ход со слоями (``Mix.heard``) переносит рисунок куском
+    из другой секции: такому такту подходят тоны всех аккордов трека."""
     size = kn.STYLES[track.style].chord_size
     out: Dict[int, FrozenSet[int]] = {}
     bar = 0
@@ -387,13 +396,24 @@ def _declared_tones(track: Track) -> Dict[int, FrozenSet[int]]:
             if not chord.quality or chord.quality in kn.AUTHOR_QUALITIES:  # чужое качество — ошибка гармонии ниже
                 out[bar + i] = frozenset(chord_tones(track.key, chord, size))
         bar += sec.bars
+    if track.mix.heard:
+        return dict.fromkeys(range(bar), frozenset().union(*out.values()))
     return out
 
 
-def _check_key_fit(role: str, part: Part, key: Key, minimum: float) -> None:
+def _ordered(track: Track, part: Part) -> Tuple[PitchEvent, ...]:
+    """Ноты партии в секциях, где форма заказала роль. Ход со слоями (``Mix.heard``) продлевает рисунок копиями этих же
+    нот в другие секции: второй раз их не считаем."""
+    if not track.mix.heard:
+        return part.pitches or ()
+    bars = [part.role in sec.roles for sec in track.form.sections for _ in range(sec.bars)]
+    return tuple(ev for ev in part.pitches or () if bars[int(ev.beat // BEATS_PER_BAR)])
+
+
+def _check_key_fit(role: str, notes: Tuple[PitchEvent, ...], key: Key, minimum: float) -> None:
     """Партия в тональности трека долей длительности в ладу ≥ ``minimum`` (``tonality.key_fit``): аккомпанемент
     песни — ``knowledge.SONG_KEY_FIT_MIN``, лид клубного трека (хук темы с проходящими) — ``HOOK_KEY_FIT_MIN``."""
-    fit = key_fit([(ev.midi, ev.dur_beats) for ev in part.pitches or ()], kn.ROOTS[key.root], key.mode)
+    fit = key_fit([(ev.midi, ev.dur_beats) for ev in notes], kn.ROOTS[key.root], key.mode)
     _require(fit >= minimum, f"parts.{role}.pitches",
              f"в ладу {kn.ROOTS[key.root]} {key.mode} {fit:.2f} длительности < {minimum}")
 
@@ -412,9 +432,9 @@ def _check_tonal(role: str, part: Part, track: Track) -> None:
     for i, ev in enumerate(part.pitches or ()):
         _check_pitch(role, i, ev, track.key, limit, part, song, approach, chords)
     if role == "lead" and not song:
-        _check_key_fit(role, part, track.key, kn.HOOK_KEY_FIT_MIN)
+        _check_key_fit(role, _ordered(track, part), track.key, kn.HOOK_KEY_FIT_MIN)
     elif song and role != "lead":
-        _check_key_fit(role, part, track.key, kn.SONG_KEY_FIT_MIN)
+        _check_key_fit(role, _ordered(track, part), track.key, kn.SONG_KEY_FIT_MIN)
     palette = kn.SYNTH_PALETTE.get(role, ())
     _require(part.synth_or_sample in palette or part.synth_or_sample in kn.SYNTH_TRAITS,
              f"parts.{role}.synth_or_sample", f"синт {part.synth_or_sample!r} не из палитры")
@@ -500,12 +520,23 @@ def _check_lpf(mix: Mix, parts: Mapping[str, Part], n_sections: int) -> None:
                      f"срез {sweep} не 0 и не в {lo:g}..{hi:g} Гц")
 
 
+def _check_heard(track: Track) -> None:
+    """Ход со слоями (``Mix.heard``): роли на каждую секцию формы, и только те, чья партия в треке есть."""
+    heard = track.mix.heard
+    _require(not heard or len(heard) == len(track.form.sections), "mix.heard",
+             f"{len(heard)} секций, а в форме {len(track.form.sections)}")
+    for i, roles in enumerate(heard):
+        missing = sorted(set(roles) - set(track.parts))
+        _require(not missing, f"mix.heard[{i}]", f"роли без партии: {missing}")
+
+
 def _check_levels(track: Track) -> None:
     limit = 10.0 ** (kn.LEVEL_CEILINGS["master_peak_db"] / 10.0)
-    for i, sec in enumerate(track.form.sections):
-        power = sum(10.0 ** (track.parts[r].level_db / 10.0) for r in sec.roles)
-        _require(power <= limit, f"form.sections[{i}].roles",
-                 f"сумма пиков {10 * math.log10(power):.1f} дБ выше потолка {kn.LEVEL_CEILINGS['master_peak_db']}")
+    for i in range(len(track.form.sections)):
+        power = sum(10.0 ** (track.parts[r].level_db / 10.0) for r in sounding(track, i))
+        if power > limit:  # после хода со слоями в секции блэнда может не звучать ничего: логарифма у нуля нет
+            raise TrackError(f"form.sections[{i}].roles", f"сумма пиков {10 * math.log10(power):.1f} дБ выше потолка "
+                                                          f"{kn.LEVEL_CEILINGS['master_peak_db']}")
     _check_duck(track.mix, track.parts, len(track.form.sections), kn.STYLES[track.style])
     _check_lpf(track.mix, track.parts, len(track.form.sections))
     for role, st in track.mix.stereo.items():
@@ -627,6 +658,7 @@ def validate(track: Track) -> None:
     _require(track.history_key.genre in (None, *kn.GENRE_NAMES), "history_key.genre",
              f"окно {track.history_key.genre!r} не из Style.genre_windows")
     _check_parts(track)
+    _check_heard(track)
     _check_levels(track)
     _check_hook_and_harmony(track)
     _check_transitions(track)
@@ -705,5 +737,5 @@ class AudioTrack:
 __all__ = [
     "AudioTrack", "BLEND_BARS", "BLEND_SINGLE_ROLES", "Chord", "Duck", "Form", "Grid", "Harmony", "HistoryKey", "Hook", "Key", "Mix",
     "Part", "PitchEvent", "Section", "Step", "Stereo", "Sweep", "Track", "TrackError", "Transition", "blend_bars",
-    "chord_tones", "live_form", "pulse_beats", "pulse_faults", "roles_at_bar", "validate",
+    "chord_tones", "live_form", "pulse_beats", "pulse_faults", "roles_at_bar", "sounding", "validate",
 ]

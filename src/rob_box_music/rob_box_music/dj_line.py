@@ -33,6 +33,10 @@ THEME_MAX = 32
 GENERIC_WORDS = frozenset({"super", "theme", "song", "music", "main", "title", "intro", "remix", "version", "part",
                            "game", "from", "with", "tema", "pesnia", "muzika"})
 
+#: Основы собственных слов диджея: «трек» — не название, даже когда в сете «Star Trek» (транслит у них один), а
+#: «старт» — не его «Star». По журналу за неделю 9 из 17 фраз отвергнуты за «трек».
+OWN_STEMS = ("трек", "старт", "диджей")
+
 #: Фаза трека в дуге сета → как её назвать LLM (факт кода, не выбор LLM).
 PHASES: Mapping[str, str] = {
     "opening": "первый трек сета", "rise": "подъём энергии", "peak": "кульминация сета",
@@ -178,8 +182,8 @@ def prompt(facts: LineFacts, persona: Optional[str] = None) -> Tuple[str, str]:
     values = facts.values()
     hook = f"{{hook}} = «{values['hook']}»" if "hook" in values else "мелодии нет (свой мотив) — {hook} нельзя"
     total = f"{{total}} = {values['total']}" if "total" in values else "длина сета не известна — {total} нельзя"
-    user = (f"Фаза: {PHASES[facts.phase]}. {{no}} = {facts.track_no}; {total}; {hook}; "
-            f"{{theme}} = «{facts.theme}».")
+    theme = f"{{theme}} = «{values['theme']}»" if "theme" in values else f"тема: {facts.theme} — {{theme}} нельзя"
+    user = f"Фаза: {PHASES[facts.phase]}. {{no}} = {facts.track_no}; {total}; {hook}; {theme}."
     return system, user
 
 
@@ -205,6 +209,11 @@ def _name_keys(names: Iterable[str], fold: Fold) -> Tuple[str, ...]:
 
 def _words(text: str) -> Tuple[str, ...]:
     return tuple(_WORD.findall(plain_fold(text)))
+
+
+def _spoken(text: str, fold: Fold) -> List[str]:
+    """Слова речи для сверки с названиями: без собственных слов диджея (:data:`OWN_STEMS`)."""
+    return [fold(word) for word in _words(text) if not word.startswith(OWN_STEMS)]
 
 
 def validate_line(text: Any, facts: LineFacts, fold: Fold = plain_fold) -> str:
@@ -236,7 +245,7 @@ def _check_literal(literal: str, facts: LineFacts, fold: Fold) -> None:
     """Собственный текст LLM: без цифр и без известных названий буквами."""
     if any(ch.isdigit() for ch in literal):
         raise LineInvalid("digits", "числа — только подстановками {no}/{total}")
-    words = [fold(w) for w in _words(literal)]
+    words = _spoken(literal, fold)
     for key in _name_keys((*facts.names, *([facts.hook] if facts.hook else ())), fold):
         if any(w.startswith(key) for w in words):
             raise LineInvalid("name", f"название буквами ({key}…) — только подстановкой {{hook}}/{{theme}}")
@@ -245,7 +254,7 @@ def _check_literal(literal: str, facts: LineFacts, fold: Fold) -> None:
 def mentions(name: str, text: str, fold: Fold = plain_fold) -> bool:
     """Называет ли ``text`` мелодию ``name`` (тот же ключ, что у валидатора: начало значимого слова, падеж не
     важен) — «когда будет Марио?» против «Super Mario Bros» и «Марио»."""
-    words = [fold(w) for w in _words(text)]
+    words = _spoken(text, fold)
     return any(w.startswith(key) for key in _name_keys([name], fold) for w in words)
 
 

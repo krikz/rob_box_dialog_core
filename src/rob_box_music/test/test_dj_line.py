@@ -87,6 +87,43 @@ def test_generic_title_words_stay_allowed():
     assert dl.validate_line("Супер, поехали дальше!", TETRIS) == "Супер, поехали дальше!"
 
 
+#: Свёртка робота пишет латиницей: «трек» и «Trek», «старт» и «Star» для неё начинаются одинаково.
+_LATIN = str.maketrans(dict(zip("абвгдезиклмнопрстуфхы", "abvgdeziklmnoprstufhy")))
+STAR_TREK = dl.LineFacts(2, 4, "космос", "Star Trek", 4, 3, ("Star Trek", "Star Wars"))
+
+
+def latin(text):
+    return dl.plain_fold(text).translate(_LATIN)
+
+
+@pytest.mark.parametrize("text, line", [
+    ("Трек {no} из {total} — {hook}!", "Трек 2 из 4 — Star Trek!"),
+    ("Следующий трек летит к звёздам!", "Следующий трек летит к звёздам!"),
+    ("Старт! Диджей на месте.", "Старт! Диджей на месте."),
+])
+def test_own_words_of_a_dj_are_not_names_of_the_set(text, line):
+    """9 из 17 фраз за неделю журнала отвергнуты за «трек»: в сете был «Star Trek»."""
+    assert dl.validate_line(text, STAR_TREK, latin) == line
+
+
+@pytest.mark.parametrize("text", ("Дальше стар трек!", "Это Star Wars!", "Стартуем под Стар Варс"))
+def test_the_name_itself_is_still_only_a_placeholder(text):
+    with pytest.raises(dl.LineInvalid) as err:
+        dl.validate_line(text, STAR_TREK, latin)
+    assert err.value.reason == "name"
+
+
+def test_asking_about_a_track_is_not_asking_about_star_trek():
+    assert not dl.mentions("Star Trek", "когда будет другой трек", latin)
+    assert dl.mentions("Star Trek", "когда будет стар трек", latin)
+
+
+def test_prompt_does_not_offer_a_theme_too_long_to_substitute():
+    """Подстановки длинной темы нет, а промпт её предлагал: фраза модели с ``{theme}`` отвергалась."""
+    _system, user = dl.prompt(dl.LineFacts(1, 4, "мегасет для игроков из мелодий разных игр", None, 4))
+    assert "мегасет" in user and "{theme} нельзя" in user and "{theme} =" not in user
+
+
 def test_schema_is_one_short_string():
     schema = dl.schema()
     assert schema["required"] == ["line"] and not schema["additionalProperties"]
