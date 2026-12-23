@@ -136,6 +136,10 @@ def _wait_variants(key):
      "music.gen_wait.track.bridge"),
     ("generate_music", {"kind": "instrumental"}, {"ok": True, "pending": "instrumental"}, "music.gen_wait.track"),
     ("request_music", {"intent": "track", "text": "сгенерируй песню"}, SONG_BRIDGED, "music.gen_wait.song.bridge"),
+    ("request_music", {"intent": "melody", "text": "спой хором калинку"},
+     {"ok": True, "pending": "choir", "track_id": "synth-3"}, "music.gen_wait.choir.bridge"),
+    ("request_music", {"intent": "melody", "text": "спой хором калинку"}, {"ok": True, "pending": "choir"},
+     "music.gen_wait.choir"),
 ])
 def test_started_generation_says_wait_a_bit_and_listen_meanwhile_from_the_phrase_table(tool, args, data, key):
     """15:12:39 «Включаю музыку.» после ``generate_music`` с мостом ``synth:club`` → фраза ожидания из таблицы; с мостом
@@ -144,7 +148,7 @@ def test_started_generation_says_wait_a_bit_and_listen_meanwhile_from_the_phrase
     assert len(said) == 1 and said[0] in _wait_variants(key), said
     assert STARTED not in said
     assert ("послушай" in said[0]) is key.endswith(".bridge"), "про мост - только когда мост играет"
-    assert "через пару минут" in said[0] or "это пара минут" in said[0]
+    assert "минут" in said[0], "сколько ждать - в каждой фразе"
 
 
 def test_wait_phrase_is_picked_by_code_by_turn_and_has_several_variants():
@@ -182,7 +186,8 @@ def test_every_key_of_the_music_tool_tables_is_in_the_catalog():
     keys = [k for tool in ("dj_set", "request_music", "generate_music") for entry in kn.TOOL_PHRASES[tool].values()
             for k in entry.all_keys()]
     assert keys and [k for k in keys if k not in phrases.catalog()] == []
-    assert set(kn.GEN_WAIT.keys) == {("song", True), ("song", False), ("instrumental", True), ("instrumental", False)}
+    assert set(kn.GEN_WAIT.keys) == {(kind, bridge) for kind in ("song", "instrumental", "choir")
+                                     for bridge in (True, False)}
 
 
 def test_by_data_present_field_matches_by_having_a_value_not_by_the_value():

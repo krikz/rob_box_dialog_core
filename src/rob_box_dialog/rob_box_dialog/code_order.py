@@ -1,0 +1,47 @@
+"""Заказ, который собирает сам ход, без модели (ADR-0148; rob_box_project#5542).
+
+«Робот, спой хором инспектор гаджет» (живой ход 23.12.2026 19:28:08Z): форма хода закрыла выступление и потребовала
+``request_music``, а модель дважды подряд прислала ``perform`` со своим стишком. Повторы кончились, робот сказал «Не
+понял, как это сделать», песня не заказана. Название стоит в самой реплике, выбирать модели нечего.
+
+Какой тул и с чем звать, говорит форма пути пения (``knowledge.SingForm.code_args``). Реплика, где рядом с песней
+просят ещё что-то («спой хором нирвану и включи мигалку»), идёт модели: один тул её не исполнит.
+"""
+
+from __future__ import annotations
+
+from typing import FrozenSet, Optional
+
+from rob_box_dialog import knowledge as kn
+from rob_box_dialog.agents import agent_spec, tools_for
+from rob_box_dialog.choir_ask import CHOIR_WISH_WORDS, choir_name
+from rob_box_dialog.command import Command, Form, ToolCall
+from rob_box_dialog.session import SessionSnapshot
+from rob_box_dialog.tools_view import motion_named, requested_groups
+
+#: Группа тулов, слова которой заказ песни исполняет сам: «спой», «песню», «музыку».
+ORDER_GROUPS: FrozenSet[str] = frozenset({"music"})
+#: Глагол просьбы внутри названия — вторая просьба: «нирвану и включи мигалку». Слова нужды и «давай» — не она:
+#: «я хочу быть с тобой», «давай за жизнь» — названия.
+SECOND_ASK_VERBS: FrozenSet[str] = (
+    frozenset((*kn.BEATBOX_ASK_VERBS, *kn.SPEECH_ASK_VERBS, *kn.CREATURE_SPEAK_VERBS))
+    - frozenset((*CHOIR_WISH_WORDS, "давай", "давайте")))
+
+
+def code_order(form: Form, snapshot: SessionSnapshot) -> Optional[Command]:
+    """Команда хода, собранная кодом; ``None`` — ход идёт модели: форма такого заказа не знает, тула у агента нет
+    или в реплике есть и другая просьба (:func:`asks_more`)."""
+    sing = form.sing_form
+    if sing is None or not sing.code_args or asks_more(form.text):
+        return None
+    if sing.needs_tool not in tools_for(agent_spec(snapshot.agent), snapshot.owners):
+        return None
+    return Command(actions=(ToolCall(sing.needs_tool, {**dict(sing.code_args), "text": form.text}),))
+
+
+def asks_more(text: str) -> bool:
+    """Рядом с песней просят ещё что-то: слова другой группы тулов («…погромче»), движение («…и поезжай на кухню»),
+    второй глагол просьбы в названии («…и расскажи анекдот»)."""
+    if motion_named(text) or set(requested_groups(text)) - ORDER_GROUPS:
+        return True
+    return bool(set(choir_name(text).split()) & SECOND_ASK_VERBS)
