@@ -94,8 +94,9 @@ def test_the_order_needs_the_tool_of_the_agent():
     assert code_order(form, _snap(owners=silent)) is None
 
 
-def test_only_the_choir_is_ordered_by_code():
-    assert {name for name, form in kn.SING_FORMS.items() if form.code_args} == {"choir"}
+def test_only_the_choir_and_a_known_piece_are_ordered_by_code():
+    """``piece`` - «сыграй калинку», пьеса из библиотек робота (rob_box_project#3609)."""
+    assert {name for name, form in kn.SING_FORMS.items() if form.code_args} == {"choir", "piece"}
     assert all(form.needs_tool for form in kn.SING_FORMS.values() if form.code_args)
 
 
