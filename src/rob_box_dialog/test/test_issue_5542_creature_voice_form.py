@@ -13,7 +13,7 @@ import pytest
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import VOICE
-from rob_box_dialog.command import Command, form_schema, parse, tool_schema, validate
+from rob_box_dialog.command import Command, form_schema, parse, tool_schema, turn_form, validate
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog.tools_view import available_tools
@@ -169,8 +169,10 @@ def test_the_validator_takes_the_growl_and_rejects_the_rap_about_the_alligator()
     offered = _offered(HEARD, form)
     assert isinstance(validate(parse({"actions": [CALL]}), offered, form=form), Command)
 
-    rap = validate(parse(RAP), offered, form=form)  # живой ответ модели 12.12 08:15Z
-    assert rap.reason == kn.VIOLATION_SING_ROUTE and "perform.kind=rap" in rap.detail and "creature" in rap.detail
+    with turn_form(form):  # мост разбирает ответ в форме хода: выступление отброшено, нужен клип
+        rap = validate(parse(RAP), offered, form=form)  # живой ответ модели 12.12 08:15Z
+    assert rap.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in rap.detail and "creature" in rap.detail
+    assert rap.violations[0].allowed == (kn.CHIMERA_TOOL,)
     words = validate(parse({"speech": "Р-р-р, я аллигатор!"}), offered, form=form)
     assert words.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in words.detail
     bird = validate(parse({"actions": [{**CALL, "args": {**CALL["args"], "creature": "птица"}}]}), offered, form=form)

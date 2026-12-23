@@ -2839,7 +2839,14 @@ EMPTY_TITLES: Tuple[str, ...] = ("", "theme", "unknown", "untitled")
 #: Строки — подстроки нормализованного имени (``works.norm``: буквы и цифры без пробелов). Растёт по факту.
 LICENSE_STOP_LIST: Tuple[str, ...] = ("zimmer", "kondo", "uematsu", "nintendo", "disney", "johnwilliams")
 
-__all__ += ["CATEGORY_ARTISTS", "EMPTY_TITLES", "LICENSE_STOP_LIST", "TAG_WORK_TYPE"]
+#: Жанр партитуры PDMX → стиль хора (``arrange.choir_parts.STYLES``); у партитуры их несколько — берётся первый
+#: отсюда, других жанров стиль — ``band``.
+CHOIR_GENRES: Mapping[str, str] = {
+    "rock": "guitars", "metal": "guitars", "punk": "guitars", "grunge": "guitars",
+    "classical": "hall", "religiousmusic": "hall", "newage": "hall",
+}
+
+__all__ += ["CATEGORY_ARTISTS", "CHOIR_GENRES", "EMPTY_TITLES", "LICENSE_STOP_LIST", "TAG_WORK_TYPE"]
 
 # ── Произносимое название пьесы (#3577): что робот говорит о партитуре PDMX — ``rtttl_library.spoken_title`` ──
 #: Композитор по-русски: слово имени в поле «композитор» (или в названии партитуры) латиницей → как его говорят.
@@ -3889,9 +3896,10 @@ GEN_FRESH_HOURS = 12
 #: не берётся в кандидаты пути (``source.py``), но остаётся на диске до квоты.
 RATING_LIKE = 5
 RATING_DISLIKE = -1
-#: Квота диска под кэш генераций, МиБ (ADR-0158 §2.5, PR-9). Замер Vision Pi 14.10: 19 каталогов — 123 МиБ
-#: (mp3 + wav сервера ≈ 6.5 МиБ на трек), на ``/data`` свободно 83 ГиБ; 2 ГиБ — ~300 треков.
-GEN_LIBRARY_QUOTA_MB = 2048
+#: Квота диска под кэш генераций, МиБ (ADR-0158 §2.5, PR-9). Замер Sound Pi 23.12: 284 трека — 2049 МиБ (7.2 МиБ на
+#: трек), на ``/data`` свободно 161 ГиБ. При прежних 2 ГиБ каждая новая песня удаляла бы давно не игранную; 8 ГиБ —
+#: ~1100 треков.
+GEN_LIBRARY_QUOTA_MB = 8192
 #: Ожидание до звука у синтеза и кэша, секунд (признак ``wait_s``).
 INSTANT_WAIT_S = 3.0
 #: Режимы пути (ADR-0158 §2.8): ``synth`` — без генерации, ``generate`` — без синтеза.

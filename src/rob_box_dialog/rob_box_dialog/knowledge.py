@@ -2049,14 +2049,16 @@ def phrase_keys(entry: Any) -> Tuple[str, ...]:
 
 #: Платная генерация началась, трек ещё пишется (Шифу 27.10: «надо было сказать: подожди, скоро будет, а пока
 #: послушай»). Тул музыки сообщает это в данных результата: ``pending`` - что пишется (``song`` - песня, в т.ч. голосом
-#: робота, ``instrumental`` - трек без слов) и ``track_id`` - играет мост ожидания (своё или сочинённое раньше), пока трек
-#: пишется. Фразу ожидания выбирает код по этим данным (``(pending, мост есть)`` -> ключ), а не общее «Включаю музыку.»
-#: класса: оно было ложью об исходе (музыка не та, что просили). ``pending`` вне таблицы - ключ класса.
+#: робота, ``instrumental`` - трек без слов, ``choir`` - мелодия раскладывается на голоса хора, rob_box_project#5542) и
+#: ``track_id`` - играет мост ожидания (своё, сочинённое раньше или та же мелодия синтом), пока трек пишется. Фразу
+#: ожидания выбирает код по этим данным (``(pending, мост есть)`` -> ключ), а не общее «Включаю музыку.» класса: оно
+#: было ложью об исходе (музыка не та, что просили). ``pending`` вне таблицы - ключ класса.
 GEN_PENDING_FIELD = "pending"
 GEN_BRIDGE_FIELD = "track_id"
 GEN_WAIT = ByData((GEN_PENDING_FIELD, GEN_BRIDGE_FIELD), {
     ("song", True): "music.gen_wait.song.bridge", ("song", False): "music.gen_wait.song",
     ("instrumental", True): "music.gen_wait.track.bridge", ("instrumental", False): "music.gen_wait.track",
+    ("choir", True): "music.gen_wait.choir.bridge", ("choir", False): "music.gen_wait.choir",
 }, present=(GEN_BRIDGE_FIELD,))
 #: Остановка диджей-сета (``dj_set`` ``action=stop``; живой 27.10: «хватит диджеить, выключай» - музыка остановлена,
 #: а робот говорил «Включаю музыку.»): фраза о стопе по тому, играло ли (``was_playing`` - ответ тула), как у ``stop_music``.
@@ -5328,8 +5330,9 @@ class SingForm:
     ``kinds`` — допустимые ``perform.kind`` (пусто — вид из id пути), ``backings`` — допустимые подложки (пусто — все),
     ``tool_actions`` — действие тула, которое форма оставляет в схеме (пусто — enum каталога как есть),
     ``tool_values`` — значения полей тула, которые форма оставляет в их перечнях (``((поле, значения), …)``),
-    ``perform_closed`` — выступления в этом ходе нет вовсе: поля ``perform`` нет в схеме, команда с ним нарушает
-    форму."""
+    ``perform_closed`` — выступления в этом ходе нет вовсе: поля ``perform`` нет в схеме, присланное моделью разбор
+    отбрасывает, ``code_args`` — заказ собирает сам ход, без модели (:mod:`rob_box_dialog.code_order`): аргументы
+    тула ``needs_tool``, слова человека идут рядом полем ``text``; пусто — тул зовёт модель."""
 
     closed_tools: Tuple[str, ...] = ()
     needs_perform: bool = False
@@ -5339,6 +5342,7 @@ class SingForm:
     tool_actions: Tuple[str, ...] = ()
     tool_values: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
     perform_closed: bool = False
+    code_args: Tuple[Tuple[str, str], ...] = ()
 
 
 #: ``live`` — робот поёт сам: ``perform`` вида из id под синт-подложку (``none`` закрыт), генерация и трек закрыты (бит
@@ -5372,6 +5376,12 @@ SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
     # называет реплика. Выступления нет (живой 12.12 08:15Z: модель зачитала рэп про аллигатора), музыка закрыта.
     "creature": SingForm(closed_tools=("generate_music", "request_music", "dj_set"), needs_tool=CHIMERA_TOOL,
                          tool_actions=("call",), perform_closed=True),
+    # «спой хором инспектор гаджет» (rob_box_project#5542, слово Шифу 23.12): хор поёт ноты из библиотеки робота, а
+    # не слова модели — заказ музыки по названию. Выступления нет: на «спой» модель сочиняла стишок под случайный бит.
+    # Заказывает код: название стоит в реплике, а модель и в этой форме писала стишок вместо заказа (живой ход 23.12
+    # 19:28:08Z, дважды подряд).
+    "choir": SingForm(closed_tools=("generate_music", "dj_set"), needs_tool="request_music", perform_closed=True,
+                      code_args=(("intent", "melody"),)),
 })
 #: Голова id пути хода «правка играющего» (``edit:<вид>+…``): музыка играет, а реплика её правит («сделай бит
 #: потяжелее», «ускорь», «добавь баса»; кейс Шифу 27.10 посреди рэпа, марафон n504–n506). Решает хост до модели тем же
@@ -5567,7 +5577,11 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     битбокс» хост считает пением, а «зачитай битбокс» — нет, звучать должен один и тот же клип. Генерацию
     («сгенерируй песню про битбокс») и правку играющего семья не перебивает. Просьба голосом существа Химеры
     (:func:`creature_asked`: «зачитай что-нибудь аллигатором», «спой птицей») на тех же маршрутах — семья
-    ``creature`` (#5542); битбокс идёт первым."""
+    ``creature`` (#5542); битбокс идёт первым. Просьба спеть хором (:func:`rob_box_dialog.choir_ask.choir_asked`) —
+    семья ``choir`` на любом пути, кроме правки: «спой хором …» хост ведёт и на живое пение, и на генерацию с кэшем,
+    а ноты для хора есть только у пьесы, названной по имени."""
+    from rob_box_dialog.choir_ask import choir_asked  # noqa: PLC0415 — choir_ask импортирует knowledge
+
     head = (route or "").split(":", 1)[0]
     if head == EDIT_ROUTE:
         return "edit"
@@ -5575,6 +5589,8 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
         return "beatbox"
     if head in ("", "live") and creature_asked(text):
         return "creature"
+    if choir_asked(text):
+        return "choir"
     if head == "live":
         if chimera_named(text):
             return "chimera"

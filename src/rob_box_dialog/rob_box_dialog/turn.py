@@ -112,6 +112,7 @@ from rob_box_dialog import search_offer, trip_ask
 from rob_box_dialog import action_chain
 from rob_box_dialog.address import GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
 from rob_box_dialog.agents import agent_spec, allows_tier1, tools_for
+from rob_box_dialog.code_order import code_order
 from rob_box_dialog.command import (Command, Expression, Form, Goal, Invalid, Performance, Result, ToolCall,
                                     current_form, explain, fit_speech, loud_actions, plans_trip, turn_form)
 from rob_box_dialog.context import build_context
@@ -153,6 +154,8 @@ ASK_MARK = "❓ [tool-ask]"
 TRIP_ASK_MARK = "❓ [trip-ask]"
 #: ``_Turn.reason`` хода с предложением поехать и ходов-ответов на него.
 TRIP_ASKED, TRIP_CONFIRMED, TRIP_DECLINED = "trip_ask:asked", "trip_ask:confirmed", "trip_ask:declined"
+#: ``_Turn.reason`` хода, заказ которого собрал код (:func:`order_by_code`).
+CODE_ORDER = "code_order"
 #: Раздел снимка с исходами действий прошлых ходов (окно ``turn_log``: ``tool`` — структурой, не в тексте реплик).
 RECENT_ACTIONS = "recent_actions"
 #: Раздел снимка хода с фразой: фоновая фраза того же собеседника (``Backlog.recent_unaddressed``, §7.3).
@@ -1115,7 +1118,8 @@ def sing_label(form: Form) -> str:
 async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> None:
     """Ход к LLM (``TurnEngine._understand``), если его не проглотила тишина (:func:`hold_silence`) и на него не ответил
     код (:func:`answer_listen_only`, :func:`answer_recognized`), — в форме команды хода (:func:`command_form`):
-    схема и валидатор моста видят её на время вызовов LLM этого хода."""
+    схема и валидатор моста видят её на время вызовов LLM этого хода. Заказ, который форма собирает сама, исполняет код
+    (:func:`order_by_code`)."""
     if hold_silence(engine, turn) or answer_listen_only(engine, turn) or await answer_recognized(engine, turn, snap):
         return
     form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap),
@@ -1130,7 +1134,24 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
         f"{kinds} тулы={tools}{speech}{abilities}{registry_label(form)} turn={turn.turn_id}"
     )
     with turn_form(form):
-        await engine._understand(turn, snap)
+        if not await order_by_code(engine, turn, form, snap):
+            await engine._understand(turn, snap)
+
+
+async def order_by_code(engine: "TurnEngine", turn: "_Turn", form: Form, snap: SessionSnapshot) -> bool:
+    """Заказ, для которого всё есть в реплике («спой хором катюшу», ``code_order``; rob_box_project#5542): исполняет
+    код, 0 вызовов LLM, фраза — из исхода тула. ``False`` — ход идёт модели; подхват из нескольких фраз — тоже: что
+    из сказанного просьба, решает она."""
+    order = code_order(form, snap) if len(turn.heard) < 2 else None
+    if order is None:
+        return False
+    if engine._stale(turn, CODE_ORDER):  # «стоп», пока хост решал путь пения
+        return True
+    turn.reason = CODE_ORDER
+    engine._log.info(f"{LOG_MARK} заказ кодом: {order.actions[0].tool} {dict(order.actions[0].args)}, LLM не зовётся "
+                     f"turn={turn.turn_id}")
+    await engine._act(turn, order, snap, last=True)
+    return True
 
 
 def registry_label(form: Form) -> str:

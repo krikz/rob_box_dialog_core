@@ -15,7 +15,8 @@ import pytest
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import VOICE, Addressed
-from rob_box_dialog.command import Command, ToolCall, current_form, form_schema, parse, tool_schema, validate
+from rob_box_dialog.command import (Command, ToolCall, current_form, form_schema, parse, tool_schema, turn_form,
+                                    validate)
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session, SessionSnapshot
@@ -149,8 +150,10 @@ def test_the_validator_takes_the_clip_and_rejects_the_rap_of_letters():
     offered = [tool.name for tool in form_tools(available_tools(_snap(), text=HEARD), form, "personality", OWNERS)]
     assert isinstance(validate(parse({"actions": [CALL]}), offered, form=form), Command)
 
-    rap = validate(parse(RAP), offered, form=form)  # живой ответ модели 12.12 08:21Z
-    assert rap.reason == kn.VIOLATION_SING_ROUTE and "perform.kind=rap" in rap.detail and "beatbox" in rap.detail
+    with turn_form(form):  # мост разбирает ответ в форме хода: выступление отброшено, нужен клип
+        rap = validate(parse(RAP), offered, form=form)  # живой ответ модели 12.12 08:21Z
+    assert rap.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in rap.detail and "beatbox" in rap.detail
+    assert rap.violations[0].allowed == (kn.CHIMERA_TOOL,)
     words = validate(parse({"speech": "Бум, тк, пщщ!"}), offered, form=form)
     assert words.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in words.detail
     music = validate(parse({"actions": [{"tool": "request_music", "args": {"text": "битбокс"}}]}), offered, form=form)
@@ -212,8 +215,8 @@ def test_other_forms_keep_their_performance_field():
     формы поле не потеряли и перечень существ вне формы прежний."""
     live = _form("Робот, спой песню", "live:song")
     assert "perform" in form_schema(kn.command_schema("json"), live)["properties"]
-    # без выступления — только формы клипа Химеры: битбокс и голос существа (rob_box_project#5542)
-    assert {name for name, form in kn.SING_FORMS.items() if form.perform_closed} == {"beatbox", "creature"}
+    # без выступления — формы клипа Химеры (битбокс, голос существа) и хор по нотам (rob_box_project#5542)
+    assert {name for name, form in kn.SING_FORMS.items() if form.perform_closed} == {"beatbox", "creature", "choir"}
     free = tool_schema(kn.CHIMERA_TOOL, _form("Робот, покажи химеру"))
     assert len(free["properties"]["creature"]["enum"]) > 1
 

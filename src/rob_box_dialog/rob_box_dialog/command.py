@@ -747,6 +747,19 @@ def _lift_edit(data: Mapping[str, Any], fix: _Repairs) -> Mapping[str, Any]:
     return out
 
 
+def _drop_closed_perform(data: Mapping[str, Any], fix: _Repairs) -> Mapping[str, Any]:
+    """Выступление в ходе, где форма его закрыла (``SingForm.perform_closed``: клипы Химеры, хор по нотам), — поле
+    мимо схемы: до разбора уходит в ``dropped``, и у ответа остаётся одно нарушение — «нужен тул формы». Живой ход
+    23.12.2026 19:28:08Z («спой хором инспектор гаджет», rob_box_project#5542): разбор отверг чужое поле внутри
+    ``perform`` (``unknown_field``), повтор — слова рядом с ним (``perform_with_speech``); что нужен
+    ``request_music``, модель так и не узнала. Правка идущего выступления — не новая просьба, форма её не судит."""
+    sing = current_form().sing_form
+    if data.get("perform") is None or sing is None or not sing.perform_closed or data.get("edit_pending"):
+        return data
+    fix.dropped.append("perform")
+    return {name: value for name, value in data.items() if name != "perform"}
+
+
 #: Запись в ``dropped``: ``args`` на уровне команды выброшены целиком (нет единственного действия, куда их положить).
 STRAY_ARGS = "command.args"
 #: Запись в ``moved``: поручение на остановке (``knowledge.STOP_BRIEF_FIELD``) лежало в аргументах тула и переехало
@@ -784,7 +797,7 @@ def _lift_args(data: Mapping[str, Any], fix: _Repairs) -> Mapping[str, Any]:
 
 def _command(data: Mapping[str, Any]) -> Command:
     fix = _Repairs()
-    data = _lift_args(_lift_edit(data, fix), fix)
+    data = _lift_args(_drop_closed_perform(_lift_edit(data, fix), fix), fix)
     _only(data, _COMMAND_FIELDS, "command")
     cmd = Command(
         speech=_text(data, "speech", fix), voice=_text(data, "voice", fix), ask=_ask(data.get("ask"), fix),
@@ -1216,8 +1229,8 @@ def _voice_roles(cmd: Command, busy: Busy) -> Command:
 def _check_sing(cmd: Command, form: Form) -> None:
     """Путь пения, решённый кодом до модели (``knowledge.SING_FORMS``): закрытые тулы не зовутся, живое пение —
     ``perform`` вида пути, генерация — ``generate_music`` без выступления-песни. Правка идущего выступления
-    (``edit_pending``) — не новая просьба спеть: форма её не судит. Форма без выступления
-    (``SingForm.perform_closed``: битбокс клипом) — ``perform`` в ней нарушение, допустим только её тул."""
+    (``edit_pending``) — не новая просьба спеть: форма её не судит. Форме без выступления
+    (``SingForm.perform_closed``) нужен только её тул: ``perform`` отбросил разбор (:func:`_drop_closed_perform`)."""
     sing = form.sing_form
     if sing is None or cmd.edit_pending:
         return
@@ -1225,13 +1238,12 @@ def _check_sing(cmd: Command, form: Form) -> None:
     route = _sing_route_name(form)
     closed = [a.tool for a in cmd.actions if a.tool in sing.closed_tools]
     if closed:
-        allowed = _sing_allowed(sing, ("perform",))
+        allowed = (sing.needs_tool,) if sing.perform_closed else ("perform",)
         raise _Bad(kn.VIOLATION_SING_ROUTE, f"путь {route}: {', '.join(closed)} закрыт", allowed)
     if sing.needs_perform and cmd.perform is None:
         raise _Bad(kn.VIOLATION_SING_ROUTE, f"путь {route}: нужен perform", kinds)
     if cmd.perform is not None and cmd.perform.kind not in kinds:
-        allowed = _sing_allowed(sing, kinds)
-        raise _Bad(kn.VIOLATION_SING_ROUTE, f"путь {route}: perform.kind={cmd.perform.kind}", allowed)
+        raise _Bad(kn.VIOLATION_SING_ROUTE, f"путь {route}: perform.kind={cmd.perform.kind}", kinds)
     if sing.needs_tool and sing.needs_tool not in {a.tool for a in cmd.actions}:
         raise _Bad(kn.VIOLATION_SING_ROUTE, f"путь {route}: нужен {sing.needs_tool}", (sing.needs_tool,))
 
@@ -1239,11 +1251,6 @@ def _check_sing(cmd: Command, form: Form) -> None:
 def _sing_route_name(form: Form) -> str:
     """Имя пути для строки нарушения: id пути хода, а у пустого пути — семья формы (``chimera``, ``beatbox``)."""
     return form.sing or kn.sing_family(form.sing, form.sing_over, form.text)
-
-
-def _sing_allowed(sing: kn.SingForm, otherwise: Sequence[str]) -> Tuple[str, ...]:
-    """Что допустимо вместо нарушенного: у формы без выступления — только её тул, иначе ``otherwise``."""
-    return (sing.needs_tool,) if sing.perform_closed else tuple(otherwise)
 
 
 def _speechless(cmd: Command) -> bool:
@@ -2098,7 +2105,8 @@ HINTS: Mapping[str, str] = MappingProxyType({
                              "заказывай; битбокс — готовый рисунок: позови chimera_perform (action=call, существо и "
                              "вызов из перечня), выступлением perform его не читай и музыку не заказывай; голос "
                              "существа (аллигатор, птица, слон, тюлень) — его клип: тот же chimera_perform "
-                             "(action=call), стихов и рэпа за существо не сочиняй",
+                             "(action=call), стихов и рэпа за существо не сочиняй; хор поёт ноты из библиотеки: позови "
+                             "request_music (intent=melody, text — слова человека), слов песни не сочиняй",
 })
 
 
