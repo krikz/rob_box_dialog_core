@@ -842,7 +842,8 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
     (``instruments.lead_choice``, ADR-0157 §2.4) вместо тембра семьи.
 
     Темп — сета, тоника — ``plan.root(track_no)``, энергия — ``plan.track(track_no).energy``, стиль —
-    ``knowledge.STYLES[plan.style]``. План назвал материал — хук и гармония автора из него (:func:`_from_material`);
+    ``knowledge.STYLES[plan.style]``. Мелодия, тема и форма решаются под ``plan.song_bpm`` (темп, поменянный на ходу, их
+    не меняет). План назвал материал — хук и гармония автора из него (:func:`_from_material`);
     иначе (или материал не годится) хук — первая мелодия темы, под которой складываются гармония и пэд; ни одной —
     мотив лида (PR-2).
 
@@ -859,10 +860,10 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
     seed = plan.track_seed(track_no)  # стиль и окно — в сиде трека (#3550)
     template = track_template(style, step, track_no, history, random.Random(f"{seed}:template"))
     spec = form_spec(style, template)
-    profile = replace(plan.profile, bpm=plan.bpm, root=plan.root(track_no))
+    profile = replace(plan.profile, bpm=plan.song_bpm, root=plan.root(track_no))
     rng = random.Random(seed)
     lead_synth = _lead_timbre(style, plan.family, history, seed, lead_synth)
-    stretch = _live_stretch(plan.bpm, live_s)
+    stretch = _live_stretch(plan.song_bpm, live_s)
     found = (_from_material(style, spec, plan.material(track_no), materials, profile, lead_synth, melodies or {},
                             stretch)
              or _theme_hook(style, spec, profile, melodies or {}, rng, history, track_no, lead_synth, plan.set_id,

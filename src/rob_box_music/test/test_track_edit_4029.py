@@ -35,6 +35,8 @@ from rob_box_music.track_edit import (
     route_edits,
     with_bass,
 )
+from test_harmony_material import _plan as material_plan
+from test_theme_whole import THEME, material
 
 #: Бит выступления (подложка рэпа) — свой синт-трек: 136 BPM, тёплая семья клуба (живой лог 27.10 15:16:17).
 BACKING = EditTarget(SYNTH, 136, "club", "warm", 0.0, backing=True)
@@ -319,6 +321,32 @@ def test_other_timbre_goes_round_the_families_of_the_style():
 
 
 PROFILE = ThemeProfile("тест", "club", 132, 9, "minor", (), None)
+
+
+@pytest.mark.parametrize("live_s", [0.0, 300.0])
+def test_faster_plays_the_same_melody_and_form(live_s):
+    """«Ускорь» — та же песня быстрее (``SetPlan.at_tempo``): мелодия и форма решены под темп, в котором трек написан.
+    Партитура 190 BPM в треке 131: на шаг быстрее множитель мелодии менялся ½ → 1 — другая тема и форма посреди игры."""
+    score = material(THEME + THEME, phrase_bars=8, bpm=190)
+    plan = material_plan(score.material_id, 7)
+    bpm = round(plan.bpm * kn.EDIT_TEMPO_STEP)
+    playing, faster, rewritten = (
+        compose(p, 1, materials={score.material_id: score}, live_s=live_s)
+        for p in (plan, plan.at_tempo(bpm), replace(plan, bpm=bpm))
+    )
+    assert rewritten.form != playing.form  # случай настоящий: темп, поставленный в план как есть, меняет трек
+    validate(faster)
+    assert (playing.bpm, faster.bpm) == (plan.bpm, bpm)
+    assert (faster.form, faster.hook, faster.harmony, faster.key) == (
+        playing.form, playing.hook, playing.harmony, playing.key)
+    assert faster.parts["lead"].pitches == playing.parts["lead"].pitches
+
+
+def test_tempo_edits_add_up_and_the_way_back_is_the_track_itself():
+    plan = seeded_plan(PROFILE, 7, set_id="req1")
+    twice = plan.at_tempo(141).at_tempo(152)
+    assert (twice.bpm, twice.song_bpm) == (152, plan.bpm)
+    assert compose(twice.at_tempo(plan.bpm), 3) == compose(plan, 3)
 
 
 def test_more_bass_keeps_the_model_valid_and_stops_at_the_ceiling():
