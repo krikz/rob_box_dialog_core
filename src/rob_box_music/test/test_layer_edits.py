@@ -107,6 +107,20 @@ def test_develop_is_a_new_variation_and_go_on_is_not(text, kinds):
     assert edit_route(f"{text} трека", playing=True) == f"edit:{kinds[0]}"
 
 
+@pytest.mark.parametrize("text,route", [
+    ("Робот, развивай тему", "edit:vary"),
+    ("развей эту тему дальше", "edit:vary"),
+    ("развивай дальше", "edit:vary"),
+    ("продолжай развивать эту тему, добавь баса", "edit:vary+more_bass"),
+    ("развивай тему про космос", ""),  # тема разговора, а не трека
+    ("расскажи про космос и развивай тему", ""),
+    ("давай сменим тему", ""),
+])
+def test_the_theme_to_develop_is_the_playing_one(text, route):
+    """«Развивай тему» под музыкой — вся реплика про неё; тема, у которой есть своё «про что», — разговор."""
+    assert edit_route(text, playing=True) == route
+
+
 # ── Решение и фраза ───────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("target,text,said,cut,sounds", [
