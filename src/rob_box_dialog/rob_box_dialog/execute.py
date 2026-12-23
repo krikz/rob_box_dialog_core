@@ -155,6 +155,17 @@ def end_wait_s(cls: str, args: Mapping[str, Any]) -> float:
     return chars / kn.SPEECH_CHARS_PER_S_GUESS + kn.STOP_SPEECH_SLACK_S
 
 
+def aloud_refs(executor: "Executor") -> Tuple[Tuple[str, ...], bool]:
+    """Недоговорённые озвучки исполнителя (класс из ``knowledge.CHAIN_END_WAIT_CLASSES``, rob_box_project#3868):
+    ``speech_id`` известных - обещаний и той, чей конец ждёт шаг вереницы, - и «есть отправленная, чей ``speech_id``
+    ещё не пришёл» (тул ждёт начала реплики). Стоп чата отменяет их у владельца речи (``chats.ChatTurns.aloud``).
+    Функция модуля, а не метод: класс исполнителя на пороге бюджета (``class_budget``)."""
+    asked = [(ref, request) for ref, request in tuple(executor._requests.items())
+             if request.cls in kn.CHAIN_END_WAIT_CLASSES]
+    known = tuple(ref for ref, request in asked if ref != request.turn_id)
+    return known, len(known) < len(asked)
+
+
 async def _until_end(executor: "Executor", request: ActionRequest, event: OwnerEvent) -> OwnerEvent:
     """Шаг вереницы (:func:`full_wait`), чьё действие ответило ``pending`` с ``event_ref`` (озвучка: реплика
     зазвучала), ждёт его конца - класс из ``knowledge.CHAIN_END_WAIT_CLASSES`` (rob_box_project#3868): событие конца

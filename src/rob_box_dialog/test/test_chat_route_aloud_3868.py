@@ -18,7 +18,6 @@ import pytest
 
 from rob_box_dialog import action_chain
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog.address import Addressed
 from rob_box_dialog.chats import ChatPorts, ChatTurns, channel_ref
 from rob_box_dialog.command import Command, ToolCall, validate
 from rob_box_dialog.execute import Executor, OwnerEvent, end_wait_s, full_wait, wait_s
@@ -41,15 +40,17 @@ def round_command(text=SLOGAN):
 
 class Owners:
     """Порты хоста чата под ``ChatPorts``: заготовка модели и настоящий ``Executor``. Поездка отвечает ``done`` сразу,
-    озвучка - ``pending`` с ``event_ref`` (реплика зазвучала); конец реплики шлёт тест (``ChatTurns.on_speech``)."""
+    озвучка - ``pending`` с ``event_ref`` (реплика зазвучала); конец реплики шлёт тест (``ChatTurns.on_speech``).
+    ``asked`` - сколько раз спросили модель."""
 
     def __init__(self, command):
-        self.command = command
+        self.command, self.asked = command, 0
         self.requests = []
         self.executor = Executor(self._send, on_late=lambda result: self.on_late(result))
         self.on_late = lambda result: None
 
     async def ask(self, messages, tools, timeout_s):
+        self.asked += 1
         return Answer(self.command, "stub")
 
     async def execute(self, actions, snapshot, turn_id):
@@ -69,20 +70,29 @@ class Owners:
 
 class Host:
     """Хост чата, как ``dialog_node.build_chats`` (и ``test_chats_aloud.Host``): исполнитель усыновлён, поздний итог -
-    в ``ChatPorts.late``."""
+    в ``ChatPorts.late``. ``sent`` - тексты в чат, ``kinds`` - вид каждого (``DialogOutput.kind``); ``hold`` - робота
+    держит оператор; ``now`` - часы хоста и сессии."""
 
-    def __init__(self, command):
+    def __init__(self, command, hold=False):
         self.owners = Owners(command)
-        self.sent = []
-        self.now = 0.0
+        self.sent, self.kinds = [], []
+        self.hold, self.now = hold, 0.0
         self.chats = ChatTurns(self._make, ("робот",), clock=lambda: self.now)
 
     def _make(self, chat_id):
-        session = Session("telegram", session_id=channel_ref(chat_id))
-        ports = ChatPorts(self.owners, chat_id, lambda ref, text, sid: self.sent.append(text), hold=lambda: False)
+        session = Session("telegram", session_id=channel_ref(chat_id), clock=lambda: self.now)
+        ports = ChatPorts(self.owners, chat_id, self._send, hold=lambda: self.hold)
         self.owners.on_late = ports.late
-        self.chats.adopt(self.owners.executor)
+        self.chats.adopt(self.owners.executor, chat_id)
         return TurnEngine(session, ports, system_prompt="Ты ассистент в чате.")
+
+    def _send(self, ref, text, speech_id, **extra):
+        self.sent.append(text)
+        self.kinds.append(extra.get("kind", ""))
+
+    async def ask(self, text):
+        """Реплика чата и ход по ней (вереница идёт дальше сама)."""
+        await self.chats.run(1, self.chats.decide(1, text, self.now))
 
     def went(self):
         return [r.args["waypoint"] for r in self.owners.requests if r.tool == TRIP]
@@ -130,7 +140,8 @@ def test_the_end_wait_classes_are_chain_steps():
 def test_the_robot_drives_on_only_after_the_words_have_sounded():
     async def scenario():
         host = Host(round_command())
-        await host.chats.run(1, host.chats.decide(1, HEARD, 0.0))
+        await host.ask(HEARD)
+        await host.ask("поехали")
         assert await until(lambda: len(host.aloud()) == 1)
         await asyncio.sleep(0.05)
         assert host.went() == ["столовая"], "реплика звучит - робот стоит на точке"
@@ -144,9 +155,10 @@ def test_the_robot_drives_on_only_after_the_words_have_sounded():
     host = asyncio.run(scenario())
     assert [r.tool for r in host.owners.requests] == [TRIP, ALOUD, TRIP, ALOUD]
     assert [r.args["text"] for r in host.aloud()] == [SLOGAN, SLOGAN]
-    assert host.sent == ["Еду: столовая, аудитория 101. Скажу вслух: «Купите слона!».",
+    assert host.sent == ["Маршрут: столовая, потом аудитория 101. Поехали?",
+                         "Еду: столовая, аудитория 101. Скажу вслух: «Купите слона!».",
                          "Готово. Доехал: столовая, аудитория 101. Сказал вслух: «Купите слона!»."], \
-        "в чат - план и итог кода; «Делаю: Купите слона!» не пишется"
+        "в чат - вопрос, план и итог кода; «Делаю: Купите слона!» не пишется"
     before = list(host.sent)
     host.now = 10_000.0
     host.chats.tick()
@@ -159,7 +171,8 @@ def test_without_the_end_event_the_round_goes_on_and_the_outcome_comes_late(monk
 
     async def scenario():
         host = Host(round_command(text="А"))
-        await host.chats.run(1, host.chats.decide(1, HEARD, 0.0))
+        await host.ask(HEARD)
+        await host.ask("поехали")
         await settle(host.chats.engine(1))  # оба шага озвучки не дождались конца - вереница прошла по сроку
         assert host.went() == ["столовая", "аудитория 101"] and len(host.aloud()) == 2
         await host.finished("sp-1", seconds=1.0)
