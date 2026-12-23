@@ -4563,6 +4563,11 @@ PLAN_SAY_ETA_MIN_S = 3
 #: ``PlanToolExecutor.execute_owned``). В схему тула для LLM значение не входит (ADR-0148 п.2), а если LLM его всё
 #: же прислала, ``PlanToolExecutor.execute`` отказывает с причиной (робот 22.10: LLM сама заказала бит рэпа).
 BACKING_INTENT = "backing"
+#: ``request_music(intent=known)`` — вопрос до модели: реплика заказывает пьесу, которую робот знает по имени?
+#: Тул ищет в своих библиотеках и отвечает ``known``, музыку не ставит. Спрашивает ТОЛЬКО код — хост пути пения
+#: робота (:data:`PLAY_ROUTE`; rob_box_project#3609); в схему тула для LLM значение не входит, как и
+#: :data:`BACKING_INTENT`.
+KNOWN_INTENT = "known"
 #: Подложка по ``Performance.backing`` — настроения ``request_music(intent=backing)`` в порядке попыток: отказ
 #: первой — вторая другим настроением (фолбек той же возможности, решение О10), дальше — фраза по причине и чтение
 #: без бита. ``none`` — без подложки. Настроения — ключи ``rob_box_music.knowledge.MOOD_ENERGY`` (держит тест движка).
@@ -5382,6 +5387,10 @@ SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
     # 19:28:08Z, дважды подряд).
     "choir": SingForm(closed_tools=("generate_music", "dj_set"), needs_tool="request_music", perform_closed=True,
                       code_args=(("intent", "melody"),)),
+    # «сыграй калинку», «включи вагнера на ситаре» (rob_box_project#3609): пьесу по этим словам хост уже нашёл в
+    # библиотеках робота, заказывает код. Модель тратила около двух секунд, чтобы переписать название в аргумент
+    # (живой ход 23.12 20:18:11Z). Тулов форма не закрывает: рядом с названием просят ещё что-то — ход за моделью.
+    "piece": SingForm(needs_tool="request_music", kinds=PERFORM_KINDS, code_args=(("intent", "melody"),)),
 })
 #: Голова id пути хода «правка играющего» (``edit:<вид>+…``): музыка играет, а реплика её правит («сделай бит
 #: потяжелее», «ускорь», «добавь баса»; кейс Шифу 27.10 посреди рэпа, марафон n504–n506). Решает хост до модели тем же
@@ -5389,6 +5398,10 @@ SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
 #: форма хода сужает выбор структурой (ADR-0148 п.2): ``request_music``/``dj_set``/``generate_music`` вне среза и вне
 #: команды, ``edit_music`` обязателен - правка на такте играющего, а не новый трек, платная генерация и мост.
 EDIT_ROUTE = "edit"
+#: Голова id пути хода «заказ пьесы по имени» (``play:named``; rob_box_project#3609). Хост отдаёт его, когда вся
+#: реплика — заказ («сыграй калинку») и пьеса с этим именем есть в библиотеках робота (``request_music`` с
+#: :data:`KNOWN_INTENT`). Не уверен — пути нет, пьесу по словам человека выбирает модель.
+PLAY_ROUTE = "play"
 #: Нарушение формы пути пения: подробность — что именно, допустимое — из :class:`SingForm`.
 VIOLATION_SING_ROUTE = "sing_route"
 
@@ -5566,6 +5579,14 @@ def creature_form(creature: str) -> SingForm:
                     tool_values=(("creature", (creature,)), ("call", calls)), perform_closed=form.perform_closed)
 
 
+def _asked_voice_family(text: str) -> str:
+    """Семья по голосу, которого просят слова реплики: битбокс (:func:`beatbox_asked`) идёт первым, за ним — голос
+    существа Химеры (:func:`creature_asked`); ни того, ни другого — ``""``."""
+    if beatbox_asked(text):
+        return "beatbox"
+    return "creature" if creature_asked(text) else ""
+
+
 def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     """Путь пения по id кандидата: ``live:*`` — ``live`` (музыка уже играет, ``over_music`` — ``live_over``); правка
     играющего ``edit:*`` (:data:`EDIT_ROUTE`) — ``edit``; иной непустой (``generate:*``, ``cache:*``) — ``generate``;
@@ -5579,16 +5600,19 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     (:func:`creature_asked`: «зачитай что-нибудь аллигатором», «спой птицей») на тех же маршрутах — семья
     ``creature`` (#5542); битбокс идёт первым. Просьба спеть хором (:func:`rob_box_dialog.choir_ask.choir_asked`) —
     семья ``choir`` на любом пути, кроме правки: «спой хором …» хост ведёт и на живое пение, и на генерацию с кэшем,
-    а ноты для хора есть только у пьесы, названной по имени."""
+    а ноты для хора есть только у пьесы, названной по имени. Заказ пьесы ``play:*`` (:data:`PLAY_ROUTE`) — семья
+    ``piece``, если слова реплики не дают ни одной из семей пустого пути: «сыграй битбокс» — клип Химеры, «сыграй
+    калинку хором» — хор."""
     from rob_box_dialog.choir_ask import choir_asked  # noqa: PLC0415 — choir_ask импортирует knowledge
 
     head = (route or "").split(":", 1)[0]
     if head == EDIT_ROUTE:
         return "edit"
-    if head in ("", "live") and beatbox_asked(text):
-        return "beatbox"
-    if head in ("", "live") and creature_asked(text):
-        return "creature"
+    if head == PLAY_ROUTE:
+        return sing_family("", over_music, text) or "piece"
+    voice = _asked_voice_family(text) if head in ("", "live") else ""
+    if voice:
+        return voice
     if choir_asked(text):
         return "choir"
     if head == "live":
