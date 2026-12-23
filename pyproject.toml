@@ -264,7 +264,8 @@ name = "rob-box-dialog-core"
 # 0.7.229: живая форма одной темы (rob_box_project#6949 Ж2): compose(live_s=…) повторяет середину формы проходами (intro | середина | середина~2 … | outro), трек ≈ live_s секунд, не длиннее LIVE_MAX_BARS 256; проход — секции с меткой PASS_MARK, вид, слои и LPF — от имени без метки (knowledge.section_base); проход дотянут до шага ударных 16 тактов. live_s=0 — трек побайтно прежний (эталоны без изменений).
 # 0.7.230: контракт кода живого сета (rob_box_project#6949 Ж4): rob_box_dialog_host.music_player_state — MUSIC_CODE_TOPIC «/voice/music/code» (latched, как state), build_music_code_payload/parse_music_code: {v:1, set, track (track_id), section, t, lines ≤ 60 × 120 знаков, changed — номера переписанных строк}. Музыка не меняется.
 # 0.7.231: правка темпа не меняет песню (rob_box_project#4029, #6949 Ж5): SetPlan.at_tempo(bpm)/song_bpm — мелодия, тема и форма решены под темп, в котором трек написан; без правки темпа треки побайтно прежние. «Под синт» — слово движка (#6997).
-version = "0.7.231"
+# 0.7.232: слои трека словами (rob_box_project#6949): «убери барабаны», «оставь только бас», «верни мелодию» — knowledge.LAYERS/LAYER_MOVES, layers.LayerCut, layer_words.read_layers, model.Mix.heard; убранный слой держит рисунок и молчит (amp), возвращается на том же месте. «Развивай тему» — вид vary, следующая вариация сразу. Образ сета (rob_box_project#3609): set_image — имена диджея и фильма после распознавания речи, запросы поиска, звук, произведения, речь начала. dj_line: «трек»/«старт»/«диджей» — свои слова диджея, не названия. Без правок слоёв треки побайтно прежние.
+version = "0.7.232"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
