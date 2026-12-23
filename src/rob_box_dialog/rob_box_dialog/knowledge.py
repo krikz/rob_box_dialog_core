@@ -2595,7 +2595,7 @@ TOOL_QUESTIONS: Mapping[Tuple[str, str], ToolQuestion] = MappingProxyType({
 #: решает LLM. «давай» - служебное: «да, давай, удаляй» - согласие, голое «давай» - не ответ.
 TOOL_ANSWER_YES: Tuple[str, ...] = ("да", "ага", "угу", "подтверждаю", "уверен", "уверена")
 TOOL_ANSWER_NO: Tuple[str, ...] = NO_WORDS + (
-    "отмена", "отмени", "отменяй", "передумал", "передумала", "оставь", "оставляй")
+    "отмена", "отмени", "отменить", "отменяй", "передумал", "передумала", "оставь", "оставляй")
 TOOL_ANSWER_FILLER: Tuple[str, ...] = (
     "давай",
     "ну", "а", "и", "но", "же", "ка", "эй", "пожалуйста", "плиз", "это", "эту", "этот", "эта", "его", "её", "ее", "так",
@@ -3633,6 +3633,14 @@ TRIP_ASK_PLACE = "точка на карте"
 TRIP_ASK_PERSON = "к человеку"
 TRIP_ASK_JOIN = ", потом "
 PHRASE_KEYS = PHRASE_KEYS + (TRIP_ASK_QUESTION, TRIP_ASK_DECLINED)
+#: Маршрут по просьбе из чата Telegram (больше одной поездки, rob_box_project#3868) - сначала точки и «Поехали?» с
+#: кнопками (ADR-0165 §14.1, В7): кто пишет из чата, робота может не видеть. Вопрос - текст, события его конца нет,
+#: поэтому ответ ждут :data:`ROUTE_ASK_TTL_S` от отправки: человек читает чат не сразу.
+TRIP_ASK_ROUTE = "trip_ask.route"
+ROUTE_ASK_TTL_S = 300.0
+#: Оператор держит робота (кадр ``OperatorHold``): поездка из чата не начинается (``chats.ChatPorts``).
+MOTION_HELD_PHRASE = "motion.rejected.operator_hold"
+PHRASE_KEYS = PHRASE_KEYS + (TRIP_ASK_ROUTE, MOTION_HELD_PHRASE, "face_group.failed.operator_hold")
 #: Ответ на предложение поехать - закрытая грамматика, как у вопроса тула (``trip_ask.answer``): реплика целиком из
 #: слов :data:`TOOL_ANSWER_YES` / :data:`TOOL_ANSWER_NO` / :data:`TOOL_ANSWER_FILLER`, основ согласия ехать
 #: :data:`TRIP_ASK_VERBS`, связок :data:`TRIP_ASK_LINKS` (целым словом) и слов целей вопроса («да, в санузел», «к Петру

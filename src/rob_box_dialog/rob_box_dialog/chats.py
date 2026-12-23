@@ -19,7 +19,13 @@
 Озвучка из чата (PR-12b, §9.2.3): ``say_aloud`` — действие класса ``action.speak_aloud``. Тул ждёт только начала
 реплики (``pending`` с ``event_ref=speech_id``), а «Озвучил (12 с)» приходит позже событием ``SpeechEvent finished``
 (:meth:`ChatTurns.on_speech` → :meth:`ChatPorts.late`): дедлайн хода рассказ не ждёт, «отправил» без события нет.
-Тишина — кадр Личности и чата не касается (О2); ``OperatorHold`` — отказ ``operator_hold`` кодом (:meth:`ChatPorts.execute`).
+Тишина — кадр Личности и чата не касается (О2); ``OperatorHold`` — отказ озвучки и движения (:data:`HELD_TOOLS`)
+``operator_hold`` кодом (:meth:`ChatPorts.execute`).
+
+Маршрут из чата (ADR-0165 §9.3, §14.1 В7, rob_box_project#3868): больше одной поездки — сначала точки и «Поехали?»
+видом :data:`ASK_KIND` (под вопросом бот ставит кнопки), едет робот после «да». Стоп чата снимает и его озвучки
+(:meth:`ChatTurns.aloud`); движение остановили из другого разговора — вереницы чатов гаснут
+(:meth:`ChatTurns.cut_chains`).
 
 Чистый модуль: транспорт (LLM, исполнитель, публикация ``DialogOutput``, пульт робота) — снаружи, у ROS-хоста.
 """
@@ -30,17 +36,17 @@ import json
 import logging
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Set, Tuple
 
 from rob_box_core import speech_client
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.address import HELD, SOURCE_TELEGRAM, Decision, decide
 from rob_box_dialog.backlog import Heard
-from rob_box_dialog.execute import OwnerEvent
+from rob_box_dialog.execute import OwnerEvent, aloud_refs
 from rob_box_dialog.expression import face_label
 from rob_box_dialog.respond import ActionResult, phrase_from_result
-from rob_box_dialog.turn import Shown
+from rob_box_dialog.turn import Shown, cut_chains
 
 _LOG = logging.getLogger(__name__)
 #: Строка лога телеграм-агента.
@@ -52,6 +58,11 @@ PHOTO_KIND = "photo"
 #: ``DialogOutput.kind`` ролика наблюдения для чата (rob_box_project#6158, бот - #6168 ``vector2``): ``text`` - JSON
 #: ``{"id", "caption"}``; ролик (mp4, нет - мозаику) бот берёт по ``id`` сервисом ``/perception/observe/clip``.
 VIDEO_KIND = "video"
+#: ``DialogOutput.kind`` вопроса о маршруте (rob_box_project#3868, ``turn.route_asked``): ``text`` - вопрос с точками,
+#: под ним бот ставит кнопки ответа «Поехали» / «Отменить». Кнопка шлёт реплику чата, решает ``trip_ask.answer``.
+ASK_KIND = "ask"
+#: Тулы, которым оператор, держащий робота, отказывает в чате: озвучка (§9.2.3) и всё движение. Стоп - не отказывает.
+HELD_TOOLS = (kn.ALOUD_TOOL, *kn.MOTION_TOOLS)
 #: ``DialogOutput.channel_ref`` чата: ``telegram:<chat_id>``.
 CHANNEL_PREFIX = "telegram:"
 #: ``Send(channel_ref, text, speech_id)`` — публикация ``DialogOutput`` хостом; реплика героя (ADR-0160 §2.3) — с
@@ -245,14 +256,16 @@ class ChatPorts:
                 self._log(f"{LOG_MARK} → {self._ref} снимок лица {result.data.get('id') or '-'}")
 
     async def _execute(self, actions: Sequence[Any], snapshot: Any, turn_id: str) -> Any:
-        """Действия владельцам. ``say_aloud`` при ``OperatorHold`` — ``rejected{operator_hold}`` без запроса (§9.2.3);
-        пользовательская тишина Личности сюда не входит: её кадр в сессии Личности, не чата (О2)."""
-        held = {i for i, a in enumerate(actions) if a.tool == kn.ALOUD_TOOL} if self._hold() else set()
+        """Действия владельцам. ``say_aloud`` (§9.2.3) и движение (#3868) при ``OperatorHold`` —
+        ``rejected{operator_hold}`` без запроса; пользовательская тишина Личности сюда не входит: её кадр в сессии
+        Личности, не чата (О2)."""
+        held = {i for i, a in enumerate(actions) if a.tool in HELD_TOOLS} if self._hold() else set()
         if not held:
             return await self._base.execute(actions, snapshot, turn_id)
         rest = [a for i, a in enumerate(actions) if i not in held]
         done = iter(await self._base.execute(rest, snapshot, turn_id) if rest else [])
-        self._log(f"{LOG_MARK} {self._ref} say_aloud отклонён: оператор держит робота (operator_hold)")
+        names = ", ".join(actions[i].tool for i in sorted(held))
+        self._log(f"{LOG_MARK} {self._ref} {names} отклонён: оператор держит робота (operator_hold)")
         return [self._held(a, snapshot, f"{turn_id}/{i}") if i in held else next(done) for i, a in enumerate(actions)]
 
     @staticmethod
@@ -268,15 +281,18 @@ class ChatPorts:
         self._send(self._ref, said.text, uuid.uuid4().hex)
         self._log(f"{LOG_MARK} → {self._ref} итог {result.tool} {result.status} {result.reason or '-'}")
 
+    def held(self) -> bool:
+        """Держит ли робота оператор: маршрут из чата тогда не начинается (``turn.route_asked``)."""
+        return bool(self._hold())
+
     def say(self, turn_id: str, epoch: int, text: str, voice: Optional[str] = None,
-            emotion: Optional[str] = None) -> str:
-        """Реплика хода (слова модели, фраза кода об исходе) — текстом в чат; в динамики робота она не идёт."""
+            emotion: Optional[str] = None, ask: bool = False) -> str:
+        """Реплика хода (слова модели, фраза кода об исходе) — текстом в чат; в динамики робота она не идёт. ``ask`` —
+        вопрос о маршруте: видом ``ASK_KIND``, под ним кнопки ответа."""
         speech_id = uuid.uuid4().hex
         self._said = turn_id
-        if voice:
-            self._send(self._ref, text, speech_id, role=voice)
-        else:
-            self._send(self._ref, text, speech_id)
+        extra = {key: value for key, value in (("role", voice), ("kind", ASK_KIND if ask else "")) if value}
+        self._send(self._ref, text, speech_id, **extra)
         self._log(f"{LOG_MARK} → {self._ref} turn={turn_id} epoch={epoch} chars={len(text)}")
         return speech_id
 
@@ -303,6 +319,8 @@ class ChatPorts:
         return not refused
 
     def cancel_speech(self, epoch: int, reason: str, boundary: str = "as_requested") -> None:
+        """Реплики чата - текст, отменять в них нечего; озвучки ``say_aloud`` по стопу чата снимает хост
+        (:meth:`ChatTurns.aloud`) - до отмены ходов: после неё исполнитель своего запроса уже не помнит."""
         return None
 
     def stop_perform(self, how: str) -> bool:
@@ -347,6 +365,8 @@ class ChatTurns:
         self._engines: Dict[int, Any] = {}
         self._locks: Dict[int, Any] = {}
         self._executors: list = []
+        self._executor_of: Dict[int, Any] = {}  # чат -> его исполнитель (:meth:`aloud`)
+        self._live: Set[str] = set()  # ``speech_id`` реплик агента ``telegram`` в очереди и в динамиках
         self._music: Any = None  # последний снимок музыки робота (:meth:`set_music`): новый чат начинает с него
 
     def decide(self, chat_id: int, text: str, now: float) -> Decision:
@@ -406,16 +426,44 @@ class ChatTurns:
         «dictionary changed size during iteration»."""
         return list(self._engines.values())
 
-    def adopt(self, executor: Any) -> None:
-        """Исполнитель чата, чьи ``pending``-обещания ждут событий владельца (хост зовёт при создании движка)."""
+    def adopt(self, executor: Any, chat_id: Optional[int] = None) -> None:
+        """Исполнитель чата, чьи ``pending``-обещания ждут событий владельца (хост зовёт при создании движка);
+        ``chat_id`` - чей он (:meth:`aloud`)."""
         self._executors.append(executor)
+        if chat_id is not None:
+            self._executor_of[int(chat_id)] = executor
+
+    def cut_chains(self, why: str, chat_id: Optional[int] = None) -> int:
+        """Погасить вереницы чатов, не трогая остальное (``turn.cut_chains``). Без ``chat_id`` движение остановили из
+        другого разговора - «Робот, стой» голосом, мостик (ADR-0165 §9.3): гаснут те, чей следующий шаг поехал бы
+        дальше. С ``chat_id`` «стоп» нажат в этом чате: гаснут все его вереницы. Возвращает число погашенных;
+        зовётся в цикле движков."""
+        if chat_id is None:
+            return sum(cut_chains(engine, why) for engine in self._engaged())
+        engine = self._engines.get(int(chat_id))
+        return cut_chains(engine, why, everything=True) if engine is not None else 0
+
+    def aloud(self, chat_id: int) -> Tuple[str, ...]:
+        """``speech_id`` озвучек ``say_aloud`` этого чата, что ждут динамиков или звучат: стоп чата снимает их у
+        владельца речи (хост зовёт до отмены ходов). Озвучка отправлена, а свой ``speech_id`` ещё не узнала (тул ждёт
+        начала реплики) - сюда входят и реплики агента ``telegram``, которых не ждёт ни один чат: одна из них - её."""
+        executor = self._executor_of.get(int(chat_id))
+        if executor is None:
+            return ()
+        known, unnamed = aloud_refs(executor)
+        if not unnamed:
+            return known
+        return known + tuple(ref for ref in sorted(self._live) if not any(ex.expects(ref) for ex in self._executors))
 
     def on_speech(self, event: Any) -> bool:
         """``SpeechEvent`` реплики агента ``telegram``: конец реплики — итог ``say_aloud`` тому исполнителю, что его
         ждёт; чужая реплика (``/say``, квитанция ``telegram_node``) и не итоговые виды — ``False``."""
         status, reason, seconds = speech_client.event_outcome(event)
         ref = str(getattr(event, "speech_id", "") or "")
-        if status == "pending":
+        if status != "pending":
+            self._live.discard(ref)
+        else:
+            self._live.add(ref)
             if any(ex.expects(ref) for ex in self._executors):  # звучит: срок итога - длительность реплики + запас
                 self._due[ref] = self._clock() + _result_term_s(getattr(event, "duration_ms", 0))
             return False
@@ -450,5 +498,6 @@ class ChatTurns:
                 return None
 
 
-__all__ = ["CHANNEL_PREFIX", "ChatPorts", "ChatTurns", "LOG_MARK", "Robot", "channel_ref", "chat_of", "face_words", "step_label", "step_outcome",
-           "perform_phrase", "quote", "robot_face", "show_phrase", "VIDEO_KIND", "observation_videos"]
+__all__ = ["ASK_KIND", "CHANNEL_PREFIX", "ChatPorts", "ChatTurns", "HELD_TOOLS", "LOG_MARK", "Robot", "VIDEO_KIND",
+           "channel_ref", "chat_of", "face_words", "observation_videos", "perform_phrase", "quote", "robot_face",
+           "show_phrase", "step_label", "step_outcome"]

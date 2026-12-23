@@ -16,6 +16,10 @@
 * «нет» - фраза кода ``TRIP_ASK_DECLINED``, робот не едет;
 * другая реплика - предложение не принято: кадр снят, ход идёт к LLM как обычно.
 
+Тем же кадром спрашивается маршрут из чата Telegram (больше одной поездки, #3868): глагол там есть, но кто пишет из
+чата, робота может не видеть (ADR-0165 §14.1, В7). Вопрос - :func:`route_question` («Маршрут: столовая, потом
+аудитория 101. Поехали?»), кадр - :func:`offer_route`: это текст, ждать его конца нечего, окно открыто сразу.
+
 Кадр снимают и срок, новый вопрос робота, тишина, оператор (``knowledge.TOOL_ASK_CLOSED_BY``), вопрос тула и вопрос
 модели, стоп (``Session.replace_epoch``), новая сессия. Решает код (ADR-0148), окно - кадр сессии с TTL (ADR-0150
 §7.2). Чистый модуль: часы - у сессии.
@@ -29,7 +33,7 @@ from typing import FrozenSet, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
-from rob_box_dialog.address import ALONE_PHRASE, PERFORM_ANSWER, VOICE
+from rob_box_dialog.address import ALONE_PHRASE, PERFORM_ANSWER, SOURCE_TELEGRAM, VOICE
 from rob_box_dialog.command import Command, ToolCall, parse, to_args
 from rob_box_dialog.session import Session
 from rob_box_dialog.words import strip_wake_word
@@ -40,9 +44,9 @@ _TOKEN = re.compile(r"\w+")
 #: предложил поехать.
 _COMMAND, _TARGETS, _SPEECH_ID, _ASKED_AT, _WORDS = "command", "targets", "speech_id", "asked_at", "words"
 #: Кто отвечает на предложение: голос с вейком, «да»/«нет» без вейка в окне вопроса (``address``), фраза режима
-#: «наедине». Не отвечают ответы на другие вопросы робота (имя, приветствие), ход на остановке маршрута, подхват
-#: бэклога и голый вейк.
-ANSWER_SOURCES: Tuple[str, ...] = (VOICE, PERFORM_ANSWER, ALONE_PHRASE)
+#: «наедине», реплика чата Telegram и кнопка под вопросом о маршруте (она шлёт ту же реплику). Не отвечают ответы на
+#: другие вопросы робота (имя, приветствие), ход на остановке маршрута, подхват бэклога и голый вейк.
+ANSWER_SOURCES: Tuple[str, ...] = (VOICE, PERFORM_ANSWER, ALONE_PHRASE, SOURCE_TELEGRAM)
 #: Основа слова цели в ответе: слово без двух последних букв, но не короче этого («санузел» → «сануз»: «в санузле»).
 _STEM_MIN = 4
 
@@ -96,6 +100,18 @@ def offer(session: Session, cmd: Command, speech_id: str, words: str = "") -> No
     session.push_scene(kn.TRIP_ASK_SCENE, "code", ttl_s=kn.TRIP_ASK_QUESTION_WAIT_S + kn.REPLY_WINDOW_S,
                        payload={_COMMAND: to_args(replace(cmd, unasked=())), _TARGETS: list(targets(cmd)),
                                 _SPEECH_ID: speech_id, _ASKED_AT: None, _WORDS: words})
+
+
+def route_question(cmd: Command) -> str:
+    """Вопрос маршрута из чата (rob_box_project#3868): «Маршрут: столовая, потом аудитория 101. Поехали?»"""
+    return phrases.text(kn.TRIP_ASK_ROUTE, targets=kn.TRIP_ASK_JOIN.join(targets(cmd)))
+
+
+def offer_route(session: Session, cmd: Command, speech_id: str, words: str = "") -> None:
+    """Кадр предложения маршрута в чате. Вопрос - текст, события его конца не будет: окно ответа открыто сразу и
+    держится ``ROUTE_ASK_TTL_S``."""
+    offer(session, cmd, speech_id, words)
+    session.arm_scene(kn.TRIP_ASK_SCENE, kn.ROUTE_ASK_TTL_S, {_ASKED_AT: session.now()})
 
 
 def spoken(session: Session, speech_id: str, spoken_chars: int) -> None:
@@ -194,5 +210,5 @@ def describe(cmd: Command) -> str:
     return f"{' '.join(trips)} действий={len(cmd.actions)}"
 
 
-__all__ = ["ANSWER_SOURCES", "Reply", "answer", "close", "declined", "describe", "offer", "pending", "question",
-           "reply", "search_only", "spoken", "target_of", "targets"]
+__all__ = ["ANSWER_SOURCES", "Reply", "answer", "close", "declined", "describe", "offer", "offer_route", "pending",
+           "question", "reply", "route_question", "search_only", "spoken", "target_of", "targets"]
