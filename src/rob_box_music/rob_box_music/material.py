@@ -28,6 +28,9 @@ CHORD_QUALITIES: Tuple[str, ...] = ("maj", "min", "dim", "aug", "sus", "dom7", "
 PHRASE_RELATIONS: Tuple[str, ...] = ("repeat", "sequence", "rhythm", "new")
 #: Происхождение секции: текстовая метка партитуры или найдена по повторам.
 SECTION_ORIGINS: Tuple[str, ...] = ("text", "repeat")
+#: Знаки громкости поющей линии от тихого к громкому; «<» и «>» — начало вилки или cresc./dim., «|» — конец вилки.
+DYNAMICS: Tuple[str, ...] = ("ppp", "pp", "p", "mp", "mf", "f", "ff", "fff")
+SUNG_MARKS: Tuple[str, ...] = DYNAMICS + ("<", ">", "|")
 _ID_RE = re.compile(r"^(pdmx|local):[A-Za-z0-9_.\-]+$")
 BPM_RANGE = (20, 400)
 
@@ -87,6 +90,22 @@ class PartVoice:
 
 
 @dataclass(frozen=True)
+class SungPart:
+    """Поющая линия партитуры (#5542): партия хора или песня со словами, как записал автор, — без отбора и сведения, в
+    отличие от :class:`PartVoice`. ``name`` — «part:<партия>» или «part:<партия>.<линия>», если на стане поют
+    несколько; ``title`` — имя партии («Soprano») или «». Затакт перед первым тактом — на долях меньше нуля, короче
+    такта. ``verses`` — слова каждого куплета от начала до конца линии, ``(номер ноты, слог, конец слова)``: нота без
+    строки — распев прежнего слога, в припеве у всех куплетов стоят его слова; пусто — слов в партитуре нет.
+    ``marks`` — громкость ``(доля, знак)``, знаки — :data:`SUNG_MARKS`."""
+
+    name: str
+    title: str
+    events: Tuple[PitchEvent, ...]
+    verses: Tuple[Tuple[Tuple[int, str, bool], ...], ...] = ()
+    marks: Tuple[Tuple[float, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class ScoreMaterial:
     material_id: str  # "pdmx:<id>" | "local:<sha8 файла>"
     title: str
@@ -103,6 +122,7 @@ class ScoreMaterial:
     sections: Tuple[ScoreSection, ...] = ()
     stats: MaterialStats = field(default_factory=MaterialStats)
     voices: Tuple[PartVoice, ...] = ()  # голоса партий, где может быть тема (#3526); пусто — только skyline и бас
+    sung: Tuple[SungPart, ...] = ()  # поющие линии (#5542) сверху вниз; пусто — петь в партитуре некому
 
 
 def license_usable(license: object) -> bool:
@@ -204,12 +224,13 @@ def _check_meter_key(m: ScoreMaterial) -> None:
              f"{m.key!r} — лад не из knowledge.SCALES")
 
 
-def _check_pitches(events: Sequence[PitchEvent], path: str, *, monophonic: bool) -> None:
-    last = -1.0
+def _check_pitches(events: Sequence[PitchEvent], path: str, *, monophonic: bool, earliest: float = 0.0) -> None:
+    last = earliest - 1.0
     for i, e in enumerate(events):
         at = f"{path}[{i}]"
         _require(_is_int(e.midi) and 0 <= e.midi <= 127, f"{at}.midi", f"{e.midi!r} вне 0..127")
-        _require(e.beat >= 0 and e.dur_beats > 0, at, f"beat={e.beat}, dur_beats={e.dur_beats}: нужны beat ≥ 0, dur > 0")
+        _require(e.beat >= earliest and e.dur_beats > 0, at,
+                 f"beat={e.beat}, dur_beats={e.dur_beats}: нужны beat ≥ {earliest:g}, dur > 0")
         _require(e.beat > last if monophonic else e.beat >= last, f"{at}.beat",
                  f"{e.beat} не после предыдущей ноты ({last}): ноты идут по возрастанию")
         last = e.beat
@@ -263,6 +284,35 @@ def _check_voices(m: ScoreMaterial) -> None:
         _check_pitches(v.events, f"{at}.events", monophonic=True)
 
 
+def _check_verse(words: Sequence[Tuple[int, str, bool]], notes: int, path: str) -> None:
+    _require(len(words) > 0, path, "куплет без слов")
+    last = -1
+    for note, text, end in words:
+        _require(_is_int(note) and last < note < notes, path,
+                 f"нота {note!r} — ожидается номер по возрастанию, меньше {notes}")
+        _require(isinstance(text, str) and bool(text.strip()) and isinstance(end, bool), path,
+                 f"{(text, end)!r} — ожидается (непустой слог, True/False)")
+        last = note
+
+
+def _check_sung(m: ScoreMaterial) -> None:
+    seen = set()
+    for i, part in enumerate(m.sung):
+        at = f"sung[{i}]"
+        _require(isinstance(part, SungPart), at, f"ожидается SungPart, пришло {type(part).__name__}")
+        _require(isinstance(part.name, str) and bool(part.name.strip()) and part.name not in seen, f"{at}.name",
+                 f"{part.name!r} — нужно непустое неповторяющееся имя")
+        seen.add(part.name)
+        _require(isinstance(part.title, str), f"{at}.title", f"{part.title!r} — ожидается строка")
+        _require(len(part.events) > 0, f"{at}.events", "пустая линия")
+        _check_pitches(part.events, f"{at}.events", monophonic=True, earliest=-bar_beats(m.meter))
+        for number, words in enumerate(part.verses):
+            _check_verse(words, len(part.events), f"{at}.verses[{number}]")
+        beats = [beat for beat, _mark in part.marks]
+        _require(beats == sorted(beats) and all(mark in SUNG_MARKS for _beat, mark in part.marks), f"{at}.marks",
+                 f"знаки идут по возрастанию доли и из {SUNG_MARKS}")
+
+
 def _check_stats(m: ScoreMaterial) -> None:
     for name in ("key_fit", "unique_bar_share"):
         v = getattr(m.stats, name)
@@ -282,6 +332,7 @@ def validate_material(m: ScoreMaterial) -> None:
     _check_structure(m)
     _check_stats(m)
     _check_voices(m)
+    _check_sung(m)
 
 
 # ── JSON ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -309,6 +360,12 @@ def to_dict(m: ScoreMaterial) -> Dict[str, Any]:
     # же байты, что до #3526, а старое ядро (без поля ``voices``) такой JSON читает, просто без голосов.
     if m.voices:
         out["voices"] = [[v.name, [_event_json(e) for e in v.events]] for v in m.voices]
+    # Поющие линии (#5542) — так же: ``[[имя, партия, [ноты…], [[[нота, слог, 0|1]…] куплет…], [[доля, знак]…]], …]``.
+    if m.sung:
+        out["sung"] = [[p.name, p.title, [_event_json(e) for e in p.events],
+                        [[[note, text, int(end)] for note, text, end in words] for words in p.verses],
+                        [list(mark) for mark in p.marks]]
+                       for p in m.sung]
     return out
 
 
@@ -345,6 +402,20 @@ def _voices(data: Mapping[str, Any]) -> Tuple[PartVoice, ...]:
                  for i, r in enumerate(rows))
 
 
+def _sung(data: Mapping[str, Any]) -> Tuple[SungPart, ...]:
+    """Поющие линии из необязательного поля ``sung`` (#5542); поля нет — их нет (материалы до #5542)."""
+    if "sung" not in data:
+        return ()
+    out = []
+    for i, (name, title, events, verses, marks) in enumerate(_row(_field(data, "sung", list), "sung", 5)):
+        out.append(SungPart(
+            name, title, tuple(PitchEvent(*e) for e in _row(events, f"sung[{i}].events", 4)),
+            tuple(tuple((note, text, bool(end)) for note, text, end in _row(words, f"sung[{i}].verses[{k}]", 3))
+                  for k, words in enumerate(verses)),
+            tuple((beat, mark) for beat, mark in _row(marks, f"sung[{i}].marks", 2))))
+    return tuple(out)
+
+
 def from_dict(data: Mapping[str, Any]) -> ScoreMaterial:
     """Материал из словаря :func:`to_dict`; кривая форма или нарушенный инвариант — :class:`MaterialError`."""
     try:
@@ -373,7 +444,7 @@ def _build(data: Mapping[str, Any]) -> ScoreMaterial:
                             complexity=stats.get("complexity"), key_fit=stats.get("key_fit"),
                             unique_bar_share=stats.get("unique_bar_share"),
                             textures=dict(_field(stats, "textures", dict, "stats."))),
-        voices=_voices(data))
+        voices=_voices(data), sung=_sung(data))
     validate_material(material)
     return material
 
@@ -387,7 +458,7 @@ def from_json(text: str) -> ScoreMaterial:
     return from_dict(data)
 
 
-__all__ = ["BPM_RANGE", "CHORD_QUALITIES", "ChordSpan", "MaterialError", "MaterialStats", "PHRASE_RELATIONS",
-           "PartVoice", "Phrase", "SCHEMA_VERSION", "SECTION_ORIGINS", "ScoreMaterial", "ScoreSection", "bar_beats",
-           "MeterMap", "from_dict", "from_json", "license_usable", "meter_map", "meter_pending", "to_dict", "to_json",
-           "validate_material"]
+__all__ = ["BPM_RANGE", "CHORD_QUALITIES", "ChordSpan", "DYNAMICS", "MaterialError", "MaterialStats", "MeterMap",
+           "PHRASE_RELATIONS", "PartVoice", "Phrase", "SCHEMA_VERSION", "SECTION_ORIGINS", "SUNG_MARKS",
+           "ScoreMaterial", "ScoreSection", "SungPart", "bar_beats", "from_dict", "from_json", "license_usable",
+           "meter_map", "meter_pending", "to_dict", "to_json", "validate_material"]
