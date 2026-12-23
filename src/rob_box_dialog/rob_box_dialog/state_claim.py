@@ -22,11 +22,17 @@ from rob_box_dialog import phrases
 if TYPE_CHECKING:  # аудит логов (scripts/dialog) зовёт :func:`claims` без каталога тулов, что тянет command
     from rob_box_dialog.command import Command
 
-#: Предложение: до знака конца включительно (последнее - и без знака).
-_SENTENCE = re.compile(r"[^.!?…]+[.!?…]*")
+#: Предложение: до знака конца включительно (последнее - и без знака). Точка между цифрами - часть числа («40.8 В»,
+#: «0.7.235»), предложения не кончает: живой 23.12 (робот) ТАРС ответил «батарея не ниже 40. 8 В».
+_SENTENCE = re.compile(r"(?:[^.!?…]|(?<=\d)\.(?=\d))+[.!?…]*")
 #: Части предложения (подсистема и её состояние - в одной; оговорки ``STATE_CLAIM_UNLESS`` - там же): «данных о Wi-Fi
 #: нет, но роутер жив». Двоеточие не делит: «ROS2-ноды: упавших нет» - одно утверждение.
 _PART = re.compile(r"[^,;—–()]+")
+#: Запятая между частями предложения; между цифрами («40,8 В») - часть числа.
+_COMMA = re.compile(r"((?<!\d),|,(?!\d))")
+#: «Чего-то нет в ROS» - о том, чего нет («оборотов в ROS нет», «топика /x в ROS-графе нет»), а не о нодах: «ROS» здесь
+#: место, не подлежащее. «Нод nav2 в ROS нет» остаётся утверждением о нодах - по слову «нод».
+_ABSENT_IN = re.compile(r"\bв ros[\w-]*(?=(?: их| его| ее| её)? нет\b)|(?<=\bнет )в ros[\w-]*", re.IGNORECASE)
 _WORD = re.compile(r"[\w-]+")
 
 
@@ -53,7 +59,8 @@ def _part_claims(part: str, claim: kn.StateClaim) -> bool:
     """Часть предложения (между запятыми, двоеточием, тире) утверждает состояние подсистемы: она названа, слово
     состояния рядом с ней, оговорки нет. В разных частях - не утверждение о ней: «cadvisor отвечают по сети, значит
     канал работает» (живой 03.11, #4286) - «сеть» не подлежащее."""
-    return any(_names(_words(p), claim.subjects) and _states(_words(p)) and not _unless(p) for p in _PART.findall(part))
+    parts = _PART.findall(_ABSENT_IN.sub("", part))
+    return any(_names(_words(p), claim.subjects) and _states(_words(p)) and not _unless(p) for p in parts)
 
 
 def _claimed(sentence: str, claim: kn.StateClaim) -> bool:
@@ -120,7 +127,7 @@ def _cut(sentence: str, kinds: Collection[str]) -> str:
     if not claimed:
         return sentence
     kept: List[str] = []
-    for part in re.split(r"(,)", sentence):
+    for part in _COMMA.split(sentence):
         if any(_part_claims(part, c) for c in claimed):
             if kept and kept[-1] == ",":
                 kept.pop()

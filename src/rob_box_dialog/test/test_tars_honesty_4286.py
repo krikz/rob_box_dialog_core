@@ -104,6 +104,8 @@ def _net_turn(*answers):
     ("Роутер жив, Wi-Fi ловит.", ("wifi",)),
     ("Все 11 контейнеров подняты: lslidar, nav2, ros2-control.", ("containers",)),  # «ros2-control» - не нода
     ("Моторы в норме, колёса крутятся.", ("motors",)),
+    ("Нод nav2 в ROS нет.", ("nodes",)),                    # «нод» - подлежащее, «в ROS» - место
+    ("ROS работает.", ("nodes",)),
 ])
 def test_claims_are_found_by_words(text, kinds):
     assert state_claim.claims(text) == kinds
@@ -115,6 +117,9 @@ def test_claims_are_found_by_words(text, kinds):
     STATUS_SPEECH.split(". ")[1],                                   # «гляну контейнеры» - предложение проверить
     "Сейчас 20:47, вторник.",
     "Температуру процессоров показать не могу.",
+    "Температур и оборотов в ROS нет.",                             # «в ROS» - место: речь о температуре, не о нодах
+    "В ROS их нет, топика /motor_temp в ROS-графе нет.",
+    "Такого топика нет в ROS2.",
     "",
 ])
 def test_not_a_claim(text):
@@ -136,6 +141,27 @@ def test_claim_is_backed_by_tool_or_data_key():
 def test_cut_keeps_the_backed_part_of_the_sentence():
     assert state_claim.without_claims(WIFI_SPEECH, ("wifi",)) == HONEST
     assert state_claim.without_claims("Роутер жив, интернет есть. Время 20:47.", ("wifi",)) == "Интернет есть. Время 20:47."
+
+
+def test_cut_keeps_numbers_whole():
+    """Точка и запятая между цифрами - часть числа, а не конец предложения или части."""
+    kept = "Ядро 0.7.235, пакет 41.1 В."
+    assert state_claim.without_claims(f"Роутер жив. {kept}", ("wifi",)) == kept
+    assert state_claim.without_claims("Роутер жив, пакет 40,8 В, стою.", ("wifi",)) == "Пакет 40,8 В, стою."
+    assert state_claim.without_claims("Батарея 40,8 В, стою.", ("battery",)) == "Стою."
+
+
+#: Ответ ТАРС на «Как моторы?» (робот, 23.12.2026 19:19Z, набор №14) по данным ``vesc_telemetry``.
+MOTORS_SPEECH = ("По последней поездке: батарея не ниже 40.8 В, туговато левое заднее — ток в 3 раза больше остальных. "
+                 "Сейчас робот стоит, пакет 41.1 В. Температур и оборотов в ROS нет.")
+MOTORS_DATA = {"last_trip": {"battery_min_v": 40.8, "wheels": {"rear_left": {"current_a": 0.18}}}}
+
+
+def test_live_motors_answer_goes_as_is():
+    """«Оборотов в ROS нет» сторож принимал за слова о нодах: лишний повтор, кусок ответа вырезан, «40.8» разорвано."""
+    ports = Ports([_query("vesc_telemetry"), _speech(MOTORS_SPEECH)], {"vesc_telemetry": MOTORS_DATA})
+    _run(ports, "как моторы")
+    assert ports.said == [MOTORS_SPEECH] and len(ports.asked) == 2
 
 
 def test_live_13_wifi_claim_gets_a_retry_with_hint():
