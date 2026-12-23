@@ -163,3 +163,79 @@ def test_part_voices_with_broken_shape_are_refused_on_read():
     with pytest.raises(mt.MaterialError) as err:
         mt.from_dict(data)
     assert err.value.path == "voices[0].events[0]"
+
+
+# ── поющие линии (#5542) ───────────────────────────────────────────────────────────────────────────────────────
+
+SUNG = mt.SungPart("part:0", "Soprano",
+                   (PitchEvent(67, 0.0, 1.0, 3), PitchEvent(69, 1.0, 1.0), PitchEvent(71, 2.0, 2.0)),
+                   verses=(((0, "La", False), (2, "cri", True)), ((0, "Do", False), (2, "na", True))),
+                   marks=((0.0, "p"), (1.0, "<"), (2.0, "|"), (2.0, "f")))
+
+
+def test_sung_parts_round_trip_through_json():
+    m = make_material(sung=(SUNG, replace(SUNG, name="part:1.1", title="", verses=(), marks=())))
+    text = mt.to_json(m)
+    assert json.loads(text)["sung"][0] == [
+        "part:0", "Soprano", [[67, 0.0, 1.0, 3], [69, 1.0, 1.0, 0], [71, 2.0, 2.0, 0]],
+        [[[0, "La", 0], [2, "cri", 1]], [[0, "Do", 0], [2, "na", 1]]],
+        [[0.0, "p"], [1.0, "<"], [2.0, "|"], [2.0, "f"]]]
+    back = mt.from_json(text)
+    assert back == m and mt.to_json(back) == text
+
+
+def test_sung_part_starts_with_its_pickup_before_the_first_bar():
+    line = replace(SUNG, events=(PitchEvent(64, -1.0, 1.0, 2), *SUNG.events), verses=(((0, "Ой", True),),),
+                   marks=((-1.0, "mf"),))
+    m = make_material(sung=(line,))
+    assert mt.from_json(mt.to_json(m)) == m
+    with pytest.raises(mt.MaterialError) as err:
+        mt.validate_material(make_material(melody=(PitchEvent(64, -1.0, 1.0),)))
+    assert err.value.path == "melody[0]"
+
+
+def test_material_without_sung_parts_keeps_its_json_bytes():
+    text = mt.to_json(make_material())
+    assert "sung" not in json.loads(text)
+    assert mt.from_json(text).sung == ()
+
+
+@pytest.mark.parametrize("over, path, fragment", [
+    ({"name": " "}, "sung[0].name", "непустое"),
+    ({"title": None}, "sung[0].title", "строка"),
+    ({"events": ()}, "sung[0].events", "пустая"),
+    ({"events": (PitchEvent(60, 1.0, 1.0), PitchEvent(62, 1.0, 1.0))}, "sung[0].events[1].beat", "по возрастанию"),
+    ({"events": (PitchEvent(60, -5.0, 1.0),)}, "sung[0].events[0]", "beat ≥ -4"),
+    ({"verses": (((3, "a", True),),)}, "sung[0].verses[0]", "меньше 3"),
+    ({"verses": (((1, "a", True), (1, "b", True)),)}, "sung[0].verses[0]", "по возрастанию"),
+    ({"verses": (((0, "a", True),), ((0, " ", True),))}, "sung[0].verses[1]", "непустой слог"),
+    ({"verses": (((0, "a", 1),),)}, "sung[0].verses[0]", "True/False"),
+    ({"verses": ((),)}, "sung[0].verses[0]", "без слов"),
+    ({"marks": ((0.0, "громко"),)}, "sung[0].marks", "из"),
+    ({"marks": ((2.0, "p"), (1.0, "f"))}, "sung[0].marks", "по возрастанию"),
+])
+def test_sung_parts_are_validated_with_path_and_reason(over, path, fragment):
+    with pytest.raises(mt.MaterialError) as err:
+        mt.validate_material(make_material(sung=(replace(SUNG, **over),)))
+    assert err.value.path == path
+    assert fragment in err.value.reason
+
+
+def test_two_sung_parts_need_different_names():
+    with pytest.raises(mt.MaterialError) as err:
+        mt.validate_material(make_material(sung=(SUNG, SUNG)))
+    assert err.value.path == "sung[1].name"
+
+
+@pytest.mark.parametrize("where, path", [((2, 0), "sung[0].events[0]"), ((3, 1, 0), "sung[0].verses[1][0]"),
+                                         ((4, 0), "sung[0].marks[0]")])
+def test_sung_parts_with_broken_shape_are_refused_on_read(where, path):
+    data = json.loads(mt.to_json(make_material(sung=(SUNG,))))
+    *way, row = where
+    rows = data["sung"][0]
+    for step in way:
+        rows = rows[step]
+    rows[row] = [1]
+    with pytest.raises(mt.MaterialError) as err:
+        mt.from_dict(data)
+    assert err.value.path == path
