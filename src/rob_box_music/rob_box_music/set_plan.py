@@ -71,6 +71,18 @@ class SetPlan:
     #: Очередь материалов, решаемая по треку при компоновке (``seeded_plan(lazy_materials=True)``, M7 #3542): в
     #: ``tracks`` — только материал трека 1, остальные — :meth:`material`. None — всё решено в ``tracks``.
     materials: Optional["MaterialQueue"] = field(default=None, repr=False, compare=False)
+    written_bpm: int = 0  # темп до правок на ходу (:meth:`at_tempo`); 0 — темп не меняли
+
+    @property
+    def song_bpm(self) -> int:
+        """Темп, под который ``compose`` решает мелодию, тему и форму: правка темпа на ходу их не меняет."""
+        return self.written_bpm or self.bpm
+
+    def at_tempo(self, bpm: int) -> "SetPlan":
+        """Тот же план в другом темпе — правка «ускорь» играющего трека (rob_box_project#4029): мелодия, тема и форма
+        прежние, меняются только часы. Темп, поставленный в план как есть, заново подгонял мелодию: трек из партитуры
+        после «ускорь» играл другую фразу (форма 80 → 48 тактов)."""
+        return replace(self, bpm=bpm, written_bpm=self.song_bpm)
 
     def track(self, no: int) -> TrackPlan:
         """План трека ``no`` (с 1): из ``tracks`` (поправка LLM, PR-10); за концом сета — волна (одиночный трек

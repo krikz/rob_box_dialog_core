@@ -263,7 +263,8 @@ name = "rob-box-dialog-core"
 # 0.7.228: вариации трека для живого сета (rob_box_project#6949 Ж1): compose(variation=k) — рисунки и синты баса и пэда, кит, слои сэмплов по сиду вариации; форма, темп, тональность, хук, гармония, лид и бочка те же (плеер меняет вариации на ходу на границе такта). variation=0 — трек побайтно прежний (эталон style_s0 без изменений).
 # 0.7.229: живая форма одной темы (rob_box_project#6949 Ж2): compose(live_s=…) повторяет середину формы проходами (intro | середина | середина~2 … | outro), трек ≈ live_s секунд, не длиннее LIVE_MAX_BARS 256; проход — секции с меткой PASS_MARK, вид, слои и LPF — от имени без метки (knowledge.section_base); проход дотянут до шага ударных 16 тактов. live_s=0 — трек побайтно прежний (эталоны без изменений).
 # 0.7.230: контракт кода живого сета (rob_box_project#6949 Ж4): rob_box_dialog_host.music_player_state — MUSIC_CODE_TOPIC «/voice/music/code» (latched, как state), build_music_code_payload/parse_music_code: {v:1, set, track (track_id), section, t, lines ≤ 60 × 120 знаков, changed — номера переписанных строк}. Музыка не меняется.
-version = "0.7.230"
+# 0.7.231: правка темпа не меняет песню (rob_box_project#4029, #6949 Ж5): SetPlan.at_tempo(bpm)/song_bpm — мелодия, тема и форма решены под темп, в котором трек написан; без правки темпа треки побайтно прежние. «Под синт» — слово движка (#6997).
+version = "0.7.231"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
