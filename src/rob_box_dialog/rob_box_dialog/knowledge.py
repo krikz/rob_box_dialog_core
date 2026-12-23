@@ -5579,6 +5579,14 @@ def creature_form(creature: str) -> SingForm:
                     tool_values=(("creature", (creature,)), ("call", calls)), perform_closed=form.perform_closed)
 
 
+def _asked_voice_family(text: str) -> str:
+    """Семья по голосу, которого просят слова реплики: битбокс (:func:`beatbox_asked`) идёт первым, за ним — голос
+    существа Химеры (:func:`creature_asked`); ни того, ни другого — ``""``."""
+    if beatbox_asked(text):
+        return "beatbox"
+    return "creature" if creature_asked(text) else ""
+
+
 def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     """Путь пения по id кандидата: ``live:*`` — ``live`` (музыка уже играет, ``over_music`` — ``live_over``); правка
     играющего ``edit:*`` (:data:`EDIT_ROUTE`) — ``edit``; иной непустой (``generate:*``, ``cache:*``) — ``generate``;
@@ -5602,10 +5610,9 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
         return "edit"
     if head == PLAY_ROUTE:
         return sing_family("", over_music, text) or "piece"
-    if head in ("", "live") and beatbox_asked(text):
-        return "beatbox"
-    if head in ("", "live") and creature_asked(text):
-        return "creature"
+    voice = _asked_voice_family(text) if head in ("", "live") else ""
+    if voice:
+        return voice
     if choir_asked(text):
         return "choir"
     if head == "live":
