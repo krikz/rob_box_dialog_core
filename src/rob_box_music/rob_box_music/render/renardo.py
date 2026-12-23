@@ -43,7 +43,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from .. import knowledge as kn
 from ..arrange.mix import alternate_pan, duck_envelope, file_gain, section_arc, voice_amp
-from ..model import BEATS_PER_BAR, SAMPLE_ROLES, STEPS_PER_BAR, Part, Stereo, Track, roles_at_bar, validate
+from ..model import (BEATS_PER_BAR, SAMPLE_ROLES, STEPS_PER_BAR, Part, Stereo, Track, roles_at_bar, sounding,
+                     validate)
 from .program import Program
 
 STEP_BEATS = BEATS_PER_BAR / STEPS_PER_BAR
@@ -74,17 +75,19 @@ def _list(values: Sequence[object]) -> str:
 
 
 def _active_steps(track: Track, role: str) -> List[bool]:
+    """Где у роли есть рисунок: секции, где её заказала форма, и те, куда его продлил ход со слоями (``Mix.heard``).
+    Убранный слой рисунок сохраняет — его глушит только ``amp`` (:func:`_gate`)."""
     out: List[bool] = []
-    for sec in track.form.sections:
-        out += [role in sec.roles] * (sec.bars * STEPS_PER_BAR)
+    for i, sec in enumerate(track.form.sections):
+        out += [role in sec.roles or role in sounding(track, i)] * (sec.bars * STEPS_PER_BAR)
     return out
 
 
 def _gate(track: Track, role: str, amp: float) -> str:
-    """``amp=var`` по секциям: уровень роли там, где она заказана, иначе 0."""
+    """``amp=var`` по секциям: уровень роли там, где она звучит (``model.sounding``), иначе 0."""
     segments: List[List] = []
-    for sec in track.form.sections:
-        value = _num(amp) if role in sec.roles else "0"
+    for i, sec in enumerate(track.form.sections):
+        value = _num(amp) if role in sounding(track, i) else "0"
         if segments and segments[-1][0] == value:
             segments[-1][1] += sec.bars * BEATS_PER_BAR
         else:
