@@ -187,7 +187,8 @@ class V2Ports:
                  later: Callable[[float, Callable[[], None]], Any] = _call_later,
                  on_ask: Callable[..., None] = lambda provider, *, ok, duration_s: None,
                  waypoints: Callable[[], Optional[Sequence[str]]] = lambda: None,
-                 people: Callable[[], Optional[Sequence[str]]] = lambda: None) -> None:
+                 people: Callable[[], Optional[Sequence[str]]] = lambda: None,
+                 map_items: Callable[[], Optional[Sequence[str]]] = lambda: None) -> None:
         self._node = node
         #: Имена точек активной карты (хост: тема ``/navigation/waypoints``, ``waypoint_registry``);
         #: ``None`` - не знает.
@@ -195,6 +196,8 @@ class V2Ports:
         #: Имена и клички знакомых лиц (хост: тема ``/perception/people/names``, ``people_registry``);
         #: ``None`` - не знает.
         self._people = people
+        #: Клички предметов карты (хост: тема ``/map_layer/items``, ``map_item_registry``); ``None`` - не знает.
+        self._map_items = map_items
         #: Таймер очереди лица (#4083): ``later(через_с, fire) -> handle.cancel()``; тест подменяет его своим.
         self._later = later
         #: Итог вызова цепочки LLM (провайдер, ok, задержка) - хост ставит метрики (#4328); ядро без prometheus.
@@ -257,6 +260,11 @@ class V2Ports:
         """Имена и клички знакомых лиц для сверки поиска человека (``turn.known_people``, rob_box_project#6159) или
         ``None`` - хост не знает: ход тогда имена не сверяет."""
         return self._people()
+
+    def map_items(self) -> Optional[Sequence[str]]:
+        """Клички предметов карты для среза хода (``turn.known_map_items``, rob_box_project#4369) или ``None`` -
+        хост не знает: ход тогда узнаёт предмет только по слову класса («диван»)."""
+        return self._map_items()
 
     def trips_in_flight(self) -> Sequence[ActionRequest]:
         """Поездки этого агента в пути (``Executor.trips``): по ним ход открывает стоп поездки при любых словах и

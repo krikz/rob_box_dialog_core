@@ -2,6 +2,7 @@
 эпоха между шагами, доживший шаг честно, итог кодом. LLM нет: ответы модели - заготовки, владельцы - заглушки."""
 
 import asyncio
+from types import SimpleNamespace
 
 from rob_box_dialog import action_chain
 from rob_box_dialog import command as cm
@@ -282,3 +283,33 @@ def test_retry_that_keeps_the_claim_runs_the_chain_with_the_code_plan():
     run(engine_for(ports))
     assert ports.said[0] == phrases.text("chain.plan.delete", items=", ".join(POINTS))
     assert "Удалил четыре точки." not in ports.said and len(ports.batches) == 4
+
+
+def test_settle_gives_the_loop_a_chance_to_take_off_a_finished_chain():
+    """Вереница кончилась, а из ``chains`` её снимает отложенный колбэк цикла. С Python 3.12 ``gather`` конченых
+    задач возвращается сразу, цикл не получал управления, и ожидание крутилось вечно (Windows, 24.12.2026)."""
+
+    class Chains(set):
+        looks = 0
+
+        def __bool__(self):
+            self.looks += 1
+            assert self.looks < 100, "ожидание крутится вхолостую"
+            return len(self) > 0
+
+    async def main():
+        last_step = asyncio.get_running_loop().create_future()
+
+        async def chain():
+            last_step.set_result(None)
+
+        chains = Chains()
+        task = asyncio.ensure_future(chain())
+        chains.add(task)
+        task.add_done_callback(chains.discard)
+        await last_step
+        assert task.done() and task in chains, "кончилась, но ещё не снята"
+        await settle(SimpleNamespace(chains=chains))
+        return chains
+
+    assert not asyncio.run(main())

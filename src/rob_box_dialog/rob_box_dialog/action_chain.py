@@ -86,11 +86,13 @@ def step_label(call: "ToolCall") -> str:
     слова запроса музыки; ``intent=track`` и ``action=louder`` - коды, не слова), не код по имени аргумента
     (``id``, ``speaker_id`` - ``CHAIN_LABEL_CODE_SUFFIX``) и не длиннее ``CHAIN_LABEL_MAX_CHARS`` (текст озвучки
     целиком - не имя). Нет такого - ``""``: шаг назовёт слово тула или класса. Шаг озвучки
-    (``knowledge.CHAIN_QUOTED_TOOLS``) - цитата своих слов (:func:`quoted`)."""
+    (``knowledge.CHAIN_QUOTED_TOOLS``) - цитата своих слов (:func:`quoted`). У тула с ``knowledge.CHAIN_LABEL_ARG``
+    смотрим один этот аргумент: к дивану у окна робот едет «к дивану», а не «к окну»."""
     if call.tool in kn.CHAIN_QUOTED_TOOLS:
         return quoted(call)
     props = get_tool(call.tool).parameters.get("properties", {})
-    for name, value in call.args.items():
+    only = kn.CHAIN_LABEL_ARG.get(call.tool)
+    for name, value in ((only, call.args.get(only)),) if only else call.args.items():
         text = value.strip() if isinstance(value, str) else ""
         if text and _wordy(name, props.get(name, {})) and len(text) <= kn.CHAIN_LABEL_MAX_CHARS:
             return text
