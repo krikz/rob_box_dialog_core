@@ -1,6 +1,7 @@
 """ADR-0153 S6: стиль ``jazz`` — запись ``knowledge.STYLES``: окна ``swing``/``ballad`` (90–125), свинг восьмых 1.5–1.7
 (эталон джаз-кафе 1.54, не триоль 2.0), форма head–solo–head (голова — тема целиком), соло по сменам темы с каденцией
-ii–V–I, walking контрабасового регистра, comping нонаккордами мимо сильных долей, райд и педаль хэта файлами паков.
+ii–V–I, walking и бас «на две» контрабасового регистра, comping нонаккордами мимо сильных долей, райд и педаль хэта
+файлами паков.
 Поведение — на ``SetPlan``/``Track``/событиях программы Renardo (симулятор ``render.events``); клуб побайтно тот же —
 ``test_style_same_tracks``. Тесты дешёвые (бюджет пакета, ``conftest``): 2 сида × 2 трека + один трек с материалом.
 """
@@ -19,7 +20,7 @@ from rob_box_music.arrange import bass as bass_mod
 from rob_box_music.arrange import harmony, lead, mix
 from rob_box_music.arrange import compose as cp
 from rob_box_music.diversity import track_composition
-from rob_box_music.model import BEATS_PER_BAR, Key, Part, PitchEvent, validate
+from rob_box_music.model import BEATS_PER_BAR, Chord, Key, Part, PitchEvent, validate
 from rob_box_music.render.events import program_events
 from rob_box_music.render.renardo import render
 from rob_box_music.set_plan import seeded_plan
@@ -175,21 +176,54 @@ def test_solo_plays_the_changes_of_the_theme_and_the_head_the_whole_theme():
     assert changes[:-3] == theme[:solo.bars - 3] and changes[-3:] == [1, 4, 0]
 
 
-def test_walking_bass_in_the_double_bass_register_approaches_within_one_beat(tracks):
-    for _plan_, track, _by in tracks:
-        part = track.parts["bass"]
-        assert track.history_key.bass_figure == "walking" and part.register == JAZZ.registers["bass"] == (28, 50)
+def test_bass_walks_or_plays_in_two_in_the_double_bass_register(tracks):
+    """Walking — четверти с подходом в каждом такте; «на две» (#6884) — половинные, подход в каждом втором; подход —
+    одна доля. Обе линии есть в обоих окнах."""
+    beats_of = {"walking": ([0, 1, 2, 3],), "twofeel": ([0, 2], [0, 2, 3])}
+    figures: dict = {}
+    for plan, track, _by in tracks:
+        part, figure = track.parts["bass"], track.history_key.bass_figure
+        assert part.register == JAZZ.registers["bass"] == (28, 50)
+        figures.setdefault(plan.genre, set()).add(figure)
         by_bar: dict = {}
         for e in sorted(part.pitches, key=lambda e: e.beat):
             by_bar.setdefault(int(e.beat // BEATS_PER_BAR), []).append(e)
         scale = kn.scale_pitch_classes(track.key.root, track.key.mode)
         for bar, line in by_bar.items():
-            assert [e.beat % BEATS_PER_BAR for e in line] == [0, 1, 2, 3], "четверти"
-            assert line[-1].dur_beats <= JAZZ.approach_max_beats == 1.0
-            if bar + 1 in by_bar:
+            beats = [e.beat % BEATS_PER_BAR for e in line]
+            assert beats in beats_of[figure], (figure, beats)
+            if beats[-1] == 3:
+                assert line[-1].dur_beats <= JAZZ.approach_max_beats == 1.0
+            if beats[-1] == 3 and bar + 1 in by_bar:
                 step = abs(line[-1].midi - by_bar[bar + 1][0].midi)
                 # #3549: полутон трётся о лид — подход ступенью лада (bass.against_lead)
                 assert step == 1 or (step == 2 and line[-1].midi % 12 in scale), "подход на 4-й доле"
+    assert figures == {genre: set(beats_of) for genre in JAZZ.genre_windows}
+
+
+def test_two_feel_plays_the_bar_tone_and_the_fifth_in_half_notes():
+    """#6884: бас «на две» сам по себе, ii–V–I–I в до мажоре: тон такта и квинта половинными, в каждом втором такте —
+    подход полутоном к следующему, в последнем подходить не к чему; такт на квинте — отвечает прима, у ум. трезвучия
+    квинты нет."""
+    key, register = Key(0, "major"), JAZZ.registers["bass"]
+
+    def bars(chords, tones=None):
+        out: dict = {}
+        for e in bass_mod.twofeel(JAZZ, key, chords, "bass", register, tones).pitches:
+            assert register[0] <= e.midi <= register[1]
+            out.setdefault(int(e.beat // BEATS_PER_BAR), []).append((e.beat % BEATS_PER_BAR, e.dur_beats, e.midi))
+        return out
+
+    line = bars([(b, harmony.sym(key, d)) for b, d in enumerate((1, 4, 0, 0))])
+    half = [(0, 2.0), (2, 2.0)]
+    assert [[(beat, dur) for beat, dur, _m in line[b]] for b in range(4)] == [
+        half, [(0, 2.0), (2, 1.0), (3, 1.0)], half, half]
+    assert [[m % 12 for _b, _d, m in line[b][:2]] for b in range(4)] == [[2, 9], [7, 2], [0, 7], [0, 7]]
+    assert abs(line[1][-1][2] - line[2][0][2]) == 1, "подход к тонике"
+    on_fifth = bars([(0, harmony.sym(key, 1))], {0: bass_mod.BassTone(bass_mod.ANCHORS["fifth"])})
+    assert [m % 12 for _b, _d, m in on_fifth[0]] == [9, 2]
+    diminished = bars([(0, Chord(6, (59, 62, 65), "dim"))])
+    assert {m % 12 for _b, _d, m in diminished[0]} == {11}
 
 
 def test_comping_misses_strong_beats_and_plays_ninth_chords(tracks):
@@ -208,7 +242,7 @@ def test_comping_misses_strong_beats_and_plays_ninth_chords(tracks):
 def test_kit_is_ride_and_pedal_hat_files_with_a_soft_bass_pump(tracks):
     for _plan_, track, by_role in tracks:
         assert track.parts["hats"].synth_or_sample in JAZZ.drum_files["hats"]
-        assert track.parts["clap"].synth_or_sample == "sonicpi_drum_cymbal_pedal"
+        assert track.parts["clap"].synth_or_sample in JAZZ.drum_files["clap"]
         clap = {round(e.beat % BEATS_PER_BAR, 3) for e in by_role["clap"]}
         assert clap <= {1.0, 3.0}, "педаль хэта на 2 и 4"
         # ADR-0157 H7: мягкий насос баса под бочку (comping под сайдчейн не идёт, ``PadFigure.ducked``)

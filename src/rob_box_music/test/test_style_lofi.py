@@ -152,6 +152,18 @@ def test_bass_plays_roots_and_fifths_in_long_notes(tracks):
         assert all(e.dur_beats <= 2.0 for e in track.parts["bass"].pitches), "не дольше половинной"
 
 
+def test_lofi_tracks_take_different_bass_riff_sets():
+    """#6884: у lo-fi несколько наборов риффов баса, трек берёт по сиду (было: один рифф на весь стиль)."""
+    rhythms = set()
+    for seed in range(12):
+        track = compose(_plan("", seed), 1)
+        bars: dict = {}
+        for e in track.parts["bass"].pitches:
+            bars.setdefault(int(e.beat // BEATS_PER_BAR), []).append(e.beat % BEATS_PER_BAR)
+        rhythms.add(frozenset(tuple(beats) for beats in bars.values()))
+    assert len(LOFI.bass_riff_sets) >= 2 and len(rhythms) >= 3, rhythms
+
+
 def test_vinyl_hiss_plays_every_bar_of_the_form(tracks):
     """Шипение пластинки — роль ``fx`` из подложек пака (``texture``) во всех секциях, удар каждого такта
     (``Style.fx_bars``), звучит до следующего (файл длиннее такта)."""

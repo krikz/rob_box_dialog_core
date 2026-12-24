@@ -574,10 +574,11 @@ BASS_TONES_PROVENANCE: Mapping[str, object] = _BASS_TONES_DATA["provenance"]
 #: 81 % длины, замер 02.10), ``vox``/``bass``/``synth`` — тональные стемы, ``kick`` — бочки (бочку решает стиль),
 #: ``break`` — ударный брейк пака (амен), нарезаемый по сетке 16-х (``arrange.samples.breakbeat_chop``, ADR-0153 S3),
 #: ``snare``/``hat`` — удары кита пака (ADR-0153 S4: малый и хэт lo-fi, :data:`PACK_DRUMS`), ``tom``/``ride``/``crash``
-#: — томы, райд и крэш рок-кита Muldjord (ADR-0153 S5), ``texture`` — шумовая подложка всю длину трека (треск/шипение
-#: пластинки lo-fi, #3557: :data:`PACK_TEXTURES`).
+#: — томы, райд и крэш рок-кита Muldjord (ADR-0153 S5), ``shaker``/``pedal`` — шейкер lo-fi и педаль хэта джаза
+#: (rob_box_project#6884: в какой партии они звучат — :data:`DRUM_PART_ROLE`), ``texture`` — шумовая подложка всю длину
+#: трека (треск/шипение пластинки lo-fi, #3557: :data:`PACK_TEXTURES`).
 SAMPLE_ROLES: Tuple[str, ...] = ("perc", "loop", "fx", "riser", "vox", "bass", "synth", "kick", "break", "snare",
-                                 "hat", "tom", "ride", "crash", "texture")
+                                 "hat", "tom", "ride", "crash", "shaker", "pedal", "texture")
 #: Края огибающей запуска файла синтом ``loop``, с: (атака, спад) — ВНУТРИ ``sus`` (патч ``loop.scd``, #3432).
 #: Как у сэмплов Strudel DJ_Dave: удар с первого отсчёта (атака 2 мс не съедает щелчок psr), кусок ``chop``
 #: кончается к следующему (``legato(1)``: спад 5 мс до начала следующего куска, без наложения). Штатный синт
@@ -743,7 +744,8 @@ def _pack_texture(name: str) -> SampleInfo:
 #: клэпов/малых на стиль вместо двух. Отбор и замер — ``data/sample_renardo_drums.json`` (``_comment``): каталог
 #: Штурмана по всем 4954 файлам Sound Pi + доли полос на 44.1 кГц (хэт — доля 2–8 кГц ≥ 0.4: выше 8 кГц робот теряет;
 #: клэп/малый — середина 200–8000 Гц ≥ 0.6, без постоянной составляющей); уровень — ``rms_db`` звучащей части.
-#: На 16 кГц робота не слушано.
+#: 24.12 — ещё 14 туда, где выбор был из одного-двух файлов: lo-fi (хэт и три шейкера), джаз (четыре райда и две
+#: педали хэта; педаль — доля 500–8000 Гц ≥ 0.4), рок (четыре малых). На 16 кГц робота не слушано.
 _RENARDO_DRUMS_DATA = json.loads(
     (Path(__file__).resolve().parent / "data" / "sample_renardo_drums.json").read_text(encoding="utf-8"))
 RENARDO_DRUMS: Tuple[str, ...] = tuple(_RENARDO_DRUMS_DATA["samples"])
@@ -770,11 +772,17 @@ def _pack_loop_break(name: str) -> SampleInfo:
                       float(meta["peak_db"]), float(meta["rms_db"]), round(int(meta["beats"]) * 60.0 / seconds))
 
 
+#: Роль файла удара → партия трека, в которой он звучит (``Style.drum_files``): райд и шейкер ведут сетку вместо хэта,
+#: малый и педаль хэта (джаз: 2 и 4) стоят на бэкбите вместо клэпа.
+DRUM_PART_ROLE: Mapping[str, str] = {
+    "hat": "hats", "ride": "hats", "shaker": "hats", "clap": "clap", "snare": "clap", "pedal": "clap"}
+
+
 def _drums_of(style: str, role: str) -> Tuple[str, ...]:
-    """Удары :data:`RENARDO_DRUMS`, отобранные для стиля ``style`` в роль ``role`` (``hats`` — хэт, ``clap`` — клэп или
-    малый), в порядке файла."""
-    want = ("hat",) if role == "hats" else ("clap", "snare")
-    return tuple(n for n, m in _RENARDO_DRUMS_DATA["samples"].items() if m["style"] == style and m["role"] in want)
+    """Удары :data:`RENARDO_DRUMS`, отобранные для стиля ``style`` в партию ``role`` (``hats`` или ``clap``,
+    :data:`DRUM_PART_ROLE`), в порядке файла."""
+    return tuple(n for n, m in _RENARDO_DRUMS_DATA["samples"].items()
+                 if m["style"] == style and DRUM_PART_ROLE[m["role"]] == role)
 
 
 #: Каталог сэмплов v2: имя → :class:`SampleInfo` — DJ_Dave, брейки паков (роль ``break``), удары китов паков
@@ -807,7 +815,8 @@ def role_ceiling(role: str) -> float:
 
 
 __all__ = [
-    "ACCENT_AMPLIFY", "BPM_RANGE", "CHROMATIC", "DAVE_PSR", "DECK_SLOTS", "DRUM_SYMBOLS", "ENERGY_LEVELS",
+    "ACCENT_AMPLIFY", "BPM_RANGE", "CHROMATIC", "DAVE_PSR", "DECK_SLOTS", "DRUM_PART_ROLE", "DRUM_SYMBOLS",
+    "ENERGY_LEVELS",
     "ENERGY_TRIM_DB", "DEFAULT_HOOKS", "ENERGY_THIN_ROLES", "ENERGY_WAVE", "SET_MAX_TRACKS", "SET_TRACKS",
     "SET_TRACK_SECONDS", "THEMES",
     "ThemeRow", "HOOK_KEY_FIT_MIN", "HOOK_DEFECT_PLACES",
@@ -1318,8 +1327,9 @@ BASS_FIGURE_SYNTHS: Mapping[str, Tuple[str, ...]] = {"acid16": ("tb303",), "octa
 #: Басовые линии (ADR-0153 S4) — генераторы без рисунка шагов :data:`BASS_FIGURES`: ``walking`` — четверти на долях
 #: (тон аккорда, тоны аккорда, подход к следующему такту на 4-й доле), бочка стиля их не исключает.
 #: ``riff`` (ADR-0153 S5, рок) — восьмые по риффу стиля (``Style.bass_riffs``) на тонах аккорда такта; с бочкой рока
-#: совпадает по замыслу (бас и бочка рока играют вместе).
-BASS_LINES: Tuple[str, ...] = ("walking", "riff")
+#: совпадает по замыслу (бас и бочка рока играют вместе). ``twofeel`` (rob_box_project#6884, джаз) — «на две»: тон такта
+#: и квинта половинными, каждый второй такт — подход к следующему на 4-й доле.
+BASS_LINES: Tuple[str, ...] = ("walking", "riff", "twofeel")
 
 
 @dataclass(frozen=True)
@@ -2168,7 +2178,7 @@ _LOFI_LOOKS: Tuple[Tuple[int, Look], ...] = (
 )
 #: Пэд — ``held`` (клавиши держат аккорд такта) и, с #6884, ``comping`` (клавиши ленивыми ударами
 #: :data:`_LOFI_COMP_RHYTHMS`; было: один рисунок пэда на весь стиль); бас — только ``riff`` (прима/квинта длинными
-#: нотами); разнообразие — каркасы хэтов, риффы баса, бочки, окна, рисунок клавиш.
+#: нотами, набор риффов — по сиду трека); разнообразие — каркасы хэтов, риффы баса, бочки, окна, рисунок клавиш.
 _LOFI_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
     "lofi": GenreWindow((82, 92), ("jazz", "soft", "acoustic"), _LOFI_LOOKS, ("riff",),
                         ("held", "held", "comping", "arp8")),
@@ -2202,6 +2212,13 @@ _LOFI_PROGRESSIONS: Tuple[Tuple[int, ...], ...] = (
 #: Рифф баса по тактам по кругу — прима/квинта нотами в 1–2 доли: 1.5 + 1.5 + 1 (прима, прима, квинта), две половинные
 #: примы, снова 1.5 + 1.5 + 1, прима–квинта половинными.
 _LOFI_BASS_RIFFS: Tuple[str, ...] = ("R..R..F.", "R...R...", "R..R..F.", "R...F...")
+#: Ещё наборы риффов lo-fi (rob_box_project#6884: был один рифф на весь стиль); ноты те же — прима и квинта по 1–2 доли,
+#: иначе расставленные: упреждение «и» 3-й доли, ответ второй половиной такта, три ноты по доле с протяжкой.
+_LOFI_BASS_RIFF_SETS: Tuple[Tuple[str, ...], ...] = (
+    ("R..R.F..", "R...F...", "R..R.F..", "R...R.F."),
+    ("R...R.F.", "R...R...", "R...F.R.", "R...F..."),
+    ("R.R..F..", "R.R..R..", "R.R..F..", "R...F..."),
+)
 #: Ударные петель — бочка (опора на 1) и брейк-луп пака (роль ``loop``, ``layer_sections``): «настоящий lo-fi — семпл
 #: брейка» (итерация 3, #3557). Малого нет: он в брейке (``thin_roles`` снимает клэп, который форма клуба ставит перед
 #: дропом).
@@ -2298,8 +2315,9 @@ _LOFI_STYLE = Style(
     # Клэпа нет ни в одном треке: малый — в брейк-лупе (форма клуба ставит клэп перед дропом — снимается здесь).
     thin_roles={energy: ("clap",) for energy in ENERGY_LEVELS}, swing_roles=("kick", "bass", "pad", "lead"),
     # Педаль ``drum_cymbal_pedal`` снята (итерация 2: судья — «педальный цимбал доминирует»)
-    drum_files={"hats": ("muldjord_hihatclosed_16", "muldjord_hihatclosed_18")},
-    roll_bars=0, bass_riffs=_LOFI_BASS_RIFFS, loop_roles=("break",), fx_roles=("texture",), fx_bars=1,
+    drum_files={"hats": ("muldjord_hihatclosed_16", "muldjord_hihatclosed_18") + _drums_of("lofi", "hats")},
+    roll_bars=0, bass_riffs=_LOFI_BASS_RIFFS, bass_riff_sets=_LOFI_BASS_RIFF_SETS, loop_roles=("break",),
+    fx_roles=("texture",), fx_bars=1,
     # Руки хэта окон блэнда — 0..12 мс; лид — 2 такта из 4, реже.
     humanize=Humanize(late_ms=12, soften=0.3, cycle_bars=4, roles={"hats": 0}),
     lead_mask="xx..x...",
@@ -2434,7 +2452,7 @@ _ROCK_STYLE = Style(
     stereo={"pad": {"pan": 0.3, "detune": PAD_DETUNE}},
     a9_model_low=0.05,
     thin_roles={},
-    drum_files={"clap": ("muldjord_snare_40", "muldjord_snare_43"),
+    drum_files={"clap": ("muldjord_snare_40", "muldjord_snare_43") + _drums_of("rock", "clap"),
                 "hats": ("muldjord_hihatclosed_16", "muldjord_hihatclosed_18", "muldjord_rider_07"),
                 "toms": ("muldjord_tom1_08", "muldjord_tom2_08", "muldjord_tom3_08", "muldjord_tom4_09")},
     backbeat_kinds=("intro_low", "build", "build2", "drop", "drop2", "break", "outro"),
@@ -2455,8 +2473,10 @@ _JAZZ_LOOKS: Tuple[Tuple[int, Look], ...] = (
     (0, Look("X.......X.......", SOFT_DUCK)),
 )
 _JAZZ_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
-    "swing": GenreWindow((104, 125), ("jazz", "soft", "acoustic"), _JAZZ_LOOKS, ("walking",), ("comping",)),
-    "ballad": GenreWindow((90, 104), ("soft", "jazz"), _JAZZ_LOOKS, ("walking",), ("comping", "comping", "held")),
+    "swing": GenreWindow((104, 125), ("jazz", "soft", "acoustic"), _JAZZ_LOOKS, ("walking", "walking", "twofeel"),
+                         ("comping",)),
+    "ballad": GenreWindow((90, 104), ("soft", "jazz"), _JAZZ_LOOKS, ("walking", "twofeel"),
+                          ("comping", "comping", "held")),
 }
 #: Райд «динь, динь-да-динь»: четверти + «и» второй и четвёртой доли (оффбит-восьмую качает свинг), акцент 2 и 4.
 _JAZZ_KITS: Mapping[str, Mapping[str, str]] = {
@@ -2561,7 +2581,8 @@ _JAZZ_STYLE = Style(
     thin_roles={}, swing_steps=(2, 6, 10, 14), swing_roles=("kick", "clap", "bass", "pad", "lead"),
     approach_max_beats=1.0,
     # Райд — хэты (``muldjord_rider_*``, 2–8 кГц 0.51: на 16 кГц робота слышен), педаль хэта на 2 и 4 — роль клэпа.
-    drum_files={"hats": ("muldjord_rider_07", "muldjord_rider_09"), "clap": ("sonicpi_drum_cymbal_pedal",)},
+    drum_files={"hats": ("muldjord_rider_07", "muldjord_rider_09") + _drums_of("jazz", "hats"),
+                "clap": ("sonicpi_drum_cymbal_pedal",) + _drums_of("jazz", "clap")},
     comp_rhythms=_JAZZ_COMP_RHYTHMS,
     backbeat_kinds=("intro_low", "drop", "drop2", "solo", "outro"), roll_bars=0, clap_fill="cut",
     cadence=((1, ""), (4, "maj"), (0, "")), section_leads={"solo": "solo"},
