@@ -90,6 +90,8 @@ def test_generic_title_words_stay_allowed():
 #: Свёртка робота пишет латиницей: «трек» и «Trek», «старт» и «Star» для неё начинаются одинаково.
 _LATIN = str.maketrans(dict(zip("абвгдезиклмнопрстуфхы", "abvgdeziklmnoprstufhy")))
 STAR_TREK = dl.LineFacts(2, 4, "космос", "Star Trek", 4, 3, ("Star Trek", "Star Wars"))
+#: Последний трек сета, в чьём списке есть «финал», «энергия» и «волна» названиями мелодий.
+LAST_TRACK = dl.LineFacts(4, 4, "космос", "Star Trek", 2, 4, ("Star Wars - Final", "Energy", "Volna"))
 
 
 def latin(text):
@@ -104,6 +106,14 @@ def latin(text):
 def test_own_words_of_a_dj_are_not_names_of_the_set(text, line):
     """9 из 17 фраз за неделю журнала отвергнуты за «трек»: в сете был «Star Trek»."""
     assert dl.validate_line(text, STAR_TREK, latin) == line
+
+
+@pytest.mark.parametrize("text", (
+    "Финальный трек сета — {hook}!", "Финал! Провожаем {theme}.", "Энергия на спад, но держим волну!",
+))
+def test_words_of_the_phase_are_not_names_of_the_set(text):
+    """Фазу «финальный трек сета» модели называет код — её слова не могут быть чужим названием."""
+    assert dl.validate_line(text, LAST_TRACK, latin) == text.format(hook="Star Trek", theme="космос")
 
 
 @pytest.mark.parametrize("text", ("Дальше стар трек!", "Это Star Wars!", "Стартуем под Стар Варс"))
