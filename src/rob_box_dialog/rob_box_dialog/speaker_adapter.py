@@ -134,9 +134,17 @@ def _evaluated_ref(result: Mapping[str, Any], now: float, face_names: Iterable[s
     if state == NAME_TENTATIVE and len(channels) == 2:
         state = NAME_CONFIRMED  # два канала согласны (ADR-0130 §2.6, ADR-0139)
     since = prev.since if prev is not None and person and prev.person_ref == person else now
-    epithet = str(result.get("epithet") or "") if person and state not in NAME_UNCONFIRMED else ""
     return SpeakerRef(person_ref=person, name=name, name_state=state, azimuth_deg=azimuth_deg, since=since,
-                      channels=channels, first_heard=bool(person) and first_heard(result), epithet=epithet)
+                      channels=channels, first_heard=bool(person) and first_heard(result),
+                      epithet=_nickname(result, state))
+
+
+def _nickname(result: Mapping[str, Any], state: str) -> str:
+    """Кличка профиля, которому приписан голос фразы. Чей голос, не решено (гипотеза, спор, незнакомец), - пусто:
+    кличка чужого профиля была бы выдумкой о собеседнике."""
+    if state in NAME_UNCONFIRMED or not attributed_person(result):
+        return ""
+    return str(result.get("epithet") or "")
 
 
 def _name_state(result: Mapping[str, Any]) -> Tuple[str, Optional[str], bool]:
@@ -205,14 +213,19 @@ def phrase_speaker(voice: Optional[VoiceTag], faces: Iterable[str] = ()) -> Dict
         return _identified(voice, voice.name, ["voice"])
     if voice is not None and voice.tentative and voice.tentative.lower() in in_frame:
         return _identified(voice, voice.tentative, ["voice", "face"])
+    return _unidentified(voice)
+
+
+def _unidentified(voice: Optional[VoiceTag]) -> Dict[str, Any]:
     out: Dict[str, Any] = {"identified": False, "label": kn.UNIDENTIFIED_SPEAKER,
                            "bio": voice.bio if voice is not None else "none"}
-    if voice is not None and (voice.tentative or voice.candidate):
-        out["candidate"] = voice.tentative or voice.candidate
-        out["candidate_score"] = voice.score if voice.tentative else voice.candidate_score
-    elif voice is not None:
-        out.update(about_only(voice.epithet))
-    return out
+    if voice is None:
+        return out
+    if voice.tentative:
+        return {**out, "candidate": voice.tentative, "candidate_score": voice.score}
+    if voice.candidate:
+        return {**out, "candidate": voice.candidate, "candidate_score": voice.candidate_score}
+    return {**out, **about_only(voice.epithet)}
 
 
 def _identified(voice: VoiceTag, name: str, channels: List[str]) -> Dict[str, Any]:
