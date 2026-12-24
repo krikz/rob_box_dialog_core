@@ -36,7 +36,9 @@
   следующей итерацией (≤ ``COMMAND_RETRIES_MAX`` повторов); повтор кончился — анимация и фраза кода, не молчание;
   команда из одной ``expression`` — тот же класс: по прямой просьбе («покажи, как тебе грустно») лицо молча,
   иначе повтор; человек сам просил без слов («молча», «без слов», ``tools_view.silent_asked``) — лицом и
-  анимацией одинаково без речи и без нарушения;
+  анимацией одинаково без речи и без нарушения; человек на остановке маршрута ответил роботу, а команда — одна запись
+  в книжку — то же: нарушение ``VIOLATION_REPLY_UNSAID`` и повтор (:func:`reply_reason`), кончился — вежливое слово
+  кода (:func:`reply_heard`); записей маршрута робот вслух не читает (:func:`unsaid_notes`);
 * агент чата: человек просит сделать роботом («покекай роботом», «через робота», «вслух» —
   ``knowledge.CHAT_ROBOT_ASK_FORMS``; вопрос с теми же словами — справка, ``words.asks_question``), а команда — только
   текст в чат (:func:`robot_owed`): тот же путь — нарушение ``VIOLATION_REMOTE_OWED`` и повтор, повтор
@@ -735,6 +737,14 @@ def words_owed(snapshot: SessionSnapshot, text: str, cmd: Command, wake_words: O
     бэклога, и оператор в шлеме), и сама команда без слов (``tools_view.needs_words``: голая анимация, которую словами
     не просили). ``wake_words`` - таблица вейков хода: ей снимают вейк перед разбором просьбы о тишине (#5105)."""
     return answers_by_voice(snapshot) and needs_words(text, cmd, wake_words)
+
+
+def reply_awaited(snapshot: SessionSnapshot, turn: "_Turn") -> bool:
+    """Человек на остановке маршрута ответил роботу (``knowledge.STOP_REPLY_SOURCE``) и ждёт слов: агент говорит голосом
+    и не тишина (:func:`answers_by_voice`), ответа лицом или без слов человек не просил (``tools_view.show_asked``). Ход
+    по приезде - не он: там робот начинает разговор сам, и промолчать у пустого места законно."""
+    return (turn.source == kn.STOP_REPLY_SOURCE and answers_by_voice(snapshot)
+            and not show_asked(turn.text, turn.wake_words))
 
 
 def read_owed(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command) -> bool:
@@ -1598,6 +1608,26 @@ def reread_reason(turn: "_Turn", cmd: Command, fresh: Command, last: bool) -> st
     return kn.VIOLATION_QUERY_REPEAT
 
 
+def reply_reason(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command, last: bool) -> str:
+    """Человек на остановке ответил (:func:`reply_awaited`), а команда - одна запись в книжку
+    (:func:`stop_notes.wordless`): ``VIOLATION_REPLY_UNSAID`` - модели повтор за словами, пока он есть и до потолка
+    хода хватает времени на вызов (``SPEECH_PUSH_MIN_LEFT_S``); иначе «» - запись исполняется, вежливое слово говорит
+    код (:func:`reply_heard`)."""
+    if not (reply_awaited(snapshot, turn) and stop_notes.wordless(cmd) and retry_left(turn, last)):
+        return ""
+    return kn.VIOLATION_REPLY_UNSAID if turn.deadline.left() >= kn.SPEECH_PUSH_MIN_LEFT_S else ""
+
+
+def reply_heard(engine: "TurnEngine", turn: "_Turn") -> str:
+    """Вежливое слово кода («Понял, спасибо.») человеку, который ответил на остановке (:func:`reply_awaited`), когда ход
+    кончается без слов, а из сделанного в нём ничего не слышно (:func:`stop_notes.unheard`); иначе - «»."""
+    if not (reply_awaited(engine.session.snapshot, turn) and stop_notes.unheard(turn.called)):
+        return ""
+    engine._log.warning(f"{LOG_MARK} {kn.VIOLATION_REPLY_UNSAID}: ответ на остановке остался без слов модели → "
+                        f"говорит код turn={turn.turn_id}")
+    return engine._pick(kn.STOP_REPLY_PHRASE)
+
+
 def counted_in_full(log: Any, turn: "_Turn", cmd: Command, agent: str = kn.AGENTS[0]) -> Command:
     """Счёт, о котором просил человек: вслух - выступлением по сегментам (``counting.staged``: их планировщик правит
     на границе, ADR-0150 §5.6.4), у агента с текстовым каналом - текстом (``counting.full_count``). Урезанный моделью
@@ -1873,11 +1903,12 @@ def dictated_fact(log: Any, turn: "_Turn", cmd: Command) -> Command:
 def owed_now(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command, fresh: Command, names: Collection[str],
              last: bool) -> str:
     """Причина вернуть ответ модели (:data:`_OWED`) или «»: повтор прочитанного (:func:`reread_reason`), иначе - ответ
-    не тот, что ждут (:func:`owed_reason`); модель только повторила исполненное (:func:`settled`) - говорит код."""
+    не тот, что ждут (:func:`owed_reason`), или человек на остановке остался без слов (:func:`reply_reason`); модель
+    только повторила исполненное (:func:`settled`) - говорит код."""
     reread = reread_reason(turn, cmd, fresh, last)
     if reread or settled(cmd, fresh):
         return reread
-    return owed_reason(snapshot, turn, fresh, names)
+    return owed_reason(snapshot, turn, fresh, names) or reply_reason(snapshot, turn, fresh, last)
 
 
 def read_calls(actions: Sequence[ToolCall], results: Sequence[ActionResult]) -> Tuple[ToolCall, ...]:
@@ -2002,6 +2033,17 @@ def _close_unread(turn: _Turn, results: Sequence[ActionResult]) -> Tuple[str, Op
     return (said.text, said.emotion) if said is not None else ("", None)
 
 
+def say_last(engine: "TurnEngine", turn: _Turn, cmd: Command, results: Sequence[ActionResult], unread: bool,
+             voiced: bool) -> None:
+    """Слов модели не прозвучало - последнее слово хода за кодом. ``unread`` - модель ещё читала или повторила
+    исполненное: фраза по данным хода (:func:`_close_unread`). Нет и её, об исходе код тоже не сказал (``voiced``), а
+    человек на остановке ответил роботу - вежливое слово (:func:`reply_heard`) с лицом команды."""
+    said, emotion = _close_unread(turn, results) if unread else ("", None)
+    if not said and not voiced:
+        said, emotion = reply_heard(engine, turn), cmd.expression.emotion
+    engine._say(turn, said, None, emotion)
+
+
 def query_close_status(why: str) -> str:
     """Статус хода, закрытого фразой кода после запроса. ``speech_asked`` после повторов за словами (#5094, n707)
     — обычный ``finished``: сценарий шага запрещает ``stage=done status=done`` (TURN_FALLBACK), даже когда слова
@@ -2015,14 +2057,18 @@ def data_close(turn: _Turn, emotion: Optional[str]) -> Tuple[str, Optional[str]]
     молчит; М7 n608 - стоп сета, потом ``get_music_state``, потом повтор стопа: звучала заглушка «ответ не сложился»
     вместо «Выключил музыку.»), затем ответ по данным запроса (:func:`query_fallback`). Исход сказан, а в данных
     прочитанного слов нет - звучит только исход: общая заглушка рядом с ним не нужна. ``emotion`` - эмоция, если
-    нет ни исхода, ни ответа по данным."""
+    нет ни исхода, ни ответа по данным. На остановке маршрута робот прочёл только свою книжку (:func:`unsaid_notes`) -
+    записей вслух он не читает: слов по данным нет, человеку отвечает :func:`reply_heard`."""
     unvoiced, turn.unvoiced = turn.unvoiced, ()
     said = join(unvoiced)
-    read = any(r.status == "done" for r in turn.queried)
+    queried = unsaid_notes(turn, turn.queried)
+    if turn.queried and not queried:
+        return (said.text, said.emotion) if said is not None else ("", None)
+    read = any(r.status == "done" for r in queried)
     voiced = said is not None or turn.stop_said  # исход стопа уже сказал Tier-1 (``_Turn.stop_said``)
-    tail = "" if voiced and read and query_answer(turn.queried) is None else query_fallback(turn.queried)
+    tail = "" if voiced and read and query_answer(queried) is None else query_fallback(queried)
     text = " ".join(part for part in (said.text if said is not None else "", tail) if part)
-    return text, said.emotion if said is not None else query_emotion(turn.queried, emotion)
+    return text, said.emotion if said is not None else query_emotion(queried, emotion)
 
 
 def read_refusal(refused: Sequence[ActionResult]) -> Optional[Utterance]:
@@ -2050,7 +2096,7 @@ def query_more(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionResult
     if refusal is not None:
         engine._log.info(f"{LOG_MARK} отказ чтения памяти {[(r.tool, r.reason) for r in refused]} на вопрос о памяти "
                          f"о собеседнике → фраза кода turn={turn.turn_id}")
-    said, sad = _before_data(refusal, acted)
+    said, sad = _before_data(refusal, unsaid_notes(turn, acted))
     engine._say(turn, said, None, "sad" if sad else emotion)
     readable = tuple(r for r in results if r.cls == _QUERY and r not in refused)
     if not readable:
@@ -2304,7 +2350,7 @@ async def _close_invalid(engine: "TurnEngine", turn: _Turn, invalid: Invalid, sn
         log.warning(f"{LOG_MARK} невалидная команда {why} после query → фраза кода по данным запроса")
         turn.stage, turn.status, turn.reason = "done", query_close_status(why), f"query_fallback:{why}"[:60]
         said, emotion = data_close(turn, invalid_emotion(invalid, ()))
-        engine._say(turn, said, None, emotion)
+        engine._say(turn, said or reply_heard(engine, turn), None, emotion)
         return None
     invalid = replace(invalid, salvage=theme_switch.salvage_with_switch(
         engine.session.snapshot.top("DJ") is not None, turn.text, invalid.salvage, turn.acted))
@@ -2349,16 +2395,18 @@ def _salvaged_phrase(engine: "TurnEngine", turn: _Turn, invalid: Invalid, result
     тишина честна. Спасённый ``query`` на последней итерации - его данные читать некому, говорит код по ним
     (:func:`query_fallback`: «что у тебя в библиотеке?» не молчит). Исполнять было нечего или исполненного не
     слышно, а человек ждёт слов (:func:`words_owed`: голая анимация) - фраза причины
-    (``INVALID_COMMAND_PHRASES``), не молчание."""
-    said = outcome_phrase(results) if results else None
-    queried = [r for r in results if r.cls == _QUERY]
+    (``INVALID_COMMAND_PHRASES``), не молчание. На остановке маршрута запись в книжку вслух не читают
+    (:func:`unsaid_notes`), и на ответ человека код говорит вежливое слово (:func:`reply_heard`)."""
+    voiced = unsaid_notes(turn, results)
+    said = outcome_phrase(voiced) if voiced else None
+    queried = [r for r in voiced if r.cls == _QUERY]
     if queried:
         return " ".join(text for text in (said, query_fallback(queried)) if text)
     snap = engine.session.snapshot
     salvage = Command(actions=tuple(invalid.salvage))
     if said or (results and not words_owed(snap, turn.text, salvage, turn.wake_words)
                 and invalid.reason != kn.VIOLATION_SPEECH_ASKED):
-        return said or ""
+        return said or reply_heard(engine, turn)
     if invalid.reason == kn.VIOLATION_MUSIC_PROMISE:
         unasked = start_unasked(invalid, turn.text)
         return engine._pick(music_promise_key(turn.music_stopped, snap.music_playing, unasked))
@@ -2366,7 +2414,15 @@ def _salvaged_phrase(engine: "TurnEngine", turn: _Turn, invalid: Invalid, result
         return engine._pick(kn.VOICE_PROMISE_PHRASE)
     if invalid.reason == kn.VIOLATION_SEARCH_PROMISE:
         return search_promise_phrase(engine, turn)
-    return engine._pick(kn.INVALID_COMMAND_PHRASES.get(invalid.reason, kn.INVALID_COMMAND_PHRASE))
+    return engine._pick(invalid_phrase_key(snap, turn, invalid.reason))
+
+
+def invalid_phrase_key(snapshot: SessionSnapshot, turn: "_Turn", reason: str) -> str:
+    """Ключ фразы кода по причине нарушения (``INVALID_COMMAND_PHRASES``). Голое лицо в ответ человеку на остановке
+    (:func:`reply_awaited`) - вежливое слово: «Угу, я тут.» отвечает на оклик, а не на «нет, спасибо»."""
+    if reason == kn.VIOLATION_SILENT_ANSWER and reply_awaited(snapshot, turn):
+        return kn.STOP_REPLY_PHRASE
+    return kn.INVALID_COMMAND_PHRASES.get(reason, kn.INVALID_COMMAND_PHRASE)
 
 
 def search_promise_phrase(engine: "TurnEngine", turn: _Turn) -> str:
@@ -2573,6 +2629,7 @@ class _Owed:
 #: сделать роботом: слова модели — её ответ, их не подменяем (промах признака на справке не теряет ответ), а факт «на роботе ничего не сделал» говорит код рядом.
 _OWED: Mapping[str, _Owed] = {
     kn.VIOLATION_SILENT_ANSWER: _Owed(kn.SILENT_ANSWER_HINT, "без слов на адресованную реплику"),
+    kn.VIOLATION_REPLY_UNSAID: _Owed(kn.REPLY_UNSAID_HINT, "одна запись в книжку на ответ человека на остановке"),
     kn.VIOLATION_REMOTE_OWED: _Owed(kn.REMOTE_OWED_HINT, "только текст в чат на просьбу сделать роботом",
                                     keeps_words=True),
     kn.VIOLATION_FOREIGN_NAME: _Owed(kn.FOREIGN_NAME_HINT, "обращение к собеседнику чужим именем или кличкой"),
@@ -4298,7 +4355,7 @@ class TurnEngine:
         запоминается для рефлекса ``done`` (:func:`command_face`; сцены прошлых итераций - ``earlier``).
         ``unread`` — модель не дала ответа сверх сделанного (:func:`unanswered`: на последней итерации ещё просила
         ``query`` или только повторила исполненное): слов её не слышно — говорит код по данным хода
-        (:func:`_close_unread`), без грусти, если это ответ по данным (:func:`query_emotion`)."""
+        (:func:`say_last`), без грусти, если это ответ по данным (:func:`query_emotion`)."""
         turn.expression = command_face(cmd.expression, results, turn.text, earlier=turn.expression,
                                        wake_words=turn.wake_words)
         heard = unsaid_notes(turn, unsaid_trips(turn, unsaid_stops(turn, results)))
@@ -4327,9 +4384,8 @@ class TurnEngine:
         if cmd.ask is not None and not cmd.actions:
             self.session.set_pending_ask(cmd.ask)
         remember_question(self, turn, cmd, said)  # слова хода - срезу ответа (#6159), окно ответа без вейка (#6125)
-        if unread and not lines and not owned:  # модель ещё читала (query сверх лимита) или повторила исполненное
-            said, emotion = _close_unread(turn, results)
-            self._say(turn, said, None, emotion)
+        if not lines and not owned:
+            say_last(self, turn, cmd, results, unread, voiced=bool(outcome or refusal))
 
     async def _execute(self, turn: _Turn, actions: Sequence[ToolCall], snap: SessionSnapshot,
                        ref: Optional[str] = None) -> List[ActionResult]:

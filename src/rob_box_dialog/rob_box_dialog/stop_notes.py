@@ -6,18 +6,29 @@
 записаны шесть ответов, обе покупки в книжку не попали). Здесь - чего в книжке ещё нет: слова людей на открытой
 остановке. Модель записала сама - слова сброшены (:func:`written`); не записала - при отъезде пишет код
 (``turn.note_stop``, :func:`record`). Чистый модуль: остановка - значение, а не состояние модуля.
+
+Книжка - не ответ человеку (rob_box_project#7152): записи не слышно, и команда из одной записи (:func:`wordless`) или
+ход, где робот ничего не сказал (:func:`unheard`), оставляют того, кто ответил роботу на остановке, без слов. Что с этим
+делать - вернуть модели или сказать кодом, - решает ход (``turn.reply_reason``, ``turn.reply_heard``).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Optional, Tuple
+from typing import TYPE_CHECKING, Collection, FrozenSet, Optional, Tuple
 
 from rob_box_dialog import action_chain
 from rob_box_dialog import knowledge as kn
 
 if TYPE_CHECKING:
-    from rob_box_dialog.command import Goal
+    from rob_box_dialog.command import Command, Goal
+
+#: Чего на остановке не слышно: записная книжка маршрута (:data:`knowledge.PERSON_SCOPED_TOOLS` там - записи самого
+#: робота, вслух о них не говорят), лицо, запросы (камера, часы) и подъезд к человеку - его исход код отдаёт модели, а
+#: не говорит (``stop_move``).
+_UNHEARD_TOOLS: FrozenSet[str] = frozenset((
+    *kn.PERSON_SCOPED_TOOLS, *kn.INAUDIBLE_TOOLS, *kn.STOP_MOTION_TOOLS,
+    *(tool for tool, cls in kn.TOOL_CLASSES.items() if cls == "query")))
 
 
 @dataclass(frozen=True)
@@ -58,6 +69,21 @@ def record(notes: StopNotes, asked: str, goal: Optional["Goal"], done: int) -> s
                                 done=_done(goal, done - notes.done))
 
 
+def wordless(cmd: "Command") -> bool:
+    """Команда - одна запись в книжку (рядом может быть лицо): ни речи, ни вопроса, ни выступления, ни ``passed``. С
+    чтением книжки или другим действием - не она: данные вернутся модели, об остальном говорит код."""
+    if cmd.speech or cmd.ask is not None or cmd.perform is not None or cmd.passed:
+        return False
+    tools = {action.tool for action in cmd.actions}
+    return kn.MEMORY_SAVE_TOOL in tools and tools <= {kn.MEMORY_SAVE_TOOL, *kn.INAUDIBLE_TOOLS}
+
+
+def unheard(tools: Collection[str]) -> bool:
+    """Из исполненного в ходе (``tools`` - имена тулов) человек не услышал ничего: робот писал и читал книжку, смотрел,
+    подъезжал или менял лицо. Ничего не исполнено - судить не о чем, ``False``."""
+    return bool(tools) and set(tools) <= _UNHEARD_TOOLS
+
+
 def _last_words(words: Tuple[str, ...]) -> Tuple[str, ...]:
     """Слова людей цитатами, не длиннее ``ROUTE_NOTE_WORDS_MAX_CHARS`` вместе: не вошло всё - остаётся последнее
     (чем разговор кончился)."""
@@ -78,4 +104,4 @@ def _done(goal: Optional["Goal"], count: int) -> str:
                                      item=f" ({goal.item})" if goal.item else "")
 
 
-__all__ = ["StopNotes", "heard", "opened", "record", "written"]
+__all__ = ["StopNotes", "heard", "opened", "record", "unheard", "wordless", "written"]
