@@ -951,14 +951,27 @@ def play_sample_offset_db(symbol: str, sample: int) -> float:
 
 #: Вариант модели громкости ударной роли v2: рисунок, ближайший к сетке ``arrange.rhythm`` (хэты — оффбит).
 DRUM_LOUDNESS_KEY: Mapping[str, str] = {"kick": "four_on_floor", "hats": "offbeat", "clap": "clap"}
-#: Удар файла пака в ударной роли (ADR-0153 S4) — в шкале той же модели: рисунок рамки роли (:data:`DRUM_LOUDNESS_KEY`:
-#: ударов на такт, шаг между ними в долях) при темпе рамки :data:`LOUDNESS_FRAME_BPM`; dB при ``amp`` 1 =
-#: ``rms_db`` файла + 10·lg(доля такта, которую звучат удары; удар — файл, но не дольше шага). МОДЕЛЬ, не замер.
-#: ``toms`` (ADR-0153 S5) — рамка филла: 4 удара 16-ми (томы звучат только в такте филла на стыке секций; в рамке
-#: модели роль звучит всю секцию — оценка сверху).
+#: Рамка замера ударов файлами (:data:`FILE_LOUDNESS_DB`): ударов на такт и шаг между ними в долях — рисунок роли из
+#: :data:`DRUM_LOUDNESS_KEY` — при темпе :data:`LOUDNESS_FRAME_BPM`. ``toms`` (ADR-0153 S5) — рамка филла: 4 удара
+#: 16-ми (томы звучат только в такте филла на стыке секций; в рамке роль звучит всю секцию — оценка сверху).
 PACK_DRUM_FRAME: Mapping[str, Tuple[int, float]] = {"kick": (4, 1.0), "hats": (4, 1.0), "clap": (2, 2.0),
                                                     "toms": (4, 0.25)}
 LOUDNESS_FRAME_BPM = 124.0
+_FILE_LOUDNESS_DATA = json.loads(
+    (Path(__file__).resolve().parent / "data" / "file_loudness.json").read_text(encoding="utf-8"))
+#: Громкость файлов в шкале той же модели: роль → файл → dB RMS партии при ``amp`` 1.0 на входе мастера (бочки — по
+#: именам :data:`KICK_SOUNDS`). ЗАМЕР (rob_box_project#3550; рамка и способ — в файле). До 0.7.241 уровень файла был
+#: допущением «синт ``loop`` играет файл без усиления»; на деле он теряет 9 дБ на стерео и 15 дБ на моно, и во всех
+#: стилях, кроме клуба, хэты звучали тише своей цели на 7–26 дБ (в середине 19), клэпы и малые — на 9–18 (16),
+#: брейк-лупы — на 10–17 (16), а бочки одного стиля расходились между собой до 12 дБ. Бочек клуба и слоёв DJ_Dave в
+#: таблице нет: клуб принят на слух при прежней шкале (``arrange.mix``).
+FILE_LOUDNESS_DB: Mapping[str, Mapping[str, float]] = _FILE_LOUDNESS_DATA["db"]
+#: Сдвиг замера в шкалу целей роли, дБ. Цели бочек всех стилей написаны в шкале бочки клуба, а её модель выше замера
+#: на 7.0–10.3 дБ у всех четырёх бочек (в среднем 9.0): цель −33, принятая на слух, на деле −42. Без сдвига бочка
+#: файлом при той же цели на 9 дБ громче клубной — и у стилей, и у доли низа (A9-модель сверена с записью в этой шкале).
+FILE_SCALE_DB: Mapping[str, float] = {"kick": 9.0}
+#: Доля энергии брейк-лупа ниже 150 Гц — тот же замер: луп с бочкой внутри держит низ дропа (A9-модель, ``arrange.mix``).
+LOOP_LOW: Mapping[str, float] = _FILE_LOUDNESS_DATA["loop_low"]
 #: Уровень роли v2, dB RMS в шкале модели (роль звучит всю секцию). Бочка и бас держат низ, пэд и лид ниже.
 #: Подобрано по записям робота 02.10 (``compare.py``, цель A9 — низ 0.5–0.8, эталон 0.65/0.32/0.01): при пэде
 #: −40 и лиде −44 середина перевешивала низ (0.43–0.68 против 0.32–0.56), при хэтах на потолке L−R уходил за
@@ -1339,14 +1352,16 @@ class KickSound:
     symbol: str
     sample: int
     file: str  # имя в ``0_foxdot_default/x/upper`` (сортировка Renardo ``_getFileInDir``)
-    loudness_offset_db: float  # энергия удара против ``X:0`` по файлу — поправка к модели ``four_on_floor``
+    #: Энергия удара против ``X:0`` по файлу — поправка к модели ``four_on_floor``; только у бочек клуба, у прочих 0.0
+    #: (уровень — замер :data:`FILE_LOUDNESS_DB`).
+    loudness_offset_db: float
     low: float  # доля энергии записи < 250 Гц
     sub: float  # доля энергии записи < 120 Гц
-    #: ``False`` — на роботе не мерено: ``loudness_offset_db`` — оценка, ``low`` — доля < 200 Гц ФАЙЛА (опись
-    #: сэмплов 05.10, ``scan.json``), ``sub`` неизвестна (``nan``). Замер — харнесс kicks_probe (удалён в #3614, звал execute_music_code).
+    #: ``False`` — записи с робота нет: ``low`` — доля < 200 Гц ФАЙЛА (опись сэмплов 05.10, ``scan.json``), ``sub``
+    #: неизвестна (``nan``).
     measured: bool = True
     #: Бочка — файл пака (ключ :data:`SAMPLE_CATALOG`, ADR-0153 S4): играет ``loop(файл)``, а не ``play(символ)``;
-    #: ``symbol``/``sample`` не используются, громкость — по каталогу (``arrange.mix``), ``loudness_offset_db`` 0.
+    #: ``symbol``/``sample`` не используются.
     pack: str = ""
 
 
@@ -1367,54 +1382,45 @@ KICK_SOUNDS: Mapping[str, KickSound] = {
     # ADR-0153 S1, стиль ``rave``: жёсткие бочки из ``a/upper`` (символ ``A``) и ``w/upper`` (``W``) пака
     # ``0_foxdot_default``. Отбор по описи 05.10 (``scan.json``, файл, не запись): длина 0.4–0.5 с, доля < 200 Гц
     # ≥ 0.8, > 4 кГц ≈ 0, центроид < 120 Гц; номер файла — индекс в отсортированной папке (как у ``X``), разный у
-    # всех бочек таблицы. НА РОБОТЕ НЕ МЕРЕНЫ (``measured=False``): поправка громкости — оценка «как ``house``»
-    # (+0.98), до ``kicks_probe.sh`` (``SYM=A``/``SYM=W``). Перегруз в файле — пик/RMS могут быть выше оценки.
-    "hardtechno": KickSound("A", 17, "017_Kick_DistHardcord_Jochnhardtechno.wav", 0.98, 0.989, math.nan, False),
-    "hardstyle": KickSound("A", 14, "014_Kick_DistHardstyle_Harddancewarrior.wav", 0.98, 0.962, math.nan, False),
-    "hardcore": KickSound("A", 15, "015_Kick_DistHardcore_NoN.wav", 0.98, 0.819, math.nan, False),
-    "acid": KickSound("W", 1, "001_Kick_KickAcid_Blackie666.wav", 0.98, 0.996, math.nan, False),
+    # всех бочек таблицы.
+    "hardtechno": KickSound("A", 17, "017_Kick_DistHardcord_Jochnhardtechno.wav", 0.0, 0.989, math.nan, False),
+    "hardstyle": KickSound("A", 14, "014_Kick_DistHardstyle_Harddancewarrior.wav", 0.0, 0.962, math.nan, False),
+    "hardcore": KickSound("A", 15, "015_Kick_DistHardcore_NoN.wav", 0.0, 0.819, math.nan, False),
+    "acid": KickSound("W", 1, "001_Kick_KickAcid_Blackie666.wav", 0.0, 0.996, math.nan, False),
     # ADR-0153 S4, стиль ``lofi``: мягкие бочки паков (:data:`PACK_DRUMS`) — ``low`` = доля < 200 Гц файла (08.10).
-    # НА РОБОТЕ НЕ МЕРЕНЫ: уровень — каталог (``rms_db``) в рамке модели громкости (``arrange.mix``).
     "jazz": KickSound("", 0, "bd_jazz.flac", 0.0, 0.997, math.nan, False, pack="sonicpi_bd_jazz"),
     "soft": KickSound("", 0, "drum_bass_soft.flac", 0.0, 0.986, math.nan, False, pack="sonicpi_drum_bass_soft"),
     "acoustic": KickSound("", 0, "19-KdrumL-KdrumL.flac", 0.0, 0.978, math.nan, False, pack="muldjord_kdruml_19"),
-    # ADR-0153 S5, стиль ``rock``: бочки рок-кита Muldjord, ``low`` = доля < 200 Гц файла (робот 08.10). НЕ МЕРЕНЫ.
+    # ADR-0153 S5, стиль ``rock``: бочки рок-кита Muldjord, ``low`` = доля < 200 Гц файла (робот 08.10).
     "rock_l": KickSound("", 0, "20-KdrumL-KdrumL.flac", 0.0, 0.976, math.nan, False, pack="muldjord_kdruml_20"),
     "rock_r": KickSound("", 0, "20-KdrumR-KdrumR.flac", 0.0, 0.989, math.nan, False, pack="muldjord_kdrumr_20"),
     "rock_r2": KickSound("", 0, "21-KdrumR-KdrumR.flac", 0.0, 0.987, math.nan, False, pack="muldjord_kdrumr_21"),
     # #3550 (S7 08.10: шесть электронных стилей неотличимы — synthwave брал клубные ``deep``/``house``, breaks и dnb —
     # клубные ``techno``/``garage``): у каждого электронного стиля свои бочки пака Sonic Pi, пулы не пересекаются.
-    # ``low`` — доля < 200 Гц ФАЙЛА (Vision Pi 08.10, ``soundfile``). Уровень ЗАМЕРЕН на роботе 08.10
-    # (``kicks_probe.sh`` PACK=1, ``jack_rec`` 8 с, 4/4 @130, amp 1, файл буфером ``loop``): ``loudness_offset_db`` —
-    # поправка к модели :func:`arrange.mix.pack_drum_db` = RMS записи + 5.42 − модель (5.42 = модель ``X:12``
-    # −19.18 − его запись −24.6 того же прогона). Записи RMS: 808 −26.6, pure −21.3, chip −19.5, zum −19.9, heavy −23.2,
-    # fat −21.3, tek −19.5, sone −19.6; пик у всех −7.0 (лимитер мастера), < 250 Гц 0.94–1.00. ``sub`` не считан.
+    # ``low`` — доля < 200 Гц ФАЙЛА (Vision Pi 08.10, ``soundfile``). Записи робота 08.10 (4/4 @130, ``amp`` 1) — после
+    # мастера: он сжимает разницу бочек втрое, поэтому уровень берётся не из них, а из :data:`FILE_LOUDNESS_DB`.
     # synthwave — драм-машина 80-х (808, чистый саб); chiptune — короткие «щелчки» 0.10–0.13 с без хвоста; breaks —
     # плотные «акустические» удары брейка; dnb — короткий тугой удар под амен.
-    "tr808": KickSound("", 0, "bd_808.flac", -2.78, 0.999, math.nan, False, pack="sonicpi_bd_808"),
-    "pure": KickSound("", 0, "bd_pure.flac", -7.08, 1.000, math.nan, False, pack="sonicpi_bd_pure"),
-    "chip": KickSound("", 0, "bd_chip.flac", -1.38, 0.990, math.nan, False, pack="sonicpi_bd_chip"),
-    "zum": KickSound("", 0, "bd_zum.flac", 0.02, 0.942, math.nan, False, pack="sonicpi_bd_zum"),
-    "heavy": KickSound("", 0, "drum_heavy_kick.flac", -3.98, 0.990, math.nan, False,
+    "tr808": KickSound("", 0, "bd_808.flac", 0.0, 0.999, math.nan, False, pack="sonicpi_bd_808"),
+    "pure": KickSound("", 0, "bd_pure.flac", 0.0, 1.000, math.nan, False, pack="sonicpi_bd_pure"),
+    "chip": KickSound("", 0, "bd_chip.flac", 0.0, 0.990, math.nan, False, pack="sonicpi_bd_chip"),
+    "zum": KickSound("", 0, "bd_zum.flac", 0.0, 0.942, math.nan, False, pack="sonicpi_bd_zum"),
+    "heavy": KickSound("", 0, "drum_heavy_kick.flac", 0.0, 0.990, math.nan, False,
                        pack="sonicpi_drum_heavy_kick"),
-    "fat": KickSound("", 0, "bd_fat.flac", 0.82, 0.949, math.nan, False, pack="sonicpi_bd_fat"),
-    "tek": KickSound("", 0, "bd_tek.flac", -4.18, 0.976, math.nan, False, pack="sonicpi_bd_tek"),
-    "sone": KickSound("", 0, "bd_sone.flac", -6.88, 0.997, math.nan, False, pack="sonicpi_bd_sone"),
+    "fat": KickSound("", 0, "bd_fat.flac", 0.0, 0.949, math.nan, False, pack="sonicpi_bd_fat"),
+    "tek": KickSound("", 0, "bd_tek.flac", 0.0, 0.976, math.nan, False, pack="sonicpi_bd_tek"),
+    "sone": KickSound("", 0, "bd_sone.flac", 0.0, 0.997, math.nan, False, pack="sonicpi_bd_sone"),
     # rob_box_project#6884 Б2 (ревью: «по 2 бочки на стиль»): ещё шесть бочек Sonic Pi, пулы стилей по-прежнему не
     # пересекаются — synthwave +``gas`` (чистый саб 0.45 с), +``boom`` (808-«бум», хвост режет sus ноты);
     # chiptune +``ada`` (щелчок 0.10 с); breaks +``bass_hard``, +``zome`` (плотные удары); dnb +``klub`` (тугой
-    # короткий). ``low`` — доля < 200 Гц файла (каталог Б1). НА РОБОТЕ НЕ МЕРЕНЫ: ``loudness_offset_db`` — оценка по
-    # scsynth NRT 16 кГц той же рамки (одна бочка 4/4 @130, amp 1, ``loop``, sus 0.866 доли): запись робота по восьми
-    # замеренным выше ≈ −13.32 + 0.34 · RMS NRT (мастер робота сжимает разницу бочек втрое), остаток 0.9 дБ, без одной
-    # точки — 1.4 дБ (худшие — крайние по громкости ``808`` и ``fat``); поправка = прогноз записи + 5.42 − модель, как
-    # у замеренных.
-    "gas": KickSound("", 0, "bd_gas.flac", -3.43, 1.000, math.nan, False, pack="sonicpi_bd_gas"),
-    "boom": KickSound("", 0, "bd_boom.flac", -2.12, 1.000, math.nan, False, pack="sonicpi_bd_boom"),
-    "ada": KickSound("", 0, "bd_ada.flac", -0.67, 0.999, math.nan, False, pack="sonicpi_bd_ada"),
-    "bass_hard": KickSound("", 0, "drum_bass_hard.flac", -6.04, 1.000, math.nan, False,
+    # короткий). ``low`` — доля < 200 Гц файла (каталог Б1).
+    "gas": KickSound("", 0, "bd_gas.flac", 0.0, 1.000, math.nan, False, pack="sonicpi_bd_gas"),
+    "boom": KickSound("", 0, "bd_boom.flac", 0.0, 1.000, math.nan, False, pack="sonicpi_bd_boom"),
+    "ada": KickSound("", 0, "bd_ada.flac", 0.0, 0.999, math.nan, False, pack="sonicpi_bd_ada"),
+    "bass_hard": KickSound("", 0, "drum_bass_hard.flac", 0.0, 1.000, math.nan, False,
                            pack="sonicpi_drum_bass_hard"),
-    "zome": KickSound("", 0, "bd_zome.flac", -3.17, 0.992, math.nan, False, pack="sonicpi_bd_zome"),
-    "klub": KickSound("", 0, "bd_klub.flac", -7.02, 1.000, math.nan, False, pack="sonicpi_bd_klub"),
+    "zome": KickSound("", 0, "bd_zome.flac", 0.0, 0.992, math.nan, False, pack="sonicpi_bd_zome"),
+    "klub": KickSound("", 0, "bd_klub.flac", 0.0, 1.000, math.nan, False, pack="sonicpi_bd_klub"),
 }
 
 
@@ -1481,7 +1487,7 @@ __all__ += [
     "PAD_ROBOT_DB_UNMEASURED", "BASS_ROBOT_DB", "BASS_ROBOT_LOW", "BASS_MIN_LOW", "bass_low_on_robot",
     "A9_MIN_GAIN", "A9_STEP_DB",
     "A9_PAD_FLOOR_DB", "A9_BASS_BOOST_DB", "PAN_PSR", "BASS_FIGURES", "BASS_FIGURE_SYNTHS", "BassFigure", "FormSpec",
-    "BASS_LINES", "PACK_DRUM_FRAME", "LOUDNESS_FRAME_BPM",
+    "BASS_LINES", "FILE_LOUDNESS_DB", "FILE_SCALE_DB", "LOOP_LOW", "PACK_DRUM_FRAME", "LOUDNESS_FRAME_BPM",
 ]
 
 
@@ -1884,8 +1890,11 @@ _RAVE_SECTION_LPF: Mapping[str, Tuple[float, float]] = {
     "build": (1600.0, LPF_TOP_HZ), "build2": (1600.0, LPF_TOP_HZ), "break": (2400.0, 2400.0),
     "break2": (2400.0, 2400.0), "outro_tail": (LPF_TOP_HZ, 300.0),
 }
-_RAVE_ROLE_LEVEL_DB: Mapping[str, float] = {**_CLUB_ROLE_LEVEL_DB, "kick": -32.0, "bass": -33.0, "pad": -42.0,
-                                            "clap": -40.0, "hats": -52.0}
+#: Бочка −32 → −29, клэп −40 → −50, хэты −52 → −60 (24.12, вместе с замером :data:`FILE_LOUDNESS_DB`): бочка — на
+#: прежней громкости, а клэп и хэты до замера звучали на −53 и −69: при верной громкости прежние цели ставили их
+#: вровень со стэбами, и рейв звучал клубом (модель жанров слышала рейв в 11 треках из 24, с этими — в 15).
+_RAVE_ROLE_LEVEL_DB: Mapping[str, float] = {**_CLUB_ROLE_LEVEL_DB, "kick": -29.0, "bass": -33.0, "pad": -42.0,
+                                            "clap": -50.0, "hats": -60.0}
 #: Слои сэмплов электроники кроме клуба (#3550): только FX-удар на дропах — psr-слой DJ_Dave и его брейк-луп звучат
 #: лишь в клубе (его лицо).
 _FX_ONLY: Mapping[str, Tuple[str, ...]] = {"fx": ("drop", "drop2")}
@@ -1960,7 +1969,8 @@ _SYNTHWAVE_FIELDS = dict(
     chord_size=3, progressions=_CLUB_PROGRESSIONS, forms=_CLUB_FORMS, opening_form=_CLUB_OPENING_FORM,
     energy_forms=_CLUB_ENERGY_FORMS, blend=_CLUB_BLEND, layer_sections=_FX_ONLY,
     genre_windows=_SYNTHWAVE_GENRE_WINDOWS,
-    role_level_db={**_CLUB_ROLE_LEVEL_DB, "kick": -36.0, "bass": -35.0, "pad": -38.0, "clap": -38.0, "hats": -54.0},
+    # клэп −38 → −41, хэты −54 → −60 (24.12): прежние цели на деле звучали на −52/−72 (:data:`FILE_LOUDNESS_DB`)
+    role_level_db={**_CLUB_ROLE_LEVEL_DB, "kick": -36.0, "bass": -35.0, "pad": -38.0, "clap": -41.0, "hats": -60.0},
     duck_roles=_CLUB_DUCK_ROLES, section_lpf=_SYNTHWAVE_SECTION_LPF, lpf_roles=("pad",),
     lpf_tail_sections=_CLUB_LPF_TAIL_SECTIONS, stereo=_SYNTHWAVE_STEREO,
     # A9: норма низа synthwave 0.4–0.7 (§3); робот 08.10 выше модели на ≈ 0.08 (0.56 при 0.48) — порог 0.35: широкий пэд громче клуба по
@@ -2012,8 +2022,9 @@ _CHIPTUNE_FIELDS = dict(
     chord_size=3, progressions=_CLUB_PROGRESSIONS, forms=_CLUB_FORMS, opening_form=_CLUB_OPENING_FORM,
     energy_forms=_CLUB_ENERGY_FORMS, blend=_CLUB_BLEND, layer_sections=_FX_ONLY,
     genre_windows=_CHIPTUNE_GENRE_WINDOWS,
-    role_level_db={**_CLUB_ROLE_LEVEL_DB, "kick": -36.0, "bass": -36.0, "pad": -42.0, "lead": -46.0, "clap": -44.0,
-                   "hats": -50.0},
+    # клэп −44 → −50, хэты −50 → −58 (24.12): прежние цели на деле звучали на −58/−69 (:data:`FILE_LOUDNESS_DB`)
+    role_level_db={**_CLUB_ROLE_LEVEL_DB, "kick": -36.0, "bass": -36.0, "pad": -42.0, "lead": -46.0, "clap": -50.0,
+                   "hats": -58.0},
     duck_roles=_SOFT_DUCK_ROLES, section_lpf={"outro_tail": (LPF_TOP_HZ, 300.0)}, lpf_roles=_CLUB_LPF_ROLES,
     lpf_tail_sections=_CLUB_LPF_TAIL_SECTIONS, stereo={},
     # A9: норма низа chiptune 0.3–0.5 (§3: суб-баса нет по природе) — нижняя граница без запаса: низ держит бочка
@@ -2112,8 +2123,9 @@ _BREAKS_SECTION_LPF: Mapping[str, Tuple[float, float]] = {
 }
 _BREAKS_FIELDS = dict(
     _BREAKBEAT_FIELDS, kits=_BREAKS_KITS, timbres=_BREAKBEAT_TIMBRES,
-    # уровни — как у breaks до #3550 (робот 08.10: громче малый/лид/хэты → низ 0.29, середина 0.70)
-    role_level_db=_BREAKBEAT_ROLE_LEVEL_DB,
+    # уровни — как у breaks до #3550 (робот 08.10: громче малый/лид/хэты → низ 0.29, середина 0.70); 24.12, вместе с
+    # замером :data:`FILE_LOUDNESS_DB`: пэд −44 → −50 — брейк впереди, а не под аккордом, хэты −57 → −60 — уступают ему
+    role_level_db={**_BREAKBEAT_ROLE_LEVEL_DB, "pad": -50.0, "hats": -60.0},
     section_lpf=_BREAKS_SECTION_LPF, lpf_roles=_CLUB_LPF_ROLES,
     # свинг шаффла, не гоуст-16-х клуба: качаются оффбит-восьмые (2/6/10/14), как у джаза, но величина — окно стиля
     swing_steps=(2, 6, 10, 14),
@@ -2146,8 +2158,10 @@ _DNB_SECTION_LPF: Mapping[str, Tuple[float, float]] = {
 }
 _DNB_FIELDS = dict(
     _BREAKBEAT_FIELDS, kits=_DNB_KITS, timbres=_DNB_TIMBRES,
+    # клэп −40 → −43, хэты −58 → −61, брейк −37 → −40 (24.12): прежние цели на деле звучали на −47/−77/−47
+    # (:data:`FILE_LOUDNESS_DB`), а при верной громкости брейк забирал низ у суба
     role_level_db={**_BREAKBEAT_ROLE_LEVEL_DB, "bass": -30.0, "kick": -34.0, "pad": -46.0, "lead": -52.0,
-                   "clap": -40.0, "hats": -58.0, "loop": -37.0},
+                   "clap": -43.0, "hats": -61.0, "loop": -40.0},
     section_lpf=_DNB_SECTION_LPF, lpf_roles=("pad",),
     stereo={"hats": {"pan": 0.6, "first": 1}, "pad": {"pan": 1.0, "detune": 0.15, "haas_ms": 20.0}},
     drum_files={"clap": ("sonicpi_sn_zome", "sonicpi_elec_mid_snare") + _drums_of("dnb", "clap"),
@@ -2301,8 +2315,9 @@ _LOFI_STYLE = Style(
     # «бочка тихая»), бас тише на 1 дБ (целые ноты звучат дольше четвертей walking). Итерация 2 (судья 13.10): малый
     # +3 дБ («не даёт ответа на 2 и 4»), хэт −3 дБ («доминирует»), шипение −54 → −42 (на −54 не слышно). Итерация 3:
     # брейк −38 (у клуба −40 — второй слой, здесь грув), бочка −37 (опора под бочкой брейка), шипение −35 (на −42 судья
-    # не слышал: у ``vinyl_hiss`` 58 % энергии < 150 Гц, треск 2–4 кГц — 4 %).
-    role_level_db={"kick": -37.0, "bass": -35.0, "pad": -41.0, "lead": -49.0, "clap": -39.0, "hats": -60.0,
+    # не слышал: у ``vinyl_hiss`` 58 % энергии < 150 Гц, треск 2–4 кГц — 4 %). 24.12: брейк и бочка на −38/−37 на
+    # деле звучали на −50/−57 (:data:`FILE_LOUDNESS_DB`) — брейк с верным замером встал на свою цель, бочка −37 → −34.
+    role_level_db={"kick": -34.0, "bass": -35.0, "pad": -41.0, "lead": -49.0, "clap": -39.0, "hats": -60.0,
                    "loop": -38.0, "fx": -35.0},
     duck_roles=_SOFT_DUCK_ROLES, section_lpf=_LOFI_SECTION_LPF, lpf_roles=("pad", "lead"),
     lpf_tail_sections=(),
@@ -2342,11 +2357,13 @@ _GRUNGE_LOOKS: Tuple[Tuple[int, Look], ...] = (
 #: grunge — низ 0.74 [0.52..0.80], середина 0.25, crest 13.4, LR 0.98 (эталон 0.66/0.31/13.2/0.87); при бочке/басе
 #: гранжа −35/−34 низ был 0.47. A9-модель для рока не откалибрована (classic 0.09 при записи 0.39: удары файлами паков
 #: и хвосты в модели — оценки), порог 0.05 — только страховка от трека без низа.
+#: 24.12 (:data:`FILE_LOUDNESS_DB`): на тех записях удары звучали на 13–20 дБ тише целей (бочка −57, малый −59, хэты
+#: −76) — рок без ударных. С верным замером бочка classic −39 → −33 (под басом на 9 дБ, у клуба — на 8), малый −2 дБ.
 _ROCK_CLASSIC_LEVEL_DB: Mapping[str, float] = {
-    "kick": -39.0, "bass": -39.0, "pad": -33.0, "lead": -47.0, "clap": -42.0, "hats": -55.0, "toms": -46.0,
+    "kick": -33.0, "bass": -39.0, "pad": -33.0, "lead": -47.0, "clap": -44.0, "hats": -55.0, "toms": -46.0,
     "fx": -44.0}
 _ROCK_GRUNGE_LEVEL_DB: Mapping[str, float] = {
-    "kick": -32.0, "bass": -31.0, "pad": -33.0, "lead": -49.0, "clap": -41.0, "hats": -56.0, "toms": -45.0,
+    "kick": -32.0, "bass": -31.0, "pad": -33.0, "lead": -49.0, "clap": -43.0, "hats": -56.0, "toms": -45.0,
     "fx": -44.0}
 _ROCK_GENRE_WINDOWS: Mapping[str, GenreWindow] = {
     "classic": GenreWindow((100, 125), ("rock_r", "acoustic", "rock_r2"), _ROCK_LOOKS, ("riff",), ("power_chords",),
@@ -2551,9 +2568,11 @@ _JAZZ_ENERGY_FORMS: Mapping[int, Tuple[str, ...]] = {
 #: ``brass`` и пэд ``ambi`` громче, чем ``keys``/``sinepad`` трека S7); раунд 2 — бас −39, бочка −47, лид −45: трек
 #: ``ambi``/``brass``/``bass`` — низ 0.25, середина 0.74, crest 18.4 (с ``jbass`` — 0.04: он звучал двумя октавами
 #: ниже нот). На потолке ``amp`` пэд ``sinepad`` — −39.0 дБ при цели −37, ``space`` — −35.9, ``ambi`` — −33.2.
-#: Проверка — запись робота, не модель (A9-модель джаза не откалибрована).
+#: Проверка — запись робота, не модель (A9-модель джаза не откалибрована). 24.12 (:data:`FILE_LOUDNESS_DB`): райд,
+#: педаль и бочка на тех записях звучали на 17–18 дБ тише целей; райд и педаль с верным замером встали на цель, бочка
+#: −47 → −43 — «пёрышко» на 15 дБ тише баса.
 _JAZZ_ROLE_LEVEL_DB: Mapping[str, float] = {
-    "kick": -47.0, "bass": -39.0, "pad": -37.0, "lead": -45.0, "clap": -50.0, "hats": -47.0}
+    "kick": -43.0, "bass": -39.0, "pad": -37.0, "lead": -45.0, "clap": -50.0, "hats": -47.0}
 _JAZZ_WINDOW = _JAZZ_GENRE_WINDOWS["swing"]
 _JAZZ_STYLE = Style(
     synth_fit=0.3,  # ADR-0158 §3.2: не принимался Шифу на слух — ADR-0158 §3.2

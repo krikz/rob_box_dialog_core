@@ -3,10 +3,11 @@
 ADR-0149 §3.8, §3.10 п.1, §4.7. Все числа — таблицы ``knowledge``; стилевые — поля ``knowledge.Style`` (ADR-0153),
 стиль приходит параметром; здесь только правила.
 
-* **Уровни ролей.** ``Part.level_db`` — dB RMS роли в шкале модели громкости (перенос ``core/club_loudness``:
-  ``knowledge.LANE_DB_AT_UNIT``). Цель роли — ``Style.role_level_db``; ``amp`` плеера выводится из уровня
-  и синта (:func:`level_amp`), поэтому смена тембра не меняет баланс. Синт, который не дотягивает до цели
-  на потолке ``amp``, получает в модели свой честный максимум, а не цель.
+* **Уровни ролей.** ``Part.level_db`` — dB RMS роли в шкале модели громкости (синты — ``knowledge.LANE_DB_AT_UNIT``,
+  перенос ``core/club_loudness``; удары и брейк-лупы файлами — замер ``knowledge.FILE_LOUDNESS_DB``). Цель роли —
+  ``Style.role_level_db``; ``amp`` плеера выводится из уровня и звука (:func:`level_amp`), поэтому смена тембра не
+  меняет баланс. Звук, который не дотягивает до цели на потолке ``amp``, получает в модели свой честный максимум, а
+  не цель.
 * **Сайдчейн «S».** Огибающая по 16-м от шагов триггера (:func:`duck_envelope`): мгновенная атака на ударе,
   подъём ``knowledge.SIDECHAIN_SHAPE`` — без ступеньки «на всю ноту» (v1: 0.25/0.75, ``club_arranger.pump_weights``).
   Рендер умножает на неё ``amplify`` ролей ``Mix.duck_roles``.
@@ -49,26 +50,26 @@ def layer_db(unit_db: float, exponent: float, amp: float) -> float:
     return unit_db + 20.0 * exponent * math.log10(amp)
 
 
-def pack_drum_db(role: str, name: str) -> float:
-    """dB при ``amp`` 1.0 удара файла пака в ударной роли (ADR-0153 S4) в шкале модели громкости: ``rms_db`` файла +
-    10·lg доли такта, которую звучат удары рисунка рамки роли (``knowledge.PACK_DRUM_FRAME`` при
-    ``LOUDNESS_FRAME_BPM``; удар — файл, но не дольше шага). Модель, не замер."""
-    hits, gap_beats = kn.PACK_DRUM_FRAME[role]
-    beat_s = 60.0 / kn.LOUDNESS_FRAME_BPM
-    info = kn.SAMPLE_CATALOG[name]
-    return info.mean_db + 10.0 * math.log10(hits * min(info.seconds, gap_beats * beat_s) / (4 * beat_s))
+def _measured_db(role: str, part: Part) -> Optional[float]:
+    """Замер партии, звук которой — файл (``knowledge.FILE_LOUDNESS_DB``), в шкале целей роли (``FILE_SCALE_DB``): бочка —
+    по имени ``KICK_SOUNDS`` (``play()`` или файл пака), удар и луп — по файлу каталога; файла в замере нет — ``None``."""
+    name = "" if part.synth_or_sample == kn.PLAY_SYNTH else part.synth_or_sample
+    key = kn.kick_of(part.play_symbol, part.sample, name) if role == "kick" else name
+    level = kn.FILE_LOUDNESS_DB.get(role, {}).get(key or "")
+    return None if level is None else level + kn.FILE_SCALE_DB.get(role, 0.0)
 
 
 def _unit(role: str, part: Part) -> Tuple[float, float]:
-    """(dB при ``amp`` 1.0, показатель) партии: синт тональной роли, рисунок и сэмпл ударной. Сэмпл DJ_Dave (PR-3d) —
-    средний уровень файла (``SampleInfo.mean_db``): синт ``loop`` даёт файл ≈ без усиления (``Mix`` стерео × 0.5);
-    это допущение, не замер — живой проход идёт через выравниватель мастера. Удар файлом пака — :func:`pack_drum_db`."""
+    """(dB при ``amp`` 1.0, показатель) партии: замер файла (:func:`_measured_db`), синт тональной роли, рисунок и сэмпл
+    ``play()`` ударной. Слои DJ_Dave клуба (PR-3d) — средний уровень файла (``SampleInfo.mean_db``) без потерь синта
+    ``loop``: их цели подобраны на слух в этой шкале."""
+    measured = _measured_db(role, part)
+    if measured is not None:
+        return measured, 1.0
     if role in SAMPLE_ROLES:
         return kn.SAMPLE_CATALOG[part.synth_or_sample].mean_db, 1.0
     if role in kn.DRUM_SYMBOLS and part.synth_or_sample != kn.PLAY_SYNTH:
-        kick = kn.kick_of("", 0, part.synth_or_sample) if role == "kick" else None
-        offset = kn.KICK_SOUNDS[kick].loudness_offset_db if kick is not None else 0.0  # замер робота (#3550)
-        return pack_drum_db(role, part.synth_or_sample) + offset, 1.0
+        raise ValueError(f"{role}: громкость файла {part.synth_or_sample!r} не замерена (data/file_loudness.json)")
     option = part.synth_or_sample if role in kn.TONAL_ROLES else kn.DRUM_LOUDNESS_KEY[role]
     db = kn.LANE_DB_AT_UNIT[role][option]
     kick = kn.kick_of(part.play_symbol, part.sample) if role == "kick" else None
@@ -267,11 +268,13 @@ def section_arc(form: Form, bpm: float) -> Tuple[Tuple[float, float, float], ...
 def _layer_low(role: str, part: Part) -> float:
     """Доля низа (< 150 Гц) слоя: бочка — целиком (так модель сверена с записью #3441; полосы NRT бочки — ``X`` без
     ``sample=``, на роботе другой звук), бас — на роботе (``knowledge.bass_low_on_robot``, #3457), прочие тональные —
-    ``knowledge.LAYER_BANDS``, ударные и сэмплы — 0 (замера нет)."""
+    ``knowledge.LAYER_BANDS``, брейк-луп — замер (``knowledge.LOOP_LOW``), прочие ударные и сэмплы — 0."""
     if role == "kick":
         return 1.0
     if role == "bass":
         return kn.bass_low_on_robot(part.synth_or_sample)
+    if role == "loop":
+        return kn.LOOP_LOW.get(part.synth_or_sample, 0.0)
     return kn.LAYER_BANDS[role][part.synth_or_sample][0] if role in kn.TONAL_ROLES else 0.0
 
 
@@ -393,6 +396,6 @@ def mix_parts(style: kn.Style, parts: Mapping[str, Part], form: Form,
     return leveled, mix
 
 
-__all__ = ["pack_drum_db", "a9_model", "a9_trim", "alternate_pan", "duck_envelope", "file_gain", "kick_sound", "kick_steps", "layer_db",
+__all__ = ["a9_model", "a9_trim", "alternate_pan", "duck_envelope", "file_gain", "kick_sound", "kick_steps", "layer_db",
            "level_amp", "bass_figures", "bass_pair_ok", "bass_synths", "look", "low_share", "lpf_sweeps", "mix_parts", "pad_synths", "pad_timbre", "role_stereo", "role_palette", "role_timbre",
            "section_arc", "set_master", "sustains_to_sus", "target_db", "voice_amp"]
