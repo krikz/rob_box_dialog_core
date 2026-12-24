@@ -141,9 +141,10 @@ class Checked(Ports):
         return Answer(checked if isinstance(checked, Command) else Command(speech="Не понял."), "stub")
 
 
-def engine_for(ports, session=None):
+def engine_for(ports, session=None, events=None):
     ids = iter(f"t{n}" for n in range(1, 100))
-    engine = TurnEngine(session or Session("personality"), ports, system_prompt="Ты робот.", new_id=lambda: next(ids))
+    engine = TurnEngine(session or Session("personality"), ports, system_prompt="Ты робот.", new_id=lambda: next(ids),
+                        events=events)
     ports.engine = engine
     return engine
 
