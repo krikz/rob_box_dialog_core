@@ -149,7 +149,7 @@ def test_llm_prompt_mentions_topic_and_replies():
     assert "шахматы" in prompt
     assert "эндшпиль" in prompt
     # Кличка не для ушей юзера — это должно быть сказано модели прямо.
-    assert "НИКОГДА не произносится вслух" in prompt
+    assert "самому человеку её не говорят" in prompt
 
 
 def test_llm_prompt_survives_empty_history():

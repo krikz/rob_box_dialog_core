@@ -111,6 +111,7 @@ from rob_box_dialog import tool_ask
 from rob_box_dialog import track_ref
 from rob_box_dialog import search_offer, trip_ask
 from rob_box_dialog import action_chain
+from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
 from rob_box_dialog.agents import agent_spec, allows_tier1, tools_for
 from rob_box_dialog.code_order import code_order
@@ -340,6 +341,7 @@ class _Turn:
     stop_said: bool = False  # Tier-1 уже сказал о стопе музыки (:func:`music_stop_phrase`): второй стоп хода молчит
     unvoiced: Tuple[ActionResult, ...] = ()  # исходы действий хода, о которых код ещё не сказал (Tier-1 стоп молчит)
     seen: Tuple[Mapping[str, Any], ...] = ()  # ``recent_actions`` снимка хода: данные, что модель видела до хода
+    nicknames: Tuple[str, ...] = ()  # клички людей из снимка хода: ими не обращаются (:func:`foreign_nicknames`)
     read: Tuple[ToolCall, ...] = ()  # исполненные в ходе вызовы ``query``: повтор не исполняется (:func:`unreread`)
     called: Tuple[str, ...] = ()  # тулы, вызванные в ходе: ``faces`` переносится на следующий ход (#4505)
     owed_tools: Tuple[str, ...] = ()  # тулы, принятые к исполнению
@@ -411,10 +413,11 @@ def recent_section(addressed: Addressed) -> Tuple[Mapping[str, Any], ...]:
 
 
 def background_section(addressed: Addressed) -> Tuple[Mapping[str, Any], ...]:
-    """Раздел ``background_since_reply``: кто (:func:`phrase_label` и ``speaker_id`` — профиль голоса или ``unknown``,
-    два безымянных голоса так различимы), что, сколько секунд назад — и только это."""
+    """Раздел ``background_since_reply``: кто (:func:`phrase_label`, ``speaker_id`` — профиль голоса или ``unknown``,
+    кличка под ``about_only``: два безымянных голоса так различимы), что, сколько секунд назад — и только это."""
     return tuple({"who": phrase_label(p.get("speaker") or {}), "speaker_id": p.get("speaker_id"),
-                  "text": p.get("text", ""), "age_s": p.get("age_s")} for p in addressed.background)
+                  **about_only(nickname_of(p.get("speaker"))), "text": p.get("text", ""), "age_s": p.get("age_s")}
+                 for p in addressed.background)
 
 
 def user_text(turn: "_Turn") -> str:
@@ -1589,7 +1592,7 @@ def _merge_count_edit(engine: "TurnEngine", turn: "_Turn", cmd: Command, owner: 
 
 
 def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) -> Tuple[Command, FrozenSet[str]]:
-    """Команда к исполнению и имена, которыми нельзя звать собеседника (:func:`foreign_keys`): без повторов
+    """Команда к исполнению и имена и клички, которыми нельзя звать собеседника (:func:`foreign_keys`): без повторов
     исполненного (:func:`unrepeated`) и прочитанного (:func:`unreread`) в ходе; счёт, урезанный моделью, - числами
     кода (:func:`counted_in_full`); без чужого имени и без утверждения о
     состоянии без данных, когда вернуть команду модели уже нельзя (:func:`unnamed_without_retry`,
@@ -2328,7 +2331,7 @@ def owed_reason(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command, names: C
     звуков/голосов без его данных (:func:`catalog_owed` — раньше общего молчания: после повтора код сам читает тул
     каталога, а не говорит «я на связи»), голый неслышимый ответ на адресованную реплику (:func:`words_owed`; и подхват
     бэклога), звук без слов на вопрос после чтения (:func:`sound_owed`), только текст в чат на просьбу сделать роботом
-    (:func:`robot_owed`), обращение к неподтверждённому собеседнику чужим именем (``names`` - ключи из
+    (:func:`robot_owed`), обращение к собеседнику чужим именем или кличкой (``names`` - ключи из
     :func:`foreign_keys`), «тишина» под играющей музыкой без стопа (:func:`stop_claim_false`) или утверждение о
     состоянии подсистемы робота без данных о ней (:func:`unbacked_claims`)."""
     # каталог раньше silent_answer (#5104): у молчания в ``_OWED`` нет ``reads``, и сальваж не читал тул каталога
@@ -2399,6 +2402,30 @@ def unbacked_claims(agent: str, turn: "_Turn", cmd: Command) -> Tuple[str, ...]:
 
 
 def foreign_keys(window: Sequence[Any], turn: "_Turn", cmd: Command, snapshot: SessionSnapshot) -> FrozenSet[str]:
+    """Чем нельзя обращаться к собеседнику хода: чужие имена (:func:`foreign_names`) и клички
+    (:func:`foreign_nicknames`)."""
+    return foreign_names(window, turn, cmd, snapshot) | foreign_nicknames(turn, snapshot)
+
+
+def foreign_nicknames(turn: "_Turn", snapshot: SessionSnapshot) -> FrozenSet[str]:
+    """Клички, которыми нельзя обращаться ни к кому (ADR-0164 §4.1): собеседника хода и все, которые модель видела
+    в его данных, - снимок хода (``_Turn.nicknames``: фоновые и подхваченные фразы, журнал смены) и прочитанное в ходе
+    (лица кадра); ключи - :func:`foreign_name.nickname_keys`. Не считаются слова самого человека в этой реплике («меня
+    зовут Кулибин») и его подтверждённое имя.
+    На вопрос о человеке (``knowledge.WHO_FORMS``: «кто тут был?») ответ «Бородач в синем!» - рассказ, а не
+    обращение: чужие клички в нём не судятся, кличка самого собеседника - и тогда. В ходе по приезде
+    (``knowledge.STOP_SOURCE``) слов тех, с кем робот говорит, нет: текст хода - поручение."""
+    speaker = turn_speaker(snapshot, turn)
+    said = [] if turn.source == kn.STOP_SOURCE else [turn.text, *(text for _who, text in turn.heard)]
+    known = [speaker.epithet] if speaker is not None else []
+    if not any(has_form(text, kn.WHO_FORMS) for text in said):
+        known += [*turn.nicknames, *nicknames([r.data for r in turn.queried])]
+    if foreign_name.named(speaker):
+        said.append(speaker.name)
+    return foreign_name.nickname_keys(known, said)
+
+
+def foreign_names(window: Sequence[Any], turn: "_Turn", cmd: Command, snapshot: SessionSnapshot) -> FrozenSet[str]:
     """Имена, которыми нельзя обращаться к собеседнику хода: собеседник неподтверждён
     (:func:`foreign_name.unconfirmed`), а имена, которые модель видела в разговоре, - авторы реплик окна, подхвата и
     фона, лица в кадре из прочитанного в ходе (:func:`foreign_name.face_names`, #4388); ключи -
@@ -2454,7 +2481,7 @@ _OWED: Mapping[str, _Owed] = {
     kn.VIOLATION_SILENT_ANSWER: _Owed(kn.SILENT_ANSWER_HINT, "без слов на адресованную реплику"),
     kn.VIOLATION_REMOTE_OWED: _Owed(kn.REMOTE_OWED_HINT, "только текст в чат на просьбу сделать роботом",
                                     keeps_words=True),
-    kn.VIOLATION_FOREIGN_NAME: _Owed(kn.FOREIGN_NAME_HINT, "обращение к неподтверждённому собеседнику чужим именем"),
+    kn.VIOLATION_FOREIGN_NAME: _Owed(kn.FOREIGN_NAME_HINT, "обращение к собеседнику чужим именем или кличкой"),
     kn.VIOLATION_KNOWN_VOICE_REGISTER: _Owed(kn.KNOWN_VOICE_REGISTER_HINT,
                                              "регистрация голоса, уже записанного под этим именем"),
     kn.VIOLATION_STATE_CLAIM: _Owed(kn.STATE_CLAIM_HINT, "утверждение о состоянии подсистемы без данных о ней"),
@@ -2468,14 +2495,14 @@ _OWED: Mapping[str, _Owed] = {
 
 
 def unnamed_without_retry(log: Any, turn: _Turn, cmd: Command, names: Collection[str], last: bool) -> Command:
-    """Обращение по чужому имени, а вернуть команду модели нельзя (последняя итерация, повтор исчерпан): имя из речи
-    вычищает код, фраза остаётся грамотной (ADR-0148). Повтор есть - команда как есть: нарушение
+    """Обращение чужим именем или кличкой, а вернуть команду модели нельзя (последняя итерация, повтор исчерпан): имя
+    из речи вычищает код, фраза остаётся грамотной (ADR-0148). Повтор есть - команда как есть: нарушение
     :data:`kn.VIOLATION_FOREIGN_NAME` вернёт её модели (:func:`_answer_owed`)."""
     called = foreign_name.offending(cmd, names)
     if not called or retry_left(turn, last):
         return cmd
-    log.warning(f"{LOG_MARK} {kn.VIOLATION_FOREIGN_NAME}: обращение {list(called)} к неподтверждённому собеседнику и "
-                f"после повтора → имя вычищено из речи turn={turn.turn_id}")
+    log.warning(f"{LOG_MARK} {kn.VIOLATION_FOREIGN_NAME}: обращение {list(called)} - не имя собеседника - и после "
+                f"повтора → вычищено из речи turn={turn.turn_id}")
     return foreign_name.unnamed(cmd, names)
 
 
@@ -4264,12 +4291,14 @@ class TurnEngine:
             sections["music_state"] = after_stop(sections.get("music_state"))
         recent = recent_results(past, results_of(self.log, turn.turn_id), memory.memory_owner(notes_side(turn, snap)))
         turn.seen = tuple(recent[-kn.TURN_WINDOW_MAX_TURNS:])  # опора слов о состоянии (``state_claim``)
-        context = build_context({**sections, TRIP: trip_view(trips_in_flight(self._ports)),
-                                 RECENT_UNADDRESSED: list(turn.recent),
-                                 BACKGROUND_SINCE_REPLY: list(turn.background),
-                                 BACKGROUND_SUMMARY: dict(turn.background_summary),
-                                 pickup_parties.PICKUP_SECTION: dict(turn.pickup_view),
-                                 RECENT_ACTIONS: recent[-kn.TURN_WINDOW_MAX_TURNS:]})
+        told = {**sections, TRIP: trip_view(trips_in_flight(self._ports)),
+                RECENT_UNADDRESSED: list(turn.recent),
+                BACKGROUND_SINCE_REPLY: list(turn.background),
+                BACKGROUND_SUMMARY: dict(turn.background_summary),
+                pickup_parties.PICKUP_SECTION: dict(turn.pickup_view),
+                RECENT_ACTIONS: recent[-kn.TURN_WINDOW_MAX_TURNS:]}
+        turn.nicknames = nicknames(told)
+        context = build_context(told)
         messages: List[Any] = [{"role": "system", "content": self._system}] if self._system else []
         messages += [{"role": e.role, "content": e.for_llm()} for e in history]
         messages.append({"role": "user", "content": f"{context}\n\n{user_text(turn)}"})
@@ -4325,7 +4354,8 @@ class TurnEngine:
 __all__ = ["ASK_MARK", "Answer", "ChainRun", "chain_event", "chain_steps", "close_chain", "command_tools", "note_late", "settle", "start_chain", "steer_chains", "run_chain", "LOG_MARK", "Ports", "RECENT_ACTIONS", "RECENT_UNADDRESSED", "BACKGROUND_SINCE_REPLY",
            "BACKGROUND_SUMMARY", "SAD_FACE", "Shown", "TurnEngine", "answer_recognized", "command_face", "command_form", "done_expression",
            "asked_voice", "finish_stage", "hand_perform", "held_expression", "host_sections", "shown_face",
-           "foreign_keys", "invalid_emotion", "outcome_phrase", "over_ordered_music", "owed_reason", "query_answer",
+           "foreign_keys", "foreign_names", "foreign_nicknames", "invalid_emotion", "outcome_phrase",
+           "over_ordered_music", "owed_reason", "query_answer",
            "music_promise_key", "start_unasked", "query_fallback", "recent_results", "considered", "owed_now", "read_calls", "reread_reason", "unbacked_claims", "unclaimed_without_retry",
            "unnamed_without_retry", "unreread", "robot_owed", "show_queue_phrase", "stop_performance", "tier1_actions", "tier1_face", "tier1_for",
            "tier1_phrase", "turn_kept", "turn_work", "answer_tool", "unrepeated", "voices_passed", "words_owed",

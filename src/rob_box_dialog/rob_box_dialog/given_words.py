@@ -22,8 +22,6 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import Command
 
 _STRIP = " :—–-,\t"
-#: Кавычки вокруг слов песни (текст из чата: «спой песню со словами «…», пожалуйста»): открывающая → закрывающая.
-_QUOTES = {"«": "»", '"': '"', "„": "“", "“": "”"}
 
 
 def words_of(text: str) -> str:
@@ -39,7 +37,7 @@ def words_of(text: str) -> str:
 
 def _unquoted(words: str) -> str:
     """Слова в кавычках - то, что внутри них: хвост после закрывающей («…», пожалуйста) - не слова песни."""
-    close = _QUOTES.get(words[:1])
+    close = kn.QUOTE_PAIRS.get(words[:1])
     end = words.rfind(close) if close else -1
     return words[1:end].strip() if end > 0 else words
 

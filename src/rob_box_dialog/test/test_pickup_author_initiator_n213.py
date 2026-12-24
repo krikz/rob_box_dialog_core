@@ -136,11 +136,12 @@ def test_n213_model_sees_author_and_initiator_separately():
     ports, _ = _run(_n213(), _ref(WAKE_CONTESTED), [Answer(Command(speech="Сейчас."), "x")])
     section = _section(ports)
     assert section["phrases"] == [{"author": "Саша", "speaker_id": SASHA_ID, "certainty": "confirmed", "score": 0.956,
-                                   "epithet": "Собеседник", "text": TEA, "age_s": 7.5}]
+                                   "about_only": {"nickname": "Собеседник"}, "text": TEA, "age_s": 7.5}]
     assert section["initiator"] == {"who": kn.CONTESTED_SPEAKER_LABEL, "certainty": "contested"}
     assert section["same_person"] is None and section["memory_of"] == "Саша"
     context = ports.asked[0][-1]["content"]
-    assert '<speaker>{"name":"Саша","name_state":"confirmed"}</speaker>' in context
+    assert ('<speaker>{"name":"Саша","name_state":"confirmed","about_only":{"nickname":"Собеседник"}}</speaker>'
+            in context)
     assert context.endswith(f"[говорит: Саша] {TEA}")
 
 

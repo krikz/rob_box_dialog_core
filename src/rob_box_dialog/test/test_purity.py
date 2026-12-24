@@ -36,7 +36,7 @@ def test_import_pulls_no_forbidden_modules_at_runtime():
         "import rob_box_dialog.turn, rob_box_dialog.meeting, rob_box_dialog.startup, rob_box_dialog.status_feed\n"
         "import rob_box_dialog.plan.composition, rob_box_dialog.plan.resources, rob_box_dialog.plan.plan_events\n"
         "import rob_box_dialog.plan.runner, rob_box_dialog.plan.sync, rob_box_dialog.plan.segments\n"
-        "import rob_box_dialog.plan.backing, rob_box_dialog.plan.perform\n"
+        "import rob_box_dialog.plan.backing, rob_box_dialog.plan.perform, rob_box_dialog.about_only\n"
         f"bad = sorted(m for m in sys.modules if m.split('.')[0] in {sorted(FORBIDDEN)!r})\n"
         "print(bad); sys.exit(1 if bad else 0)\n"
     )

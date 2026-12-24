@@ -115,6 +115,10 @@ BACKLOG_PICKUP_MAX = 6
 BACKLOG_MAX_ENTRIES = 30
 #: Метка фразы бэклога, когда голос не узнан уверенно: «неопознанный» + что есть по голосу.
 UNIDENTIFIED_SPEAKER = "неопознанный"
+#: Ключ клички в данных модели (снимок хода, метки фраз, журнал смены, исходы тулов): ``{"about_only": {"nickname":
+#: …}}`` (:mod:`.about_only`). Кличка - только для рассказа О человеке кому-то другому (ADR-0164 §4.1): рядом с
+#: ``name`` вторым именем она не лежит, а в обращение её не пускает ``foreign_name``.
+ABOUT_ONLY_FIELD = "about_only"
 #: «Тот же собеседник»: ИЛИ по каналам — голос длинной фразы узнан, тот же человек в кадре, (слабо) DOA.
 #: Теперь это не фильтр подхвата, а поле ``same_as_caller`` метки и отбор ≤ 1 фразы в снимок адресованного хода.
 PICKUP_CHANNELS: Tuple[str, ...] = ("voice", "face", "doa")
@@ -952,7 +956,8 @@ CONTEXT_BUDGET_TOKENS: Mapping[str, int] = MappingProxyType({
 })
 #: Разделы снимка хода ``<system_context>`` в порядке вывода (``context.build_context``): данные, а не правила.
 #: ``user_profile`` — пока строки шва собеседника, структурой — с контрактом §7.5 (PR-11).
-#: ``speaker`` — кто сказал реплику (``speaker_adapter.speaker_block``): имя только при ``confirmed`` (§7.5, A30).
+#: ``speaker`` — кто сказал реплику (``speaker_adapter.speaker_block``): имя только при ``confirmed`` (§7.5, A30),
+#: кличка - под :data:`ABOUT_ONLY_FIELD`.
 #: ``speaker_memory`` — «робот помнит собеседника» (решение Шифу 23.10): ``dialog_count`` (какой это ход с ним,
 #: профиль ведёт код при уверенном ``SpeakerRef``) и ``facts`` — его факты из той памяти, куда пишут ``memory_save``.
 #: ``performance`` — идущее выступление (``plan.perform.context_block``): спетое и звучащее дословно, номер первого не
@@ -960,8 +965,9 @@ CONTEXT_BUDGET_TOKENS: Mapping[str, int] = MappingProxyType({
 #: сюда) и ``pending`` (что ещё не отдано) — #4207: сказанное правка не повторяет, это снимает код (``plan.repeats``).
 #: ``recent_actions`` — исходы действий прошлых ходов окна v2 структурой (``turn_log``, ``ActionResult``: тул, статус,
 #: причина), а не текстом в репликах (§7.3, PR-8).
-#: ``background_since_reply`` — все фоновые фразы всех авторов за ``BACKGROUND_WINDOW_S``, каждая с ``who`` и
-#: ``age_s`` (В23, 23.10; ``Backlog.background_since_reply``): чужие реплики, не просьбы к роботу.
+#: ``background_since_reply`` — все фоновые фразы всех авторов за ``BACKGROUND_WINDOW_S``, каждая с ``who``, кличкой
+#: автора (:data:`ABOUT_ONLY_FIELD`, если есть) и ``age_s`` (В23, 23.10; ``Backlog.background_since_reply``): чужие
+#: реплики, не просьбы к роботу.
 #: ``background_summary`` — сводка фона кодом (``backlog.voices_summary``): ``voices`` (разных собеседников по
 #: ``speaker_id``), ``known`` (имена узнанных), ``unknown`` (безымянных профилей), ``unattributed`` (фраз без профиля,
 #: если есть), ``picked_up`` (сколько фраз окна ушло подхватом бэклога: в ``background_since_reply`` их нет, а голоса их
@@ -1924,7 +1930,7 @@ RECOGNIZED_TURN_REASON = "recognized"
 UNKNOWN_SPEAKER_LABEL = "незнакомый голос"
 #: Автор реплики - свой профиль голоса без имени (#3858: биометрия завела его с кличкой, ``person_ref`` есть, имени нет).
 #: Не «незнакомый голос»: n211 М9 - по метке «незнакомый» модель сказала «голос той женщины я не запомнил», хотя профиль
-#: был заведён (#4314 К1). Кличка не звучит вслух и в метку не идёт.
+#: был заведён (#4314 К1). Кличка в метку не идёт: метка - авторство, а место клички - :data:`ABOUT_ONLY_FIELD` снимка.
 NAMELESS_SPEAKER_LABEL = "голос без имени, запомнен"
 #: Голос похож на знакомого, а чей — спорно (спор или гипотеза биометрии): не имя и не «незнакомый» — инициатор
 #: подхвата в n213 (М12, «Робот!» 0.96 с: «Саша» 0.764 / «Борис» 0.671). Метка раздела ``backlog_pickup``
@@ -2903,12 +2909,19 @@ COUNT_PROMISE_UNLESS_BEFORE: Tuple[str, ...] = ("не", "нет")
 COUNT_PROMISE_UNLESS_AFTER: Tuple[str, ...] = ("что", "чтобы", "нужным", "правильным", "лишним", "разумным")
 #: Нарушение «неизвестного собеседника назвали чужим именем» (n210: «Понял, Саша.» Грише при ``name_state``
 #: ``unknown``, а Саша — из истории разговора): обращение по имени к человеку, чьё имя не ``confirmed``, - выдумка, как
-#: бы ни звали других (``foreign_name``). Повтор с подсказкой :data:`FOREIGN_NAME_HINT`; повтора нет - имя из речи
+#: бы ни звали других (``foreign_name``). То же нарушение - обращение кличкой (:data:`ABOUT_ONLY_FIELD`), своей или
+#: чужой и при любом ``name_state``. Повтор с подсказкой :data:`FOREIGN_NAME_HINT`; повтора нет - имя из речи
 #: вычищает код, а фраза остаётся грамотной. Имя в речи О третьем лице («Саша просил передать…») - не обращение.
 VIOLATION_FOREIGN_NAME = "foreign_name"
-FOREIGN_NAME_HINT = ("имя собеседника не подтверждено (name_state не confirmed): не обращайся к нему по имени — ни по"
-                     " чужому из истории разговора (Саша, Борис…), ни по угаданному; говори без обращения. Имя другого"
-                     " человека можно назвать, только когда речь О нём")
+FOREIGN_NAME_HINT = ("обращение не тем именем: собеседника зовут только его именем из speaker.name (name_state"
+                     " confirmed) — не чужим из истории разговора (Саша, Борис…), не именем лица из кадра и не"
+                     f" угаданным; кличкой ({ABOUT_ONLY_FIELD}) не обращаются ни к кому — она для рассказа о человеке"
+                     " другим. Скажи то же без обращения. Имя или кличку другого человека можно назвать, только когда"
+                     " речь О нём")
+#: Вопрос о человеке: реплика с таким словом («кто тут был утром?», «кого ты видел?») ждёт в ответ имён и кличек. Ответ
+#: из одной клички («Бородач в синем!») по виду не отличить от обращения - ``turn.foreign_nicknames`` чужих кличек в
+#: нём не судит. Строчные, без «ё».
+WHO_FORMS: Tuple[str, ...] = ("кто", "кого", "кому", "кем", "ком", "чей", "чья", "чье", "чьи")
 #: Регистрация голоса, который уже записан под этим именем (М13 n211, 05.11 13:24:29, run 42034287725): «Робот,
 #: перечисли всех, кого ты сегодня запомнил по голосу» голосом Саши (0.959, ``confirmed``) - модель позвала
 #: ``register_speaker(name="Саша")`` без слов, код сказал «Запомнил тебя, Саша.», вопрос остался без ответа. Имя
@@ -4016,8 +4029,9 @@ SHIFT_LOG_MAX_EVENTS = 500
 #: Тот же человек (или голос/лицо без подтверждённого имени) после такой паузы - новый приход, а не продолжение.
 SHIFT_VISIT_GAP_S = 15 * 60.0
 #: Строк каждого списка раздела ``shift_log`` (люди, треки, выступления, тулы ``actions``) - новые; фраза-итог считает
-#: все. Раздел живёт в бюджете снимка рядом с другими разделами (``CONTEXT_BUDGET_TOKENS["snapshot"]``): тяжёлая ночь
-#: не больше 60 % бюджета (при 6 строках раздел доходил до ~700 из 1000).
+#: все. Люди с именем и с кличкой (``people``, ``nicknamed``) - в одном счёте строк. Раздел живёт в бюджете снимка рядом
+#: с другими разделами (``CONTEXT_BUDGET_TOKENS["snapshot"]``): тяжёлая ночь не больше 60 % бюджета (при 6 строках
+#: раздел доходил до ~700 из 1000).
 SHIFT_SECTION_MAX_ITEMS = 4
 #: Исходы, которые журнал не пишет: обещание (``pending``: итог придёт поздним исходом).
 SHIFT_SKIP_STATUSES: Tuple[str, ...] = ("pending",)
@@ -4054,13 +4068,19 @@ SHIFT_ASK_NOT: Tuple[str, ...] = ("на ночь",)
 #: Фраза-итог журнала (строит код из записей, ``shift_log.summary``): пустой журнал - честное «ничего не записано».
 SHIFT_EMPTY_PHRASE = "shift.empty"
 SHIFT_SUMMARY_PHRASE = "shift.summary"
-#: Части фразы-итога по разделам журнала (порядок - порядок частей во фразе). ``unnamed`` - появления голоса или лица
-#: без подтверждённого имени (неузнанный, гипотеза, спор голоса - A30), а не число незнакомых людей: все такие голоса
-#: одного канала в пределах ``SHIFT_VISIT_GAP_S`` - одно появление.
+#: Части фразы-итога по разделам журнала (порядок - порядок частей во фразе). ``nicknamed`` - люди без имени, но с
+#: кличкой (ADR-0164 §4.1). ``unnamed`` - появления голоса или лица без подтверждённого имени и без клички (неузнанный,
+#: гипотеза, спор голоса - A30), а не число незнакомых людей: все такие голоса одного канала в пределах
+#: ``SHIFT_VISIT_GAP_S`` - одно появление.
 SHIFT_PART_PHRASES: Mapping[str, str] = MappingProxyType({
-    "people": "shift.people", "unnamed": "shift.unnamed", "music": "shift.music",
+    "people": "shift.people", "nicknamed": "shift.nicknamed", "unnamed": "shift.unnamed", "music": "shift.music",
     "performances": "shift.performances", "actions": "shift.actions", "silence": "shift.silence",
 })
+#: Кличек больше, чем строк в разделе (``SHIFT_SECTION_MAX_ITEMS``): во фразе-итоге - последние и сколько ещё.
+SHIFT_NICKNAMED_MORE_PHRASE = "shift.nicknamed.more"
+#: Как журнал смены называет самого спрашивающего, когда имени у него нет: кличку в лицо не говорят, а без пометки
+#: робот рассказал бы человеку о нём самом как о ком-то другом.
+SHIFT_SELF_LABEL = "сам собеседник"
 #: Исходы действий во фразе-итоге (``shift_log.verdict``: понятие провала - одно, ``respond.failed``/``asks``) -> ключ
 #: части «выполнено: N». Исход вне таблицы (``cancelled``) - ``SHIFT_ACTION_OTHER_PHRASE`` со статусом словами
 #: (``WINDOW_ACTION_STATUS``): каждый записанный исход попадает в итог.
@@ -4069,7 +4089,7 @@ SHIFT_ACTION_PHRASES: Mapping[str, str] = MappingProxyType({
 })
 SHIFT_ACTION_OTHER_PHRASE = "shift.action.other"
 PHRASE_KEYS = PHRASE_KEYS + (SHIFT_EMPTY_PHRASE, SHIFT_SUMMARY_PHRASE, *SHIFT_PART_PHRASES.values(),
-                             *SHIFT_ACTION_PHRASES.values(), SHIFT_ACTION_OTHER_PHRASE)
+                             SHIFT_NICKNAMED_MORE_PHRASE, *SHIFT_ACTION_PHRASES.values(), SHIFT_ACTION_OTHER_PHRASE)
 #: Окно истории для LLM (§7.3): не больше стольких ходов и токенов (оценка ``rob_box_core.token_estimate``);
 #: старые ходы выпадают целиком, ход не режется посередине.
 TURN_WINDOW_MAX_TURNS = 12
@@ -5424,6 +5444,9 @@ GIVEN_WORDS_MIN_CHARS = 120
 GIVEN_WORDS_VERSE_LINES = 4
 #: Границы клаузы сказанных слов: знак остаётся в конце своей строки.
 GIVEN_WORDS_CLAUSE_ENDS = ",.;?!…"
+#: Кавычки: открывающая → закрывающая. Слова песни из чата («спой песню со словами «…», пожалуйста»,
+#: ``given_words``) и кличка в кавычках (``foreign_name``).
+QUOTE_PAIRS: Mapping[str, str] = MappingProxyType({"«": "»", '"': '"', "„": "“", "“": "”"})
 
 
 @dataclass(frozen=True)
@@ -6243,11 +6266,13 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " their own, without the hero's name and a colon in front: who speaks is `role_per_segment`. Rap and"
                " poems: every line of a verse on its own row (a newline)."),
     PromptRule("people_in_speech", (AGENTS[0],),
-               "Speak of people the way a person would: by name; without a name - by a nickname you know or by"
+               f"Speak of people the way a person would: by name; without a name - by the nickname in"
+               f" `{ABOUT_ONLY_FIELD}` («тот, кого я зову Бородач в синем») or by"
                " their look: clothes, hair, moustache, glasses («мужчина в синей куртке, с усами»), taken from the"
                " face's `look` in `faces` or from what you see now - never an invented one; and «я его уже"
-               " встречал» when you have met them before. A look is for telling others about someone: the person"
-               " in front of you is spoken to («вы»), not described to their face. Face"
+               " встречал» when you have met them before. A look is for telling others about someone, and so is a"
+               " nickname: the person in front of you is spoken to («вы»), not described to their face, and never"
+               " called by the nickname. Face"
                " records are your memory, not words for people: never say «база лиц», «в базе», «запись», «id» or"
                " «профиль» aloud."),
     PromptRule("remote", (TEXT_CHANNEL_AGENT,),

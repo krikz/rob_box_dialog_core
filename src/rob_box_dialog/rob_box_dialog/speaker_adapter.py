@@ -53,6 +53,7 @@ from rob_box_core.speaker_wire import (
 )
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
+from rob_box_dialog.about_only import about_only
 from rob_box_dialog.doa import angle_diff_deg
 from rob_box_dialog.greeting_reply import is_greeting_reply
 from rob_box_dialog.reply_grammar import NAME, NO, YES, Rename, Reply, classify_rename, classify_reply, classify_same
@@ -133,8 +134,17 @@ def _evaluated_ref(result: Mapping[str, Any], now: float, face_names: Iterable[s
     if state == NAME_TENTATIVE and len(channels) == 2:
         state = NAME_CONFIRMED  # два канала согласны (ADR-0130 §2.6, ADR-0139)
     since = prev.since if prev is not None and person and prev.person_ref == person else now
-    return SpeakerRef(person_ref=person, name=name, name_state=state, azimuth_deg=azimuth_deg,
-                      since=since, channels=channels, first_heard=bool(person) and first_heard(result))
+    return SpeakerRef(person_ref=person, name=name, name_state=state, azimuth_deg=azimuth_deg, since=since,
+                      channels=channels, first_heard=bool(person) and first_heard(result),
+                      epithet=_nickname(result, state))
+
+
+def _nickname(result: Mapping[str, Any], state: str) -> str:
+    """Кличка профиля, которому приписан голос фразы. Чей голос, не решено (гипотеза, спор, незнакомец), - пусто:
+    кличка чужого профиля была бы выдумкой о собеседнике."""
+    if state in NAME_UNCONFIRMED or not attributed_person(result):
+        return ""
+    return str(result.get("epithet") or "")
 
 
 def _name_state(result: Mapping[str, Any]) -> Tuple[str, Optional[str], bool]:
@@ -167,7 +177,8 @@ class VoiceTag:
     score: Optional[float] = None
     candidate: str = ""
     candidate_score: Optional[float] = None
-    #: Внутренняя кличка узнанного профиля — различает тёзок; плейсхолдер «незнакомца» сюда не кладут.
+    #: Кличка узнанного профиля (``about_only``): по ней о безымянном рассказывают другим и различают тёзок;
+    #: плейсхолдер «незнакомца» сюда не кладут.
     epithet: str = ""
 
 
@@ -192,37 +203,45 @@ def voice_tag(result: Mapping[str, Any]) -> VoiceTag:
 
 
 def phrase_speaker(voice: Optional[VoiceTag], faces: Iterable[str] = ()) -> Dict[str, Any]:
-    """Кто сказал фразу: узнан — ``{identified, name, person_ref, channels, score}``; нет —
-    ``{identified: false, label: неопознанный, bio, candidate?, candidate_score?}``. ``faces`` — кто был в кадре во
-    время фразы (имена в нижнем регистре): одно лицо в кадре фразу не подписывает, только подтверждает гипотезу
-    голоса."""
+    """Кто сказал фразу: узнан — ``{identified, name, person_ref, channels, score, about_only?}``; нет —
+    ``{identified: false, label: неопознанный, bio, candidate?, candidate_score?, about_only?}``. ``faces`` — кто был
+    в кадре во время фразы (имена в нижнем регистре): одно лицо в кадре фразу не подписывает, только подтверждает
+    гипотезу голоса. ``about_only`` — кличка профиля для рассказа о нём другим (ADR-0164 §4.1): у узнанного и у
+    своего профиля без имени; у гипотезы её нет — чей голос, не решено."""
     in_frame = {f for f in faces if f and not f.startswith("#")}
     if voice is not None and voice.name:
         return _identified(voice, voice.name, ["voice"])
     if voice is not None and voice.tentative and voice.tentative.lower() in in_frame:
         return _identified(voice, voice.tentative, ["voice", "face"])
+    return _unidentified(voice)
+
+
+def _unidentified(voice: Optional[VoiceTag]) -> Dict[str, Any]:
     out: Dict[str, Any] = {"identified": False, "label": kn.UNIDENTIFIED_SPEAKER,
                            "bio": voice.bio if voice is not None else "none"}
-    if voice is not None and (voice.tentative or voice.candidate):
-        out["candidate"] = voice.tentative or voice.candidate
-        out["candidate_score"] = voice.score if voice.tentative else voice.candidate_score
-    return out
+    if voice is None:
+        return out
+    if voice.tentative:
+        return {**out, "candidate": voice.tentative, "candidate_score": voice.score}
+    if voice.candidate:
+        return {**out, "candidate": voice.candidate, "candidate_score": voice.candidate_score}
+    return {**out, **about_only(voice.epithet)}
 
 
 def _identified(voice: VoiceTag, name: str, channels: List[str]) -> Dict[str, Any]:
-    out = {"identified": True, "name": name, "person_ref": voice.person_ref, "channels": channels,
-           "score": voice.score}
-    if voice.epithet:
-        out["epithet"] = voice.epithet  # тёзки: два профиля «Дэнчик»; вслух не произносится
-    return out
+    return {"identified": True, "name": name, "person_ref": voice.person_ref, "channels": channels,
+            "score": voice.score, **about_only(voice.epithet)}  # кличка различает тёзок: два профиля «Дэнчик»
 
 
 def speaker_block(ref: Optional[SpeakerRef]) -> Dict[str, Any]:
-    """Раздел ``speaker`` снимка хода (§7.3, §7.5): ``{name, name_state}``. Имя — только при ``confirmed``:
-    по гипотезе обращаться нельзя (эпизод Б 20.10 — «Литвин» к Дэнчику; A30). Вместо префиксов в тексте реплики."""
+    """Раздел ``speaker`` снимка хода (§7.3, §7.5): ``{name, name_state, about_only?}``. Имя — только при
+    ``confirmed``: по гипотезе обращаться нельзя (эпизод Б 20.10 — «Литвин» к Дэнчику; A30). Кличка собеседника —
+    отдельным полем ``about_only``: она для рассказа о нём другим, а не для обращения (ADR-0164 §4.1). Вместо
+    префиксов в тексте реплики."""
     if ref is None:
         return {"name": None, "name_state": NAME_UNKNOWN}
-    return {"name": ref.name if ref.name_state == NAME_CONFIRMED else None, "name_state": ref.name_state}
+    return {"name": ref.name if ref.name_state == NAME_CONFIRMED else None, "name_state": ref.name_state,
+            **about_only(ref.epithet)}
 
 
 def recognition_state(ref: Optional[SpeakerRef]) -> str:

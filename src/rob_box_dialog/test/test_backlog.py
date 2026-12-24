@@ -125,7 +125,7 @@ def test_note_voice_labels_the_phrase_with_the_identified_speaker():
     (entry,) = backlog.pickup(heard)
     assert Backlog.label(entry, heard)["speaker"] == {
         "identified": True, "name": "Борис", "person_ref": "p1", "channels": ["voice"], "score": 0.86,
-        "epithet": "Кулибин"}
+        "about_only": {"nickname": "Кулибин"}}
     assert Backlog.label(entry, heard)["same_as_caller"] is True
 
 
