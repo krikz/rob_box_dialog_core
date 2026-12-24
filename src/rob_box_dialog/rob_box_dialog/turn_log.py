@@ -465,11 +465,13 @@ class TurnLog:
         turn.faced = face
         return True
 
-    def performing(self) -> bool:
+    def performing(self, turn_id: str = "") -> bool:
         """Выступление идёт: его запись в окне стоит на ``PERFORM_STARTED`` - старт владельцем взят
         (``note_perform_start``), конца (:meth:`performance_ended`: ``block_end`` владельца) ещё не было. Решает код по
-        событиям владельца: по этому признаку исход «музыка пошла» посреди выступления не озвучивается."""
-        return bool(self._started_performs())
+        событиям владельца: по этому признаку исход «музыка пошла» посреди выступления не озвучивается. ``turn_id`` -
+        только то, что начал этот ход: его конца ждёт песня после слов (``turn.words_spoken``)."""
+        started = self._started_performs()
+        return turn_id in started if turn_id else bool(started)
 
     def _started_performs(self) -> List[str]:
         """Ходы, чья запись выступления в окне стоит на ``PERFORM_STARTED`` (старт владелец взял, конца не было)."""
