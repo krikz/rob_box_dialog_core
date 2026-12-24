@@ -33,7 +33,8 @@
 
 Снимает выступление только свою подложку: ту, что заказало само, по ``track_id`` исхода своего запроса.
 Музыку, которую человек заказал тулом музыки, выступление не присваивает: конец, «хватит» с оговоркой «музыку оставь»
-и отказ бита её не трогают (гасит её только общий стоп музыки Tier-1 или тул).
+и отказ бита её не трогают (гасит её только общий стоп музыки Tier-1 или тул). Песня или пьеса, заказанная посреди
+чтения, важнее чтения: оно ей уступает, а не читает поверх (:meth:`MusicSide.on_player`).
 """
 
 from __future__ import annotations
@@ -335,6 +336,32 @@ class MusicSide:
         question = self._block.speech.phrase("perform.ask_replace_music", title=playing)
         return [question, AskReplace(question.speech_id, playing)]
 
+    def on_player(self, kind: str, track_id: Optional[str], now: float, fields: Mapping[str, Any]) -> List[Effect]:
+        """Событие плеера о любой музыке. Встала песня или пьеса, важнее чтения (:meth:`_outranked`), — оно уступает:
+        песне сразу, пьесе на конце предложения; бит, который ещё просили, снимется по id своего исхода (``late``).
+        Остальное — о нашей подложке (:meth:`on_music`)."""
+        content = str(fields.get("content") or "") if kind == "started" else ""
+        if not self._outranked(content, track_id, fields):
+            return self.on_music(kind, track_id, now, fields)
+        if self.track.state == "playing":
+            self.track.ended()  # нашего бита на деке уже нет - снимать нечего
+        self._block.log(f"заиграла {_CONTENT_NAMES[content]} {track_id} — чтение уступает")
+        return self._block.halt(now, reason="stopped") if content == kn.MUSIC_SONG else self._block.stop(now)
+
+    def _outranked(self, content: str, track_id: Optional[str], fields: Mapping[str, Any]) -> bool:
+        """Важнее ли чтения вставшая музыка (``content`` - ``knowledge.MUSIC_SONG`` / ``MUSIC_PIECE`` / фон). Песня -
+        всегда: два голоса разом не разобрать; пьеса - когда сменила наш бит (поверх чужой музыки читают и дальше).
+        Не важнее: вставшая раньше чтения (``ts``) - её заказала та же команда («агитируй толпу под Калинку-Малинку»),
+        чтение и идёт поверх неё; любая, пока ждём ответа «выключить и зачитать?», - решает человек."""
+        if self._block.ended or self.track.state == "asking" or track_id == self.track.track_id:
+            return False
+        since = fields.get("ts")
+        if isinstance(since, (int, float)) and since < self._block.began_at:
+            return False
+        if content == kn.MUSIC_PIECE:
+            return self.track.state == "playing" and self._block.phase == "running"
+        return content == kn.MUSIC_SONG
+
     def on_music(self, kind: str, track_id: Optional[str], now: float, fields: Mapping[str, Any],
                  own: bool = False) -> List[Effect]:
         """Событие о нашей подложке (``BackingTrack.verdict``): ``own`` — исход нашего запроса, иначе — плеера."""
@@ -440,6 +467,8 @@ class MusicSide:
 
 
 _SOUNDING = ("requested", "playing")
+#: Строка лога: чему уступило чтение (``content`` события плеера).
+_CONTENT_NAMES = {kn.MUSIC_SONG: "песня", kn.MUSIC_PIECE: "пьеса"}
 
 
 class PerformBlock:
@@ -461,6 +490,8 @@ class PerformBlock:
         self.phase = "new"  # new → starting → running → stopping → ended
         self.end_reason = ""
         self._last_event = 0.0
+        #: Когда выступление начато (:meth:`start`): музыка, вставшая раньше, ему не помеха.
+        self.began_at = 0.0
         #: Последний ход речи выступления: старт чтения, ``started``/конец своей реплики — от него считает сторож.
         self._spoke_at = 0.0
         #: Роли выступления и их голоса (``ключ роли → голос``): правка не перекрашивает их — это ``Busy.cast``.
@@ -508,7 +539,7 @@ class PerformBlock:
         (О9 (б), О9′)."""
         if self.phase != "new":
             return []
-        self.phase, self._last_event = "starting", now
+        self.phase, self._last_event, self.began_at = "starting", now, now
         out: List[Effect] = [self._event("block_start", reason=self.kind)]
         if self.backing.wanted:
             self.speech.hold = True  # такт сегментов — от сетки подложки: пред-синтез ждёт её исхода
@@ -556,8 +587,9 @@ class PerformBlock:
                  fields: Optional[Mapping[str, Any]] = None) -> List[Effect]:
         """Событие плеера (``started``/``nearly_finished``/``finished``/``idle``): о нашей подложке — только по её
         ``track_id``; ``started`` другого трека, пока наша играет, — деку заняла другая музыка. Чужой трек, вставший,
-        пока бит просили, своим не становится (его снял бы конец выступления)."""
-        return self.music.on_music(kind, track_id, now, fields or {})
+        пока бит просили, своим не становится (его снял бы конец выступления). Песне и пьесе, которые человек заказал
+        посреди чтения (``fields``: ``content``, ``ts``), выступление уступает (:meth:`MusicSide.on_player`)."""
+        return self.music.on_player(kind, track_id, now, fields or {})
 
     def on_backing(self, kind: str, track_id: Optional[str], now: float,
                    fields: Optional[Mapping[str, Any]] = None) -> List[Effect]:
