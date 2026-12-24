@@ -20,6 +20,7 @@ from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.choir_ask import CHOIR_WISH_WORDS, choir_name
 from rob_box_dialog.command import Command, Form, ToolCall
 from rob_box_dialog.session import SessionSnapshot
+from rob_box_dialog.sung_piece import sung_piece
 from rob_box_dialog.tools_view import motion_named, requested_groups
 
 #: Группа тулов, слова которой заказ песни исполняет сам: «спой», «песню», «музыку».
@@ -44,7 +45,10 @@ def code_order(form: Form, snapshot: SessionSnapshot) -> Optional[Command]:
 
 def asks_more(text: str) -> bool:
     """Рядом с песней просят ещё что-то: слова другой группы тулов («…погромче»), движение («…и поезжай на кухню»),
-    второй глагол просьбы в названии («…и расскажи анекдот»)."""
-    if motion_named(text) or set(requested_groups(text)) - ORDER_GROUPS:
+    второй глагол просьбы в названии («…и расскажи анекдот»). «Сыграй калинку и спой её» - одна просьба об одной вещи
+    (:mod:`.sung_piece`, #4014): судят слова о ней без «и спой»."""
+    piece = sung_piece(text)
+    asked = text if piece is None else piece.order
+    if motion_named(asked) or set(requested_groups(asked)) - ORDER_GROUPS:
         return True
-    return bool(set(choir_name(text).split()) & SECOND_ASK_VERBS)
+    return bool(set(choir_name(asked).split()) & SECOND_ASK_VERBS)
