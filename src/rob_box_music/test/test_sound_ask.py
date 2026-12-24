@@ -15,7 +15,7 @@ from rob_box_music import reasoner as rz
 from rob_box_music.arrange.compose import compose
 from rob_box_music.set_image import SetSound
 from rob_box_music.set_plan import seeded_plan
-from rob_box_music.sound_ask import MODE_STEPS, SoundAsk, named_bpm, named_keys, sound_ask
+from rob_box_music.sound_ask import MODE_STEPS, SoundAsk, blank_sound, named_bpm, named_keys, sound_ask
 from rob_box_music.source import CacheTrack, SourceContext, set_cache, source_ask
 from rob_box_music.theme import seeded_profile, style_at
 
@@ -49,6 +49,7 @@ def test_tempo_is_read_from_digits(text, bpm):
     ("сто тридцать ударов в минуту", 130), ("в темпе ста двадцати ударов в минуту", 120), ("темп сто сорок", 140),
     ("сто двадцать восемь бпм", 128), ("сто восемнадцать бпм", 118), ("девяносто би пи эм", 90), ("двести бпм", 200),
     ("на пять треков сто сорок бпм", 140), ("сыграй семь сорок в темпе сто десять", 110),
+    ("сто двадцать пять бит в минуту", 125), ("темп сто двадцать - сто тридцать", 125),
 ])
 def test_tempo_is_read_from_spoken_numbers(text, bpm):
     assert named_bpm(text) == bpm
@@ -97,6 +98,37 @@ def test_not_a_key(text):
 
 def test_prompt_of_shifu():
     assert sound_ask(PROMPT) == ASKED and ASKED.tags == "125 BPM, C major"
+
+
+@pytest.mark.parametrize("ask,words", [
+    (ASKED, "темп 125 и тональность до мажор"), (SoundAsk(bpm=140), "темп 140"), (SoundAsk(), ""),
+    (SoundAsk(keys=((6, "minor"),)), "тональность фа диез минор"),
+    (SoundAsk(keys=(E_PHRYGIAN,)), "тональность ми фригийский"),
+])
+def test_named_sound_is_said_in_russian(ask, words):
+    assert ask.words == words
+
+
+# ── Тема без слов о звуке ────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text,left", [
+    ("сет про космос 125 bpm", "сет про космос"), ("сет бпм 140 на тему киберпанк", "сет на тему киберпанк"),
+    ("замути сет про космос в темпе 125 на 30 минут", "замути сет про космос в на 30 минут"),
+    ("сыграй сет сто тридцать ударов в минуту", "сыграй сет"), ("сет в темпе около 130 BPM", "сет в"),
+    ("сет в ля миноре про зиму", "сет в про зиму"), ("сет в тональности до мажор", "сет в"),
+    ("лунную сонату до диез минор", "лунную сонату"), ("сет про космос, key: F#m", "сет про космос,"),
+])
+def test_tempo_and_key_are_not_words_of_the_theme(text, left):
+    blank = blank_sound(text)
+    assert blank.split() == left.split() and len(blank) == len(text)
+
+
+@pytest.mark.parametrize("text", [
+    "", "сет про космос", "сет про темп большого города", "семь сорок", "сет на тридцать минут", "сет примерно на час",
+    "до минора", "тональность",
+])
+def test_text_without_a_named_sound_stays_as_it_is(text):
+    assert blank_sound(text) == text
 
 
 # ── Названное поверх решённого ───────────────────────────────────────────────────────────────────────────────

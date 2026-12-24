@@ -93,7 +93,7 @@ class SetPlan:
         ``request_music`` и тесты)."""
         if 1 <= no <= len(self.tracks):
             return self.tracks[no - 1]
-        return replace(track_plan(no), root_shift=0) if self.key_named else track_plan(no)
+        return track_plan(no, key_named=self.key_named)
 
     def material(self, no: int) -> Optional[str]:
         """Материал партитуры трека ``no``: из ``tracks`` или — у ленивого плана — из очереди :attr:`materials` (то
@@ -159,9 +159,10 @@ def root_shift(no: int) -> int:
     return FIFTH * (max(1, no) - 1) % 12
 
 
-def track_plan(no: int, n_tracks: int = 0) -> TrackPlan:
-    """План трека ``no``; ``n_tracks`` — длина сета (дуга :func:`arc_energy`), 0 — волна без конца."""
-    return TrackPlan(no, arc_energy(no, n_tracks) if n_tracks else track_energy(no), root_shift(no))
+def track_plan(no: int, n_tracks: int = 0, key_named: bool = False) -> TrackPlan:
+    """План трека ``no``; ``n_tracks`` — длина сета (дуга :func:`arc_energy`), 0 — волна без конца. ``key_named`` —
+    тональность назвал человек: тоника стоит, хода по квинтам нет."""
+    return TrackPlan(no, arc_energy(no, n_tracks) if n_tracks else track_energy(no), 0 if key_named else root_shift(no))
 
 
 def plan_salt(profile: ThemeProfile) -> str:
@@ -374,6 +375,13 @@ def asked_key(profile: ThemeProfile, ask: SoundAsk) -> Optional[ThemeProfile]:
     return None if key is None else replace(profile, root=key[0], mode=key[1])
 
 
+def _picked(queue: Optional[MaterialQueue], n_tracks: int, lazy: bool) -> List[Optional[str]]:
+    """Материалы треков плана; ``lazy`` — решён только материал трека 1, остальные — :meth:`SetPlan.material`."""
+    if queue is None:
+        return [None] * n_tracks
+    return [queue.pick(no) if no == 1 or not lazy else None for no in range(1, n_tracks + 1)]
+
+
 def seeded_plan(profile: ThemeProfile, seed: int, n_tracks: int = DEFAULT_TRACKS, set_id: str = "v2",
                 history: Sequence[Mapping] = (), genre: Optional[str] = None,
                 materials: Optional[Mapping[str, object]] = None,
@@ -401,13 +409,12 @@ def seeded_plan(profile: ThemeProfile, seed: int, n_tracks: int = DEFAULT_TRACKS
     swing = round(s_lo + random.Random(f"plan:{seed}:{salt}").random() * (s_hi - s_lo), 3)
     n = max(1, n_tracks)
     kicks = plan_kicks(window, seed, salt, n, history)
-    plans = [replace(track_plan(no, n), **({} if named is None else {"root_shift": 0})) for no in range(1, n + 1)]
+    plans = [track_plan(no, n, named is not None) for no in range(1, n + 1)]
     forms = plan_templates(window, seed, salt, [p.energy for p in plans], history)
     fit = None if materials is None else _material_fit(materials, window, bpm, profile, references, named is not None)
     queue = (MaterialQueue(profile.materials, history, set_id, fit, rejected, on_reject, salt=f"{profile.style}:{seed}")
              if profile.materials else None)
-    picked = [None] * n if queue is None else [queue.pick(no) if no == 1 or not lazy_materials else None
-                                               for no in range(1, n + 1)]
+    picked = _picked(queue, n, lazy_materials)
     tracks = tuple(replace(p, kick=kicks[p.no - 1], template=forms[p.no - 1], material=picked[p.no - 1])
                    for p in plans)
     timbre = pick_timbre(base, profile.row, history, random.Random(f"timbre:{seed}:{salt}"))

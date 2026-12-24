@@ -2,8 +2,9 @@
 «BPM 124.5» и «C Major / E Phrygian».
 
 Названное словами важнее решённого моделью и таблицами: его держат образ сета (:mod:`set_image`), план синта
-(:func:`set_plan.seeded_plan`) и выбор готовых треков (:func:`source.set_cache`). Здесь только разбор текста — без
-сети и модели. Ноты, MIDI и приёмы сведения не разбираются: о них говорит вызывающий.
+(:func:`set_plan.seeded_plan`) и выбор готовых треков (:func:`source.set_cache`). Темой сета эти слова не бывают
+(:func:`blank_sound`). Здесь только разбор текста — без сети и модели. Ноты, MIDI и приёмы сведения не разбираются: о
+них говорит вызывающий.
 """
 
 from __future__ import annotations
@@ -28,6 +29,12 @@ _MODE_WORDS: Mapping[str, str] = {
     **kn.KEY_TITLE_MODES, **kn.KEY_MODE_STEMS, "дорийск": "dorian", "фригийск": "phrygian",
     "миксолидийск": "mixolydian", "лидийск": "lydian"}
 _SIGNS: Mapping[str, int] = {"#": 1, "♯": 1, "sharp": 1, "b": -1, "♭": -1, "flat": -1, **kn.KEY_SIGN_WORDS}
+#: Тоника и лад словами для человека; чёрные клавиши — диезами.
+_NOTE_SAID: Mapping[int, str] = {
+    **{root + 1: f"{note} диез" for note, root in kn.KEY_NOTE_WORDS.items()},
+    **{root: note for note, root in kn.KEY_NOTE_WORDS.items()}}
+_MODE_SAID: Mapping[str, str] = {"major": "мажор", "minor": "минор", "dorian": "дорийский", "phrygian": "фригийский",
+                                 "lydian": "лидийский", "mixolydian": "миксолидийский"}
 
 #: Готовый трек играет сет в названном темпе, если отличается не больше, чем на столько BPM: дека его не растягивает.
 NEAR_BPM = 3
@@ -47,9 +54,9 @@ _SPOKEN_RUN = re.compile(rf"\b(?:{_SPOKEN_WORD})(?:[ -](?:{_SPOKEN_WORD}))*\b", 
 
 _NUMBER = r"\d{2,3}(?:[.,]\d+)?"
 #: Число или отрезок «120–130»; кусок дроби («83/4»), даты или слова числом темпа не бывает.
-_SPAN = rf"(?<![\w.,/])({_NUMBER})(?:\s?[-–—]\s?({_NUMBER}))?(?![\d/])"
+_SPAN = rf"(?<![\w.,/])({_NUMBER})(?:[^\S\n]*[-–—][^\S\n]*({_NUMBER}))?(?![\d/])"
 _BPM = r"(?:bpm|бпм|би[ -]?пи[ -]?эм)"
-_UNIT = rf"(?:{_BPM}|уд(?:ар\w*|\.)?\s*(?:в|/)\s*мин)"
+_UNIT = rf"(?:{_BPM}|(?:уд(?:ар\w*|\.)?|бит(?:а|ов)?)\s*(?:в|/)\s*мин\w*)"
 _TEMPO_BEFORE_UNIT = re.compile(rf"{_SPAN}[\s-]*{_UNIT}", re.IGNORECASE)
 _TEMPO_AFTER_UNIT = re.compile(rf"\b{_BPM}\W{{0,4}}{_SPAN}", re.IGNORECASE)
 #: «темп 130», «в темпе около 130»; «темп на 20 процентов выше», «темп держи 90 минут», «темп 90-х» — не темп.
@@ -66,6 +73,9 @@ _KEY_RUSSIAN = re.compile(rf"\b(?!до[ -](?:мажор|минор)а\b)({'|'.jo
                           rf"(?:[ -]({'|'.join(kn.KEY_SIGN_WORDS)}))?[ -]{_MODE}", re.IGNORECASE)
 #: «key: F#m», «тональность C/E»: без слова лада — мажор, с «m» — минор.
 _KEY_SHORT = re.compile(rf"\b(?i:key(?:\s+of)?|тональност\w*)\W{{0,4}}([A-G]){_NOTE}(m)?(?=\s*(?:[,.;/|)\n]|$))")
+#: Слова при названном темпе и тональности: «в темпе около 125 BPM», «в тональности ля минор».
+_SOUND_WORD = re.compile(rf"\b(?:темп(?:а|у|ом|е)?|tempo|{_BPM}|тональност\w*|key(?:\s+of)?|около|примерно|где-то)\b",
+                         re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -84,6 +94,12 @@ class SoundAsk:
         """Названное словами генератора музыки: «125 BPM, C major»."""
         key = [f"{kn.ROOTS[root]} {mode}" for root, mode in self.keys[:1]]
         return ", ".join(([] if self.bpm is None else [f"{self.bpm} BPM"]) + key)
+
+    @property
+    def words(self) -> str:
+        """Названное словами для человека: «темп 125 и тональность до мажор»."""
+        key = [f"тональность {_NOTE_SAID[root]} {_MODE_SAID[mode]}" for root, mode in self.keys[:1]]
+        return " и ".join(([] if self.bpm is None else [f"темп {self.bpm}"]) + key)
 
     def over(self, sound: "SetSound") -> "SetSound":
         """Звук ``sound``, в котором темп и тональность, названные человеком, — его."""
@@ -115,16 +131,21 @@ def named_bpm(text: str) -> Optional[float]:
     """Темп из текста, даже вне :data:`knowledge.BPM_RANGE` (об этом говорят человеку): число у «BPM» или «ударов в
     минуту», отрезок «120–130» — середина. Число перед единицей важнее числа после («BPM: 83/4 = ~124.5 BPM»). После
     слова «темп» — только похожее на темп. Не назван — ``None``."""
+    found = _tempos(text)
+    return _middle(found[0]) if found else None
+
+
+def _tempos(text: str) -> List["re.Match[str]"]:
+    """Места текста, где назван темп, — первое и решает."""
     text = _SPOKEN_RUN.sub(_figures, text or "")
-    found = _TEMPO_BEFORE_UNIT.search(text) or _TEMPO_AFTER_UNIT.search(text)
-    if found is not None:
-        return _middle(found)
+    found = [*_TEMPO_BEFORE_UNIT.finditer(text), *_TEMPO_AFTER_UNIT.finditer(text)]
     low, high = kn.BPM_RANGE
-    return next((bpm for bpm in map(_middle, _TEMPO_WORD.finditer(text)) if low <= bpm <= high), None)
+    return found or [match for match in _TEMPO_WORD.finditer(text) if low <= _middle(match) <= high]
 
 
 def _figures(run: "re.Match[str]") -> str:
-    """Числа словами — цифрами: «сто тридцать два» → «132», «сто двадцать сто тридцать» → «120 130»."""
+    """Числа словами — цифрами: «сто тридцать два» → «132», «сто двадцать сто тридцать» → «120 130»; длина куска та же,
+    чтобы места в тексте не сдвигались."""
     numbers: List[int] = []
     low = 0  # меньше этого — следующая часть того же числа
     for word in re.split("[ -]", run.group().lower().replace("ё", "е")):
@@ -134,7 +155,7 @@ def _figures(run: "re.Match[str]") -> str:
         else:
             numbers.append(value)
         low = 100 if value >= 100 else 10 if value >= 20 else 0
-    return " ".join(map(str, numbers))
+    return " ".join(map(str, numbers)).ljust(len(run.group()))
 
 
 def _middle(found: "re.Match[str]") -> float:
@@ -168,4 +189,14 @@ def sound_ask(text: str) -> SoundAsk:
     return SoundAsk(whole if whole is not None and low <= whole <= high else None, named_keys(text))
 
 
-__all__ = ["Key", "MODE_STEPS", "NEAR_BPM", "SoundAsk", "named_bpm", "named_keys", "sound_ask"]
+def blank_sound(text: str) -> str:
+    """Текст без слов о темпе и тональности, на их месте пробелы той же длины: «сет про космос 125 BPM» — сет про
+    космос, а не «про космос 125 BPM». Не названо ни то ни другое — текст как есть."""
+    text = text or ""
+    found = [*_tempos(text), *_KEY_LATIN.finditer(text), *_KEY_RUSSIAN.finditer(text), *_KEY_SHORT.finditer(text)]
+    for match in [*found, *_SOUND_WORD.finditer(text)] if found else ():
+        text = text[:match.start()] + " " * (match.end() - match.start()) + text[match.end():]
+    return text
+
+
+__all__ = ["Key", "MODE_STEPS", "NEAR_BPM", "SoundAsk", "blank_sound", "named_bpm", "named_keys", "sound_ask"]
