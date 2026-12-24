@@ -93,15 +93,19 @@ class ChatChoiceProvider:
         return Decision(answers=answers, provider=NAME, model=self.model,
                         latency_ms=(self._clock() - started) * 1000.0, usage=usage)
 
-    async def complete_json(self, system: str, user: str, schema: Mapping[str, Any], *,
-                            think: bool = True) -> Mapping[str, Any]:
+    async def complete_json(self, system: str, user: str, schema: Mapping[str, Any], *, think: bool = True,
+                            temperature: float = 0, model: str = "") -> Mapping[str, Any]:
         """Ответ-объект по JSON-схеме, не выбор из перечня: разбор фразы заказа в слоты, слова песни (#3609). Та же
         модель, ключ, транспорт и формат ответа, что у :meth:`decide`; поля проверяет вызывающий (схему сервер может
         игнорировать). Не JSON-объект — ``ProviderInvalidResponse``.
 
         ``think=False`` — не рассуждать, как в :meth:`decide`: разбор фразы 0,8 с вместо 2,6 с, но исковерканное
-        название модель тогда не узнаёт, а рифмы слабее. Что важнее, срок или качество, знает вызывающий."""
-        body = json_request(self.model, system, user, schema, self.response_format)
+        название модель тогда не узнаёт, а рифмы слабее. Что важнее, срок или качество, знает вызывающий.
+
+        ``temperature`` выше нуля — чтобы на одну просьбу приходили разные ответы (слова новой песни пишут несколько
+        раз и берут лучшие), ``model`` — другая модель того же сервера."""
+        body = json_request(model or self.model, system, user, schema, self.response_format)
+        body["temperature"] = temperature
         if not think:
             body.update(self._no_thinking)
         payload = await http_json(NAME, self._client_factory, self._timeout_s, "POST", self.base_url + CHAT_PATH,

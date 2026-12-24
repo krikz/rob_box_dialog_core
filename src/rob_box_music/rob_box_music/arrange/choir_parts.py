@@ -175,7 +175,7 @@ def _theme_plan(song: ChoirSong, style: ChoirStyle) -> ChoirPlan:
             closing = turn_bar == song.bars - 1
             loud = hats == "open" and turn_bar % 4 == 0
             beats += beat_bar(song, first + turn_bar, last if closing else kit, "crash" if loud else hats, turn_bar)
-    return _finished(song, count * song.bars, voices, beats, levels, style)
+    return finished(song, count * song.bars, voices, beats, levels, style)
 
 
 # ── Партитура кусками ───────────────────────────────────────────────────────────────────────────────────────────
@@ -185,6 +185,7 @@ class Section:
     first: int  # такт
     last: int
     kind: str  # intro | riff | quiet | build | loud
+    solo: str = "male"  # кто ведёт тихий кусок; громкий ведёт женский голос
 
     @property
     def tag(self) -> str:
@@ -413,7 +414,7 @@ def _lead_part(song: ChoirSong, lead: Sequence[Note], sections: Sequence[Section
     return within(lead, first, last)
 
 
-def _voice(song: ChoirSong, name: str, body: str, notes: Sequence[SungNote], place: Tuple[str, float, float, float],
+def sung_voice(song: ChoirSong, name: str, body: str, notes: Sequence[SungNote], place: Tuple[str, float, float, float],
            vibrato: float = 14.0, tint: float = 0.0) -> Voice:
     """Партия куска: запись начинается с такта первой ноты. ``place`` — группа, дБ, панорама, комната."""
     origin = min((note[1] for note in notes), default=0.0) // song.per_bar * song.per_bar
@@ -441,35 +442,36 @@ def _pad(song: ChoirSong, name: str, body: str, section: Section, start: float, 
     sound = AAH if section.kind == "loud" else OOH
     held = pads(song, section.first * song.per_bar, section.last * song.per_bar, body, sound, start,
                 [(*note, OOH) for note in solo])
-    return _voice(song, f"{section.tag}_{name}", body, held, place, tint=tint)
+    return sung_voice(song, f"{section.tag}_{name}", body, held, place, tint=tint)
 
 
 def _amplified(song: ChoirSong, section: Section, low: Sequence[Note], guitars: Sequence[_Guitar]) -> List[Voice]:
     """«Гитары»: рифф баса квинтаккордом в две октавы, всё — через перегруз."""
-    return [_voice(song, f"{section.tag}_amp_{name}", body, riff_words(moved(low, step)),
+    return [sung_voice(song, f"{section.tag}_amp_{name}", body, riff_words(moved(low, step)),
                    (group, -3.0 + extra, 0.0, 0.1), vibrato=0.0)
             for name, body, step, group, extra in guitars]
 
 
-def _quiet_part(song: ChoirSong, section: Section, sung: Sequence[Note], low: Sequence[Note],
+def quiet_part(song: ChoirSong, section: Section, sung: Sequence[Note], low: Sequence[Note],
                 style: ChoirStyle) -> List[Voice]:
     building = section.kind == "build"
-    out = [_voice(song, f"{section.tag}_bass", "male", bass_words(low), ("bass", -4.0 if building else -6.0, 0.0, 0.05),
+    out = [sung_voice(song, f"{section.tag}_bass", "male", bass_words(low), ("bass", -4.0 if building else -6.0, 0.0, 0.05),
                   vibrato=0.0)]
     solo: List[Note] = []
     if sung:
-        step = octave_for(sung, "male", near=-12)
-        solo = sung_by("male", sung, near=-12)
+        near, other = (-12, "female") if section.solo == "male" else (0, "male")
+        step = octave_for(sung, section.solo, near)
+        solo = sung_by(section.solo, sung, near)
         place = ("lead", -3.0 if building else -4.0, 0.0, 0.13)
-        out.append(_voice(song, f"{section.tag}_solo", "male", style.solo(solo, section.kind), place))
+        out.append(sung_voice(song, f"{section.tag}_solo", section.solo, style.solo(solo, section.kind), place))
         if building:
-            high = style.solo(sung_by("female", sung, near=step + 12), section.kind)
-            out.append(_voice(song, f"{section.tag}_high", "female", high, ("voices", -7.0, 0.45, 0.2), tint=0.4))
+            double = style.solo(sung_by(other, sung, near=step + 12 if other == "female" else step - 12), section.kind)
+            out.append(sung_voice(song, f"{section.tag}_high", other, double, ("voices", -7.0, 0.45, 0.2), tint=0.4))
     for index, line in enumerate(other_lines(song, section, [sung, low])):
         body = ("child", "female")[index]
         notes = [(*note, DOO if note[2] < 2 else OOH) for note in sung_by(body, line, near=12)]
         place = ("voices", -13.0, (0.45, -0.45)[index], 0.2)
-        out.append(_voice(song, f"{section.tag}_line{index}", body, notes, place))
+        out.append(sung_voice(song, f"{section.tag}_line{index}", body, notes, place))
     middle = section if building else Section((section.first + section.last + 1) // 2, section.last, section.kind)
     if sung:
         near = 60 + song.tonic % 12 if song.tonic < 8 else 48 + song.tonic
@@ -478,21 +480,22 @@ def _quiet_part(song: ChoirSong, section: Section, sung: Sequence[Note], low: Se
     return out
 
 
-def _loud_part(song: ChoirSong, section: Section, sung: Sequence[Note], low: Sequence[Note],
-               style: ChoirStyle) -> List[Voice]:
-    out = [_voice(song, f"{section.tag}_bass", "male", bass_words(low), ("bass", 0.0, 0.0, 0.05), vibrato=0.0)]
+def loud_part(song: ChoirSong, section: Section, sung: Sequence[Note], low: Sequence[Note],
+              style: ChoirStyle, near: float = -12) -> List[Voice]:
+    """Громкий кусок ведёт женский голос; ``near`` — около какого сдвига от написанного искать ему октаву."""
+    out = [sung_voice(song, f"{section.tag}_bass", "male", bass_words(low), ("bass", 0.0, 0.0, 0.05), vibrato=0.0)]
     out += _amplified(song, section, low, style.guitars)
     if not sung:
         return out
-    step = octave_for(sung, "female", near=-12)
-    solo = sung_by("female", sung, near=-12)
+    step = octave_for(sung, "female", near)
+    solo = sung_by("female", sung, near)
     under = sung_by("male", sung, near=step - 12)
     half = (section.first + section.last) // 2 * song.per_bar
     above = [note for note in sung_by("child", sung, near=step + 12) if note[1] >= half - 2]
     for name, body, notes, place, vibrato in (("solo", "female", solo, ("lead", 2.0, 0.0, 0.13), 18.0),
                                               ("double", "male", under, ("voices", -1.0, -0.45, 0.2), 14.0),
                                               ("top", "child", above, ("voices", -5.0, 0.45, 0.2), 14.0)):
-        out.append(_voice(song, f"{section.tag}_{name}", body, style.solo(notes, section.kind), place, vibrato=vibrato))
+        out.append(sung_voice(song, f"{section.tag}_{name}", body, style.solo(notes, section.kind), place, vibrato=vibrato))
     out += [_pad(song, f"pad_{body}", body, section, start, solo, ("voices", -10.0, side, 0.3), side)
             for side, body, start in style.chorus]
     return out
@@ -500,18 +503,18 @@ def _loud_part(song: ChoirSong, section: Section, sung: Sequence[Note], low: Seq
 
 def _intro_part(song: ChoirSong, section: Section, low: Sequence[Note], doubled: bool) -> List[Voice]:
     """Чистое вступление: бас и голоса партитуры как написано."""
-    out = [_voice(song, f"{section.tag}_low", "male", bass_words(low), ("voices", -8.0, 0.0, 0.14), vibrato=6.0)]
+    out = [sung_voice(song, f"{section.tag}_low", "male", bass_words(low), ("voices", -8.0, 0.0, 0.14), vibrato=6.0)]
     for index, line in enumerate(other_lines(song, section, [low]) or [moved(low, 7)]):
         body = ("male", "female")[index]
-        out.append(_voice(song, f"{section.tag}_line{index}", body, bass_words(sung_by(body, line)),
+        out.append(sung_voice(song, f"{section.tag}_line{index}", body, bass_words(sung_by(body, line)),
                           ("voices", -9.0, (-0.45, 0.6)[index], 0.2), vibrato=6.0, tint=0.5))
     if doubled:  # рифф ещё и октавой выше
-        out.append(_voice(song, f"{section.tag}_top", "female", bass_words(moved(low, 12)), ("voices", -9.0, 0.45, 0.2),
+        out.append(sung_voice(song, f"{section.tag}_top", "female", bass_words(moved(low, 12)), ("voices", -9.0, 0.45, 0.2),
                           vibrato=6.0))
     return out
 
 
-def _section_beats(song: ChoirSong, sections: Sequence[Section]) -> Tuple[list, list]:
+def section_beats(song: ChoirSong, sections: Sequence[Section]) -> Tuple[list, list]:
     """Рисунок битбокса потактно и громкость по кускам."""
     beats, levels = [], []
     for index, section in enumerate(sections):
@@ -547,11 +550,11 @@ def _score_plan(song: ChoirSong, style: ChoirStyle, seconds: float) -> ChoirPlan
         if section.kind == "intro":
             voices += _intro_part(song, section, low, riffs)
         elif section.kind in ("riff", "loud"):
-            voices += _loud_part(song, section, sung, low, style)
+            voices += loud_part(song, section, sung, low, style)
         else:
-            voices += _quiet_part(song, section, sung, low, style)
-    beats, levels = _section_beats(song, sections)
-    return _finished(song, bars, voices, beats, levels, style)
+            voices += quiet_part(song, section, sung, low, style)
+    beats, levels = section_beats(song, sections)
+    return finished(song, bars, voices, beats, levels, style)
 
 
 # ── Общее ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -566,12 +569,12 @@ def _ending(song: ChoirSong, bars: int, voices: Sequence[Voice], style: ChoirSty
     chord = [("bass", "male", low, "bass", 0.0, 0.0), ("solo", "female", top, "lead", 0.0, 0.0),
              ("top", "child", above, "voices", -5.0, 0.45), *style.chord(song, low)]
     at, beats = bars * song.per_bar, float(song.per_bar)
-    return [_voice(song, f"final_{name}", body, [(midi, at, beats, style.last)], (group, level, pan, 0.2),
+    return [sung_voice(song, f"final_{name}", body, [(midi, at, beats, style.last)], (group, level, pan, 0.2),
                    vibrato=0.0 if group.startswith("amp") else 14.0)
             for name, body, midi, group, level, pan in chord]
 
 
-def _finished(song: ChoirSong, bars: int, voices: Sequence[Voice], beats: list, levels: list,
+def finished(song: ChoirSong, bars: int, voices: Sequence[Voice], beats: list, levels: list,
               style: ChoirStyle) -> ChoirPlan:
     """Готовый план: последний аккорд и удар под него; партии без нот не поются."""
     sung = tuple(voice for voice in (*voices, *_ending(song, bars, voices, style)) if voice.clip.notes)
@@ -593,4 +596,5 @@ def arrange_choir(song: ChoirSong, style: str = "band", seconds: float = SCORE_S
 
 
 __all__ = ["ChoirStyle", "SCORE_SECONDS", "STYLES", "Section", "arrange_choir", "choir_style", "common_share",
-           "cut_at", "harmony", "lead_of", "other_lines", "pickup", "sections_of", "split_intro"]
+           "cut_at", "finished", "harmony", "lead_of", "loud_part", "other_lines", "pickup", "quiet_part",
+           "section_beats", "sections_of", "split_intro", "sung_voice"]

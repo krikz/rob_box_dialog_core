@@ -150,6 +150,15 @@ def test_json_answer_thinks_unless_the_caller_is_in_a_hurry(monkeypatch):
     assert sent[1] == {**sent[0], "thinking": {"type": "disabled"}}
 
 
+def test_json_answer_can_ask_a_stronger_model_for_a_different_take(monkeypatch):
+    """Новую песню хора пишут несколько поэтов разом (rob_box_project#5542): модель сильнее и ответы разные."""
+    chat, sent = bodies_of(monkeypatch, {"DEEPSEEK_API_KEY": SECRET})
+    asyncio.run(chat.complete_json("s", "u", {"type": "object"}))
+    asyncio.run(chat.complete_json("s", "u", {"type": "object"}, temperature=1.0, model="deepseek-v4-pro"))
+    assert (sent[0]["temperature"], sent[0]["model"]) == (0, chat.model)
+    assert sent[1] == {**sent[0], "temperature": 1.0, "model": "deepseek-v4-pro"}
+
+
 def test_provider_without_a_known_switch_gets_the_plain_body(monkeypatch):
     """Чем выключать рассуждение, каталог знает не про всех: чужому серверу незнакомого поля не шлём."""
     chat, sent = bodies_of(monkeypatch, {PROVIDER_ENV: "custom", BASE_URL_ENV: "https://llm.test/v1", MODEL_ENV: "m",

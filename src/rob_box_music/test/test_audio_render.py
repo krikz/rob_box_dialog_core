@@ -7,6 +7,7 @@ import pytest
 from rob_box_music import knowledge as kn
 from rob_box_music.model import AudioTrack, TrackError
 from rob_box_music.render.audio import render_audio
+from rob_box_music.render.events import program_events
 from rob_box_music.render.renardo import RenderError
 
 WAV = os.path.abspath("music_library/abc/track.16k.wav")
@@ -17,6 +18,8 @@ def test_audio_track_is_a_file_with_positive_length():
         AudioTrack("t", "relative/track.wav", 10.0)
     with pytest.raises(TrackError, match="duration_s"):
         AudioTrack("t", WAV, 0.0)
+    with pytest.raises(TrackError, match="passes"):
+        AudioTrack("t", WAV, 10.0, passes=0)
     assert AudioTrack("t", WAV, 1.5).source == "generated"
 
 
@@ -47,6 +50,26 @@ def test_form_is_whole_bars_and_covers_the_file(seconds, bpm):
     file_beats = seconds * program.bpm / 60.0
     assert program.form_beats % 4 == 0
     assert file_beats <= program.form_beats < file_beats + 4
+
+
+def starts(program, forms=1.0):
+    """На каких долях зазвучит файл, если дека простоит ``forms`` форм."""
+    code = "\n".join(line.replace("Clock.next_bar()", "0") for line in program.code.splitlines())
+    return [event.beat for event in program_events(code, forms * program.form_beats, loops=True)[1]]
+
+
+@pytest.mark.parametrize("xfade_s, lead", [(0.0, 0.0), (1.5, 0.0), (1.5, 2.5)])
+@pytest.mark.parametrize("passes", [1, 2, 7])
+def test_a_short_file_sounds_again_and_again_and_then_stops(passes, xfade_s, lead):
+    """«Хором на пять минут»: песня в 45 секунд звучит подряд, пока не выйдет срок. Ровно столько раз — и ни разу
+    больше: нота на доле ``finished`` уходит раньше, чем владелец снимет деку."""
+    once = render_audio(AudioTrack("choir", WAV, 24.1, bpm_nominal=92), "A", xfade_s=xfade_s, lead_beats=lead)
+    program = render_audio(
+        AudioTrack("choir", WAV, 24.1, bpm_nominal=92, passes=passes), "A", xfade_s=xfade_s, lead_beats=lead
+    )
+    assert program.form_beats == passes * once.form_beats
+    assert starts(program) == [index * once.form_beats + lead for index in range(passes)]
+    assert starts(program, forms=1.0 + 0.9 / passes) == starts(program)
 
 
 def test_unknown_deck_is_a_loud_error():
