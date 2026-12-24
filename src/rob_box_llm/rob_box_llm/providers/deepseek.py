@@ -54,6 +54,13 @@ from rob_box_llm.provider import (
 
 _log = logging.getLogger(__name__)
 
+#: Поля тела запроса, которые выключают рассуждение Flash - одни на всех, кто зовёт DeepSeek: диалог
+#: (``DeepSeekProvider._ALWAYS_BODY``) и выбор/разбор фраз (``rob_box_harness.decision.chat_choice``). Flash думает
+#: по умолчанию. ``enable_thinking: false`` её НЕ выключает (замер API 21.10, deepseek-v4-flash, #3798:
+#: ``reasoning_content`` есть), и тогда API отвечает 400 на ``tool_choice="required"`` и на второй запрос хода
+#: после тула («reasoning_content must be passed back»). Выключает ``thinking: {"type": "disabled"}``.
+NO_THINKING_BODY: Mapping[str, Any] = MappingProxyType({"thinking": {"type": "disabled"}})  # внутри обычный dict
+
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -792,10 +799,8 @@ class DeepSeekProvider(_OpenAICompatibleProvider):
     DEFAULT_BASE_URL = "https://api.deepseek.com"
     DEFAULT_MODEL = "deepseek-flash"
 
-    #: Flash думает по умолчанию. ``enable_thinking: false`` её НЕ выключает (замер API 21.10, deepseek-v4-flash, #3798:
-    #: ``reasoning_content`` есть), и тогда API отвечает 400 на ``tool_choice="required"`` и на второй запрос хода
-    #: после тула («reasoning_content must be passed back»). Выключает ``thinking: {"type": "disabled"}``.
-    _ALWAYS_BODY = MappingProxyType({"thinking": {"type": "disabled"}})  # тело JSON-ом: внутри обычный dict
+    #: Диалог Flash не рассуждает ни в одном запросе (почему - у :data:`NO_THINKING_BODY`).
+    _ALWAYS_BODY = NO_THINKING_BODY
 
     # ADR-0150 §4.5: DeepSeek honours ``tool_choice`` and ``json_object``
     # response_format (api-docs.deepseek.com). No JSON-schema structured

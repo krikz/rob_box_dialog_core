@@ -184,8 +184,9 @@ def plan_hooks(profile: ThemeProfile, ref: Refinement) -> Tuple[str, ...]:
 
 def apply(plan: SetPlan, ref: Refinement) -> SetPlan:
     """План сета с поправкой: тема/лад/хуки (:func:`plan_hooks`) и дуга энергии; темп, сид, тоника и свинг —
-    прежние."""
-    profile = replace(plan.profile, row=ref.row, mode=ref.mode, hook_ids=plan_hooks(plan.profile, ref))
+    прежние. Лад, названный человеком (``plan.key_named``), — тоже."""
+    mode = plan.profile.mode if plan.key_named else ref.mode
+    profile = replace(plan.profile, row=ref.row, mode=mode, hook_ids=plan_hooks(plan.profile, ref))
     timbre = kn.THEME_TIMBRE.get(ref.row or "", plan.family)  # строка от LLM — её семья; none — прежняя семья сета
     # длина сета — решение кода (``seeded_plan(n_tracks)``): дуга LLM её не удлиняет и не трогает последний трек —
     # спад закрывает сет (``set_plan.arc_energy``); треки за концом дуги LLM — по seeded-дуге

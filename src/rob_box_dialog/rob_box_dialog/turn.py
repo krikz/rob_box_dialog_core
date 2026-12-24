@@ -127,7 +127,7 @@ from rob_box_dialog.heard import (HEARD_MARK, STOP_REASK_REASON, should_reask_st
                                   stop_reask_phrase)
 from rob_box_dialog.interrupt import Interrupt, interrupt_for, stop_music_calls, stops_music
 from rob_box_dialog.music_state import after_stop
-from rob_box_dialog.respond import (ActionResult, asks, audible, classed, failed, join, outcome_emotion,
+from rob_box_dialog.respond import (ActionResult, asks, audible, chooses, classed, failed, join, outcome_emotion,
                                     phrase_from_result, reconcile_stops)
 from rob_box_dialog.session import Session, SessionSnapshot, SpeakerRef
 from rob_box_dialog.speaker_adapter import asks_recognized, known_voice_registers, recognition_reply, speaker_block
@@ -135,8 +135,9 @@ from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
 from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form,
                                   music_stop_claimed, same_stop_rest)
 from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, catalogs_asked,
-                                       find_named, library_asked, music_asked, needs_words, report_named, robot_asked,
-                                       show_asked, speech_asked, stop_slice, voice_asked, voice_named)
+                                       find_named, item_slice, library_asked, map_item_tools, music_asked,
+                                       needs_words, report_named, robot_asked, show_asked, speech_asked, stop_slice,
+                                       voice_asked, voice_named)
 from rob_box_dialog.turn_log import (PERFORM_STARTED, SPEECH_OVER, SPEECH_SOUNDING, TOOL, USER, TurnAggregate,
                                      TurnLog, note_started, pending_fillers, phrase_label, results_of, speaker_label,
                                      speech_state)
@@ -183,7 +184,8 @@ def trip_view(trips: Sequence[Any]) -> Optional[Mapping[str, Any]]:
     слова вызова последнего (прежнюю цель он вытеснил, rob_box_project#5632): точка или координаты. Слежение за
     человеком (rob_box_project#6036) - за кем: имя вызова или ``knowledge.FOLLOW_ANYONE``; за предметом
     (rob_box_project#6074) - слово предмета из вызова. Поиск знакомого (rob_box_project#6151) - кого ищет: имя
-    вызова. Не едет - ``None``."""
+    вызова. Поездка к предмету карты (rob_box_project#4369) - предмет словом вызова: «диван», «Барсик». Не едет -
+    ``None``."""
     if not trips:
         return None
     tool = getattr(trips[-1], "tool", None)
@@ -192,9 +194,9 @@ def trip_view(trips: Sequence[Any]) -> Optional[Mapping[str, Any]]:
     if tool == kn.FIND_TOOL:
         return {"driving": True, "searching": _followed(trips[-1].args)}
     args = trips[-1].args
-    waypoint = args.get(kn.NAV_WAYPOINT_ARG)
-    if isinstance(waypoint, str) and waypoint.strip():
-        return {"driving": True, "to": waypoint.strip()}
+    place = args.get(kn.MAP_ITEM_ARG if tool == kn.MAP_ITEM_TRIP_TOOL else kn.NAV_WAYPOINT_ARG)
+    if isinstance(place, str) and place.strip():
+        return {"driving": True, "to": place.strip()}
     if all(isinstance(args.get(axis), (int, float)) and not isinstance(args.get(axis), bool) for axis in ("x", "y")):
         return {"driving": True, "to": {"x": args["x"], "y": args["y"]}}
     return {"driving": True}
@@ -617,6 +619,13 @@ def known_people(ports: Any) -> Optional[Tuple[str, ...]]:
     """Имена и клички знакомых лиц по необязательному порту ``people`` (хост - тема ``/perception/people/names``,
     rob_box_project#6159) для ``Form.people``. ``None`` - не знаем: имена поиска не сверяются, ответит тул."""
     return _registry(ports, "people")
+
+
+def known_map_items(ports: Any) -> Tuple[str, ...]:
+    """Клички предметов карты по необязательному порту ``map_items`` (хост - тема слоя предметов
+    ``/map_layer/items``, rob_box_project#4369) для среза хода (``tools_view.map_item_tools``). Не знаем (порта нет,
+    тема молчит) - ``()``: предмет узнаётся словом класса («диван»), кличку без него срез не узнает."""
+    return _registry(ports, "map_items") or ()
 
 
 def _registry(ports: Any, port: str) -> Optional[Tuple[str, ...]]:
@@ -1196,28 +1205,44 @@ async def act_on_result(engine: "TurnEngine", turn: "_Turn", result: Any, snap: 
     return await _close_invalid(engine, turn, result, snap, last=last)
 
 
-def proposed_trips(turn: "_Turn", offered: Sequence[Any], snap: SessionSnapshot) -> Sequence[Any]:
+def offered_tools(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, carry: Sequence[str]) -> Sequence[Any]:
+    """Срез тулов хода по его словам (:func:`slice_text`): группы (``tools_view.available_tools``), предмет карты
+    (``map_item_tools``, ``item_slice``, rob_box_project#4369), ход остановки - зрение есть всегда, движения нет
+    (:func:`stop_tools`, #5756), поездка без глагола движения - предложением (:func:`proposed_trips`, #6159)."""
+    text, moving = slice_text(turn), bool(trips_in_flight(engine._ports))
+    items = map_item_tools(text, known_map_items(engine._ports), moving)
+    offered = available_tools(snap, None, snap.agent, text, carry=carry,
+                              asked=(*tool_ask.asked_tools(engine.session), *items), moving=moving)
+    offered = item_slice(offered, items, snap, snap.agent, moving)
+    return proposed_trips(turn, stop_tools(turn, offered, snap), snap, about_item=bool(items))
+
+
+def proposed_trips(turn: "_Turn", offered: Sequence[Any], snap: SessionSnapshot,
+                   about_item: bool = False) -> Sequence[Any]:
     """Поездка без глагола движения - предложением (rob_box_project#6159, шаг 2). Стенд HIL 17.12.2026 21:15Z: на «из
     санузла сигаретами тянет - разберись и доложи начальнику» тулов поездки в срезе не было, и модель не пробовала ехать
     - сразу «доложила» начальнику выдуманный запах. В ход, что может предложить поездку (:func:`trips_offered`), без
     тулов движения в срезе (:func:`_driving_in`: поиск начальника по словам доклада не в счёт) код ставит
     ``knowledge.TRIP_OFFER_TOOL`` в конец среза, если есть место: группы, что назвали слова («спой про енота» - музыка),
-    он не вытесняет. Позвала - команда идёт вопросом «Поехать: …?»
-    (:func:`unasked_by_words`, :func:`offer_trip`)."""
+    он не вытесняет. Реплика о предмете карты (``about_item``: «как там Барсик?», rob_box_project#4369) первой
+    получает поездку к предмету. Позвала - команда идёт вопросом «Поехать: …?» (:func:`unasked_by_words`,
+    :func:`offer_trip`)."""
     names = [tool.name for tool in offered]
-    if not offered or not trips_offered(turn, snap) or _driving_in(names, slice_text(turn)):
+    if not offered or not trips_offered(turn, snap) or _driving_in(names, slice_text(turn), about_item):
         return offered
-    if kn.TRIP_OFFER_TOOL not in tools_for(agent_spec(snap.agent), snap.owners):
-        return offered
-    return tuple(get_tool(name) for name in (names + [kn.TRIP_OFFER_TOOL])[:kn.TOOLS_VISIBLE_MAX])
+    trips = ((kn.MAP_ITEM_TRIP_TOOL,) if about_item else ()) + (kn.TRIP_OFFER_TOOL,)
+    allowed = set(tools_for(agent_spec(snap.agent), snap.owners))
+    names += [name for name in trips if name in allowed]
+    return tuple(get_tool(name) for name in names[:kn.TOOLS_VISIBLE_MAX])
 
 
-def _driving_in(names: Sequence[str], text: str) -> bool:
+def _driving_in(names: Sequence[str], text: str, about_item: bool = False) -> bool:
     """Есть ли в срезе тул движения, что открыли слова езды или поиска (тогда поездка предложением не нужна). Поиск
     знакомого по словам доклада (``tools_view.report_named``: «разберись и доложи начальнику», стенд HIL 17.12.2026) -
-    не он: до начальника доведёт поиск, а до санузла - только поездка к точке."""
+    не он: до начальника доведёт поиск, а до санузла - только поездка к точке. По словам о предмете карты
+    (``about_item``: «найди холодильник», rob_box_project#4369) - тоже не он: ищут не человека."""
     moving = set(names) & set(kn.MOTION_TOOLS)
-    if report_named(text) and not find_named(text):
+    if about_item or (report_named(text) and not find_named(text)):
         moving.discard(kn.FIND_TOOL)
     return bool(moving)
 
@@ -2652,6 +2677,7 @@ async def settle(engine: "TurnEngine") -> None:
 
     while engine.chains:
         await asyncio.gather(*tuple(engine.chains), return_exceptions=True)
+        await asyncio.sleep(0)  # с Python 3.12 gather конченых задач цикл не отдаёт: снять их из chains было некому
 
 
 def command_tools(result: Any) -> List[str]:
@@ -3508,6 +3534,17 @@ def remember_question(engine: "TurnEngine", turn: _Turn, cmd: Command, said: Seq
         ask_reply.offer(engine.session, said[-1] if said else None, turn.source)
 
 
+def remember_choice(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionResult],
+                    speech_id: Optional[str]) -> None:
+    """Тул нашёл несколько предметов и спросил «К какому ехать?» (``respond.chooses``, rob_box_project#4369): слова
+    просьбы ждут ответа, как слова вопроса модели (:func:`remember_question`), и ответ без вейка - ход. В «к тому,
+    что у окна» нет ни глагола движения, ни предмета: без слов просьбы тулов поездки в срезе ответа не было бы.
+    ``speech_id`` - реплика вопроса."""
+    if any(chooses(result) for result in results):
+        engine.asked_words = (slice_text(turn), engine._clock())
+        ask_reply.offer(engine.session, speech_id, turn.source)
+
+
 def mark_reply(engine: "TurnEngine", turn: _Turn) -> None:
     """Ход после вопроса модели, не позже ``knowledge.ASKED_WORDS_TTL_S``: срез выбирается и по словам хода, что
     спросил (``_Turn.asked_text``). Слова отдаются одному ходу: дальше разговор идёт своими словами."""
@@ -4104,12 +4141,7 @@ class TurnEngine:
         слов после запроса - ещё ≤ ``SPEECH_PUSHES_MAX`` вызовов за словами (:func:`_push_for_words`)."""
         self._ports.stage(turn.turn_id, turn.epoch, "thinking", "started")
         carry = self._carry[1] if self._carry[0] == turn.source else ()
-        offered = available_tools(snap, None, snap.agent, slice_text(turn), carry=carry,
-                                  asked=tool_ask.asked_tools(self.session),
-                                  moving=bool(trips_in_flight(self._ports)))
-        offered = stop_tools(turn, offered, snap)  # ход остановки: зрение есть всегда, движения нет (#5756)
-        offered = proposed_trips(turn, offered, snap)  # без глагола движения - поездка предложением (#6159)
-        tools = form_tools(offered, current_form(), snap.agent, snap.owners)
+        tools = form_tools(offered_tools(self, turn, snap, carry), current_form(), snap.agent, snap.owners)
         messages: List[Any] = self._messages(turn, snap)
         if await read_memory_condition(self, turn, snap, messages):
             return
@@ -4179,7 +4211,9 @@ class TurnEngine:
         # кадре - вопрос «Поискать?» и кадр поиска (search_offer, #6159); пустая фраза не звучит (_say)
         outcome, emotion, search = search_offer.ask(self.session.snapshot, turn.source, results, outcome,
                                                     outcome_emotion(results, cmd.expression.emotion))
-        search_offer.arm(self.session, search, self._say(turn, outcome or "", None, emotion))
+        told = self._say(turn, outcome or "", None, emotion)
+        search_offer.arm(self.session, search, told)
+        remember_choice(self, turn, results, told)  # «К какому ехать?» - ждём ответа (#4369)
         cmd = count_edit(self, turn, cmd)  # правка звучащего счёта: продолжение, а не счёт с начала (#4207)
         speaker = turn_speaker(self.session.snapshot, turn)
         cmd = identity_ask.limited(cmd, self.session.identity_asked, speaker)

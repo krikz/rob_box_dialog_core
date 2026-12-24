@@ -961,6 +961,53 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                          'required': [],
                          'accepts_kwargs': False},
         'skill': ('expression',)},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': False,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'long',
+        'event_source': 'action:/navigate_to_pose',
+        'name': 'go_to_map_item',
+        'description': 'Подъехать к предмету, отмеченному на карте, и встать к нему '
+                       'лицом: диван, стол, холодильник, телевизор, раковина. Для '
+                       '«подъедь к дивану», «съезди к холодильнику», а знаешь кличку '
+                       'предмета - «поезжай к Барсику». Что вообще отмечено - '
+                       'map_items; к точке по имени едет navigate_to_waypoint, к '
+                       'человеку - approach_person. Подходят несколько предметов - не '
+                       'едет и возвращает их список: спроси, к какому.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'target': {   'type': 'string',
+                                                          'description': 'К какому '
+                                                                         'предмету: '
+                                                                         'слово '
+                                                                         'человека или '
+                                                                         'кличка, '
+                                                                         '«диван», '
+                                                                         '«Барсик».'},
+                                            'near': {   'type': 'string',
+                                                        'description': 'Рядом с чем он '
+                                                                       'стоит, если '
+                                                                       'это сказали: '
+                                                                       'имя точки или '
+                                                                       'предмет, '
+                                                                       '«кухня», '
+                                                                       '«диван».',
+                                                        'default': ''},
+                                            'nearest': {   'type': 'boolean',
+                                                           'description': 'Просят '
+                                                                          'ближайший к '
+                                                                          'роботу: «к '
+                                                                          'ближайшему '
+                                                                          'стулу».',
+                                                           'default': False}},
+                          'required': ['target'],
+                          'additionalProperties': False},
+        'signature': {   'params': ['target', 'near', 'nearest'],
+                         'required': ['target'],
+                         'accepts_kwargs': False},
+        'skill': ()},
     {   'llm_visible': True,
         'operator_visible': False,
         'read_only': False,
@@ -1159,6 +1206,54 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                          'required': ['name'],
                          'accepts_kwargs': False},
         'skill': ('composer',)},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': True,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'fast',
+        'event_source': '',
+        'name': 'map_items',
+        'description': 'Что стоит на карте и где: мебель и техника, которые робот '
+                       'раньше видел и отметил (диван, стол, холодильник, телевизор, '
+                       'раковина), их приметы и клички. Для вопросов «где диван?», '
+                       '«что у тебя на карте?», «что рядом с кухней?», «как там '
+                       'Барсик?» - если так зовут предмет. Места - от ближайшей точки '
+                       'карты и от робота. Это память, а не камера: что видно сейчас, '
+                       'говорит get_perception_context, точки для поездок - '
+                       'list_waypoints.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'target': {   'type': 'string',
+                                                          'description': 'Какой '
+                                                                         'предмет '
+                                                                         'нужен: слово '
+                                                                         'человека или '
+                                                                         'кличка, '
+                                                                         '«диван», '
+                                                                         '«Барсик». '
+                                                                         'Пусто - все.',
+                                                          'default': ''},
+                                            'near': {   'type': 'string',
+                                                        'description': 'Рядом с чем '
+                                                                       'искать: имя '
+                                                                       'точки или '
+                                                                       'предмет, '
+                                                                       '«кухня», '
+                                                                       '«диван». Рядом '
+                                                                       'с роботом - '
+                                                                       'пусто: '
+                                                                       'расстояние до '
+                                                                       'него есть у '
+                                                                       'каждого '
+                                                                       'предмета.',
+                                                        'default': ''}},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {   'params': ['target', 'near'],
+                         'required': [],
+                         'accepts_kwargs': False},
+        'skill': ()},
     {   'llm_visible': True,
         'operator_visible': False,
         'read_only': False,
@@ -2463,6 +2558,59 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                          'required': [],
                          'accepts_kwargs': False},
         'skill': ('memory',)},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': False,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'fast',
+        'event_source': 'srv:/map_layer/rename',
+        'name': 'rename_map_item',
+        'description': 'Дать предмету на карте кличку, которую назвал человек: «это '
+                       'мой диван, зови его Барсик», «назови холодильник Айсбергом», '
+                       '«Рыжик теперь Барсик». Только мебель и техника; человека по '
+                       'имени записывает register_speaker, точку карты - '
+                       'save_waypoint. Кличку выбирает человек: сам не предлагай и без '
+                       'просьбы не меняй. Записал или нет, скажет код по ответу карты.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'new_name': {   'type': 'string',
+                                                            'description': 'Кличка в '
+                                                                           'именительном '
+                                                                           'падеже: '
+                                                                           '«зови его '
+                                                                           'Барсиком» '
+                                                                           '- '
+                                                                           '«Барсик».'},
+                                            'target': {   'type': 'string',
+                                                          'description': 'Какой '
+                                                                         'предмет, '
+                                                                         'словами '
+                                                                         'человека: '
+                                                                         '«диван», '
+                                                                         '«Рыжик» - с '
+                                                                         'карты; «этот '
+                                                                         'диван» или '
+                                                                         'пусто - тот, '
+                                                                         'что сейчас '
+                                                                         'перед '
+                                                                         'роботом.',
+                                                          'default': ''},
+                                            'near': {   'type': 'string',
+                                                        'description': 'Рядом с чем он '
+                                                                       'стоит, если '
+                                                                       'это сказали: '
+                                                                       'имя точки или '
+                                                                       'предмет, '
+                                                                       '«кухня», '
+                                                                       '«диван».',
+                                                        'default': ''}},
+                          'required': ['new_name'],
+                          'additionalProperties': False},
+        'signature': {   'params': ['new_name', 'target', 'near'],
+                         'required': ['new_name'],
+                         'accepts_kwargs': False},
+        'skill': ()},
     {   'llm_visible': True,
         'operator_visible': False,
         'read_only': False,

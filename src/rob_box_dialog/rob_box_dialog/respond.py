@@ -4,9 +4,9 @@
 ``phrases/ru.yaml`` по ключу ``{класс}.{статус}[.{причина}]`` (или особому ключу тула, ``knowledge.TOOL_PHRASES``),
 :func:`join` собирает фразы нескольких действий хода в одну реплику. ``query`` с ``done`` фразы не даёт: данные
 уходят обратно LLM. Провал (:func:`failed`) грустит; отказ тула, который - вопрос человеку (:func:`asks`,
-``knowledge.TOOL_QUESTIONS``: «Удалить «X»?»), - не провал; срок класса, на котором код ещё ждёт владельца
-(:func:`still_working`), говорит «ещё собираю», не отказ, и не грустит; эмоция фразы об исходах -
-:func:`outcome_emotion`.
+``knowledge.TOOL_QUESTIONS``: «Удалить «X»?»), - не провал; вопрос «какой из них?» (:func:`chooses`) дела не
+сделал, но грустить не о чем; срок класса, на котором код ещё ждёт владельца (:func:`still_working`), говорит
+«ещё собираю», не отказ, и не грустит; эмоция фразы об исходах - :func:`outcome_emotion`.
 """
 
 from __future__ import annotations
@@ -45,6 +45,13 @@ def asks(result: ActionResult) -> bool:
     return result.status == "rejected" and (result.tool, result.reason) in kn.TOOL_QUESTIONS
 
 
+def chooses(result: ActionResult) -> bool:
+    """Отказ тула - вопрос «какой из них?» (``knowledge.CHOICE_QUESTIONS``, rob_box_project#4369): «Знаю несколько
+    таких предметов: … К какому ехать?». Дело не сделано (:func:`failed` - да), но фраза о нём - вопрос, а не беда,
+    и ждёт ответа словами (``turn.remember_choice``)."""
+    return result.status == "rejected" and (result.tool, result.reason) in kn.CHOICE_QUESTIONS
+
+
 def failed(result: ActionResult) -> bool:
     """Исход - провал (``rejected``/``timeout``): фраза о нём грустит, лицо команды его не красит (§5.5.1). Вопрос
     тула (:func:`asks`) - не провал: лицо нейтральное, а не ``sad``. Срок класса, на котором код ещё ждёт владельца
@@ -69,12 +76,16 @@ def still_working_phrase(result: ActionResult) -> Optional[str]:
 
 def outcome_emotion(results: Sequence[ActionResult], default: Optional[str] = None) -> Optional[str]:
     """Эмоция фразы кода об исходах - одно правило для всех путей хода: провал - ``sad``; вопрос тула -
-    эмоция вопроса (``ToolQuestion.emotion``: не грусть провала и не настроение модели); срок, на котором код ещё
-    ждёт владельца (:func:`still_working`), грусти не красит; иначе ``default`` (лицо команды модели или ``None``)."""
-    if any(failed(r) for r in results):
+    эмоция вопроса (``ToolQuestion.emotion``, ``knowledge.CHOICE_QUESTIONS``: не грусть провала и не настроение
+    модели); срок, на котором код ещё ждёт владельца (:func:`still_working`), грусти не красит; иначе ``default``
+    (лицо команды модели или ``None``)."""
+    if any(failed(r) and not chooses(r) for r in results):
         return "sad"
     question = next((r for r in results if asks(r)), None)
-    return default if question is None else kn.TOOL_QUESTIONS[(question.tool, str(question.reason))].emotion
+    if question is not None:
+        return kn.TOOL_QUESTIONS[(question.tool, str(question.reason))].emotion
+    choice = next((r for r in results if chooses(r)), None)
+    return default if choice is None else kn.CHOICE_QUESTIONS[(choice.tool, str(choice.reason))]
 
 
 def classed(result: ActionResult, args: Mapping[str, Any]) -> ActionResult:

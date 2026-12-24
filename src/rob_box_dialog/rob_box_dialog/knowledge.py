@@ -785,7 +785,20 @@ FOLLOW_TOOLS: Tuple[str, ...] = (FOLLOW_TOOL, FOLLOW_OBJECT_TOOL)
 #: Максима»): тул смотрит в кадр, нет - объезжает места из журнала встреч (#6146) по вероятности и смотрит там; увидел -
 #: подъезд, как у подъезда к человеку. Поиск - до 480 с плюс подъезд: итог через минуты, как у поездки.
 FIND_TOOL = "find_person"
-LATE_SPOKEN_TOOLS: Tuple[str, ...] = ("navigate_to_waypoint", "navigate_to_coordinates", *FOLLOW_TOOLS, FIND_TOOL)
+#: Предметы карты (rob_box_project#4369): робот запоминает крупную неживую обстановку, мимо которой ездил, и знает
+#: предмет по слову («диван») и по кличке («Барсик»). Три тула: что стоит на карте и где (:data:`MAP_ITEMS_TOOL`),
+#: поездка к предмету (:data:`MAP_ITEM_TRIP_TOOL`), кличка со слов человека (:data:`MAP_ITEM_NAME_TOOL`). Предмет у
+#: всех трёх - словом человека в аргументе :data:`MAP_ITEM_ARG`, в любом падеже: класс и кличку находит тул. Поездка
+#: к предмету - цель Nav2, итог через минуты, как у поездки к точке.
+MAP_ITEMS_TOOL = "map_items"
+MAP_ITEM_TRIP_TOOL = "go_to_map_item"
+MAP_ITEM_NAME_TOOL = "rename_map_item"
+MAP_ITEM_TOOLS: Tuple[str, ...] = (MAP_ITEMS_TOOL, MAP_ITEM_NAME_TOOL, MAP_ITEM_TRIP_TOOL)
+MAP_ITEM_ARG = "target"
+#: Взгляд робота рядом с перечнем предметов (``tools_view.item_slice``): «где диван?» - и память карты, и кадр сейчас.
+MAP_ITEM_LOOK_TOOL = "get_perception_context"
+LATE_SPOKEN_TOOLS: Tuple[str, ...] = ("navigate_to_waypoint", "navigate_to_coordinates", *FOLLOW_TOOLS, FIND_TOOL,
+                                      MAP_ITEM_TRIP_TOOL)
 #: Окно старта поездки, с: дольше немедленных отказов тула (замок руля на холодном старте - до 2 с, сервер Nav2 - 1 с),
 #: короче промежуточной фразы хода (``PROGRESS_AFTER_S``): «Секунду, думаю.» перед «Еду к точке …» не звучит.
 TRIP_START_WINDOW_S = 3.0
@@ -844,14 +857,14 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
     **{t: "query" for t in (
         "container_status", "estimate_tts_duration", "faq_search", "get_battery_level", "get_current_pose",
         "get_current_time", "get_music_state", "get_perception_context", "get_robot_status", "get_sound_info",
-        "list_maps", "list_tts_voices", "list_waypoints", "listen_for_response", "lookup_melody", "memory_context",
-        "memory_search", "observe", "people_list", "person_photo", "read_logs", "ros2_node_status", "ros_list",
-        "search_melody",
+        "list_maps", "list_tts_voices", "list_waypoints", "listen_for_response", "lookup_melody", "map_items",
+        "memory_context", "memory_search", "observe", "people_list", "person_photo", "read_logs", "ros2_node_status",
+        "ros_list", "search_melody",
         "search_web", "show_metrics", "topic_echo", "topic_stats", "vesc_telemetry",
     )},
     **{t: "action.local" for t in (
         "add_music_material", "clear_waypoints", "delete_map", "delete_waypoint", "find_similar", "memory_save",
-        "merge_people", "name_person", "personality_task", "topic_publish",
+        "merge_people", "name_person", "personality_task", "rename_map_item", "topic_publish",
         "play_animation", "save_waypoint", "set_music_volume", "set_pitch", "set_speed", "set_tts_provider", "set_voice",
         "set_volume",
     )},
@@ -862,8 +875,8 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
     # долгие операции навигационного стека (Nav2/картирование): тот же дедлайн 120 с и непрерываемость
     **{t: "action.motion" for t in (
         "approach_person", "continue_mapping", "face_group", "find_person", "finish_mapping", "follow_object",
-        "follow_person", "load_map", "move_direction", "navigate_to_coordinates", "navigate_to_waypoint",
-        "optimize_map", "start_mapping", "stop_navigation",
+        "follow_person", "go_to_map_item", "load_map", "move_direction", "navigate_to_coordinates",
+        "navigate_to_waypoint", "optimize_map", "start_mapping", "stop_navigation",
     )},
     "register_speaker": "action.identity",
     "say": "action.speak_aloud",
@@ -1218,9 +1231,10 @@ TURN_DIRECTIONS: Tuple[str, ...] = ("налево", "направо")
 #: Слежение за человеком (:data:`FOLLOW_TOOL`, rob_box_project#6036): «за мной», «иди за мной», «следуй за Машей» - тоже
 #: езда по слову человека, но не поездка к цели (:data:`CHAIN_TRIP_TOOLS`): приезда нет, слов и поручения по приезде
 #: у него не бывает. Слежение за предметом (:data:`FOLLOW_OBJECT_TOOL`, rob_box_project#6074) - так же. Поиск человека
-#: (:data:`FIND_TOOL`, rob_box_project#6151) - поездка к цели, как подъезд: кончается подъездом к найденному.
+#: (:data:`FIND_TOOL`, rob_box_project#6151) - поездка к цели, как подъезд: кончается подъездом к найденному. Поездка
+#: к предмету карты (:data:`MAP_ITEM_TRIP_TOOL`, rob_box_project#4369) - тоже.
 MOTION_TOOLS: Tuple[str, ...] = (MOVE_DIRECTION_TOOL, "navigate_to_waypoint", "navigate_to_coordinates", APPROACH_TOOL,
-                                 *FOLLOW_TOOLS, FIND_TOOL, FACE_GROUP_TOOL)
+                                 *FOLLOW_TOOLS, FIND_TOOL, MAP_ITEM_TRIP_TOOL, FACE_GROUP_TOOL)
 #: Поездка к цели, которой человек не просил глаголом движения (стенд HIL 17.12.2026 18:25Z: «из санузла сигаретами
 #: тянет — разберись и доложи начальнику» - план модели «загляну в санузел, потом доложу» был верный, а тулов езды в
 #: срезе не было; слово владельца в ТГ 18:51Z: «думаю да, но лучше в таком случае он переспросит и ждёт
@@ -1228,11 +1242,17 @@ MOTION_TOOLS: Tuple[str, ...] = (MOVE_DIRECTION_TOOL, "navigate_to_waypoint", "n
 #: повторяется, а предлагается (``trip_ask``, ``Command.unasked``): «Поехать: санузел, потом холл? Скажи «да» —
 #: поеду.»; «да» - ту же команду (поездки, поручения по приезде, слова) исполняет КОД, «нет» - не едет. Задание
 #: оператора едет без вопроса (``turn.offer_trip``). Шаг на метр и слежение - только по глаголу.
-TRIP_ASK_TOOLS: Tuple[str, ...] = ("navigate_to_waypoint", "navigate_to_coordinates", APPROACH_TOOL, FIND_TOOL)
+TRIP_ASK_TOOLS: Tuple[str, ...] = ("navigate_to_waypoint", "navigate_to_coordinates", APPROACH_TOOL, FIND_TOOL,
+                                   MAP_ITEM_TRIP_TOOL)
 #: Тул поездки, который реплика Личности без глагола движения получает в срез предложением (``turn.proposed_trips``;
 #: стенд HIL 17.12.2026 21:15Z: без тула в срезе модель и не пробовала ехать - сразу «доложила» начальнику выдуманный
 #: запах). Позвала - команда идёт вопросом «Поехать: …?», как поездка вне среза.
 TRIP_OFFER_TOOL = "navigate_to_waypoint"
+#: Что уступает место в срезе поездке к предмету карты (``tools_view.item_slice``, rob_box_project#4369). «Поезжай к
+#: дивану» открывает и все тулы группы навигации, вместе с тулами предмета их больше :data:`TOOLS_VISIBLE_MAX`.
+#: Уходят по порядку: стоп (робот стоит, отменять нечего; в пути стоп остаётся), перечень точек, слежение, подъезд к
+#: человеку. Чего здесь нет, срезается с хвоста, как всегда.
+MAP_ITEM_YIELDS: Tuple[str, ...] = ("stop_navigation", "list_waypoints", FOLLOW_TOOL, APPROACH_TOOL)
 #: Полная короткая команда после адресации. Она направляет ровно на метр вперёд без выбора цели моделью.
 FORWARD_METER_WORDS = ("вперед", "на", "метр")
 
@@ -1601,6 +1621,29 @@ FACES_STEMS: Tuple[str, ...] = (
 FACE_ID_RE = re.compile(r"(?<![0-9a-f])[0-9a-f]{8}(?![0-9a-f])", re.IGNORECASE)
 #: Группа пульта по лицам; у голоса её тулов нет (``llm_visible=False``).
 FACES_GROUP = "faces"
+#: Предметы карты (rob_box_project#4369). Группу открывают слова «мебель», «какие предметы ты знаешь», «что у тебя на
+#: карте»; чаще тулы открывает сам предмет - слово класса (``rob_box_core.object_classes.STATIC_CLASS_WORDS``) или
+#: кличка реестра (порт хода ``map_items``) рядом с глаголом движения или со словами ниже
+#: (``tools_view.map_item_tools``). Голое слово класса («сижу на диване», «убери со стола») не открывает ничего.
+MAP_ITEMS_GROUP = "map_items"
+#: О предмете спрашивают: «где диван?», «как там Барсик?», «что рядом с холодильником?», «далеко до стола?».
+#: «Расскажи» и «знаешь» сюда не берём: «расскажи анекдот про стул» - не о мебели; «расскажи про Барсика»
+#: открывает сама кличка.
+MAP_ITEM_ASK_STEMS: Tuple[str, ...] = (
+    "где", "рядом", "возле", "около", "вокруг", "на карте", "покаж", "как там", "что там", "какой", "какая",
+    "какое", "какие", "сколько", "далек", "далёк", "ближайш", "видел", "помнишь", "стоит", "стоят", "есть ли",
+    "найди", "найти", "поищи",
+)
+#: Слова, что по падежам сходятся со словом предмета, а значат другое: «какого цвета …» - не «цветы».
+MAP_ITEM_OTHER_WORDS: Tuple[str, ...] = ("цвет", "цвета", "цвету", "цветом", "цвете")
+#: Слово класса, которым зовут место: «где туалет?», «поезжай в туалет» - о точке карты, а не об унитазе.
+MAP_ITEM_PLACE_WORDS: Tuple[str, ...] = ("туалет",)
+#: Предмету дают имя: «это мой диван, зови его Барсик», «переименуй диван», «какая кличка у дивана?». «Имен» основой не
+#: берём - «именно».
+MAP_ITEM_NAMING_STEMS: Tuple[str, ...] = (
+    "зов", "звать", "назов", "назва", "назыв", "переимен", "кличк", "имя", "имени", "именем", "запомни", "это мой",
+    "это моя", "это моё", "это мое", "это наш",
+)
 #: Слова наблюдения (группа ``observe``, rob_box_project#6158): «понаблюдай за ним», «последи, что он делает», «курит
 #: ли он», «откуда дым» - одним кадром не ответить (:data:`OBSERVE_TOOL`).
 OBSERVE_STEMS: Tuple[str, ...] = ("понаблюд", "наблюд", "последи", "курит", "курят", "куре", "курил", "сигарет", "дым")
@@ -1696,6 +1739,12 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
                "забудь"),
         objects=("карт",),
     ),
+    # предметы карты (rob_box_project#4369): раньше ``mapping`` - на «что у тебя на карте?» место в срезе нужнее
+    # перечню предметов, а не началу картографирования
+    MAP_ITEMS_GROUP: ToolGroup(("мебел",), MAP_ITEM_TOOLS,
+                               verbs=("что", "какие", "какой", "какая", "покаж", "расскаж", "перечисл", "знаешь",
+                                      "видел", "запомнил", "помнишь", "сколько"),
+                               objects=("на карте", "предмет")),
     "mapping": ToolGroup(("карт",),
                          ("start_mapping", "continue_mapping", "finish_mapping", "optimize_map", "load_map")),
     "people": ToolGroup(("зовут", "помни", "запомни", "знаком", "обо мне", "кто я", "моё имя", "мое имя",
@@ -2337,6 +2386,16 @@ FIND_STARTED = ByData((APPROACH_NAME_FIELD,), {(True,): "find.started_named", (F
 FIND_TOOL_PHRASES: Mapping[str, Any] = MappingProxyType({
     "done": FIND_DONE, "rejected": FIND_FAILED, "pending": FIND_STARTED,
 })
+#: Предмет карты (rob_box_project#4369): фразу об исходе строит тул из данных слоя (``summary``: «Подъехал к предмету
+#: «диван Барсик».», «Знаю несколько таких предметов: …. К какому ехать?», «Теперь диван — Барсик, раньше — Рыжик») -
+#: падежи, клички и число предметов знает он. Нет ``summary`` (замок руля, поза, отказ Nav2) - фраза класса. Обещание
+#: поездки - по предмету из аргумента вызова.
+MAP_ITEM_SAID = ByData(("summary",), {(True,): "map_item.said"}, present=("summary",))
+MAP_ITEM_STARTED = ByData((MAP_ITEM_ARG,), {(True,): "map_item.trip_started"}, present=(MAP_ITEM_ARG,))
+MAP_ITEM_TRIP_PHRASES: Mapping[str, Any] = MappingProxyType({
+    "done": MAP_ITEM_SAID, "rejected": MAP_ITEM_SAID, "pending": MAP_ITEM_STARTED,
+})
+MAP_ITEM_NAME_PHRASES: Mapping[str, Any] = MappingProxyType({"done": MAP_ITEM_SAID, "rejected": MAP_ITEM_SAID})
 #: Исходы поездки, которую кончил стоп (rob_box_project#5524): поздний итог поездки или слежения после стопа того же
 #: агента не звучит (``execute.Executor``) - о стопе сказал стоп. Отменённая поездка - :data:`NAV_CANCELED`,
 #: слежение - :data:`FOLLOW_STOPPED` (успех: «стой» и есть его конец).
@@ -2447,6 +2506,9 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     FOLLOW_OBJECT_TOOL: FOLLOW_OBJECT_TOOL_PHRASES,
     # поиск знакомого (rob_box_project#6151): «Ищу: Максим.», «Нашёл: Максим.», «Не нашёл: … Последний раз видел …»
     FIND_TOOL: FIND_TOOL_PHRASES,
+    # предмет карты (rob_box_project#4369): поездка к нему и его кличка - готовой фразой тула
+    MAP_ITEM_TRIP_TOOL: MAP_ITEM_TRIP_PHRASES,
+    MAP_ITEM_NAME_TOOL: MAP_ITEM_NAME_PHRASES,
     # стоп (#3789): «Останавливаюсь.» / «Я и так стою.» по виду отмены, а не «Приехал.» класса
     STOP_TOOL: STOP_TOOL_PHRASES,
     # поворот на месте (rob_box_project#6137): «Повернулся.» по данным исхода (``kind=turn``, тул #6138), а не
@@ -2591,6 +2653,16 @@ TOOL_QUESTIONS: Mapping[Tuple[str, str], ToolQuestion] = MappingProxyType({
     ("personality_task", "needs_task_confirmation"): ToolQuestion(
         {"confirm": True}, ("отправ", "шли", "кидай", "кинь", "передай", "передавай") + TASK_LAUNCH_VERBS,
         ("задани", "личност"), "task.kept", direct=TASK_SEND_NOW_PHRASES),
+})
+#: Отказы тулов, которые - вопрос «какой из них?» (rob_box_project#4369): на карте несколько предметов с таким словом,
+#: «Знаю несколько таких предметов: диван Барсик, диван Пушок. К какому ехать?». Не провал: ``(тул, причина)`` -> эмоция
+#: фразы (``respond.outcome_emotion``). Ответ - не «да»/«нет» (:data:`TOOL_QUESTIONS`), а слова о предмете («к Барсику»,
+#: «который у окна»): понимает их модель, код держит микрофон открытым и помнит саму просьбу (``turn.remember_choice``).
+#: Причина - контракт с тулами робота (``rob_box_mcp_tools.core.map_items.SEVERAL``).
+MAP_ITEM_SEVERAL = "several"
+CHOICE_QUESTIONS: Mapping[Tuple[str, str], str] = MappingProxyType({
+    (MAP_ITEM_TRIP_TOOL, MAP_ITEM_SEVERAL): "neutral",
+    (MAP_ITEM_NAME_TOOL, MAP_ITEM_SEVERAL): "neutral",
 })
 #: Ответ на вопрос тула (``tool_ask.answer``): реплика ЦЕЛИКОМ из этих слов, глагола и предмета вопроса
 #: (:class:`ToolQuestion`) и служебных :data:`TOOL_ANSWER_FILLER`. Есть слово «нет» - отказ (необратимое не делаем по
@@ -4798,6 +4870,9 @@ CHAIN_VERBS: Mapping[str, ChainVerb] = MappingProxyType({
     APPROACH_TOOL: _chain_verb("approach"),
     # поиск знакомого кончается подъездом к нему (rob_box_project#6151): «Готово. Подъехал: Максим.»
     FIND_TOOL: _chain_verb("approach"),
+    # предмет карты (rob_box_project#4369): «Готово. Подъехал: Барсик.», «Запомнил: Барсик.»
+    MAP_ITEM_TRIP_TOOL: _chain_verb("approach"),
+    MAP_ITEM_NAME_TOOL: _CHAIN_SAVE,
     "request_music": _chain_verb("music"),
     # озвучка на точках маршрута из чата (rob_box_project#3868): «Скажу вслух: Купите слона!», а не «Делаю: …»
     ALOUD_TOOL: _chain_verb("aloud"),
@@ -4835,6 +4910,11 @@ CHAIN_LABEL_CODE_SUFFIX = "_id"
 #: Аргументы-коды без суффикса ``_id``: ``about`` у ``memory_save`` - id лица из ``faces`` (0.7.154). Стенд HIL 19.12.2026
 #: 00:24Z: план «Запоминаю: 8de909a7.» и итог «Не запомнил: 8de909a7. …» - робот вслух назвал код лица.
 CHAIN_LABEL_CODE_ARGS: Tuple[str, ...] = ("about",)
+#: Тул, чей шаг называет один определённый аргумент, а не первый строковый: рядом с предметом карты стоит ``near`` -
+#: возле чего он («к дивану у окна»), и модель вправе написать его первым. Шаг-кличка зовётся новым именем.
+CHAIN_LABEL_ARG: Mapping[str, str] = MappingProxyType({
+    MAP_ITEM_TRIP_TOOL: MAP_ITEM_ARG, MAP_ITEM_NAME_TOOL: "new_name",
+})
 #: Шаг без имени (``clear_waypoints``, громкость, поездка по координатам) фразы называют словом его класса.
 CHAIN_CLASS_NOUNS: Mapping[str, str] = MappingProxyType({
     "action.local": "настройка",
@@ -5070,6 +5150,7 @@ VIOLATION_APPROACH_AWAY = "approach_after_trip"
 VIOLATION_UNKNOWN_WAYPOINT = "unknown_waypoint"
 UNKNOWN_WAYPOINT_HINT = ("такой точки на карте нет: поездка к точке - только к точке из перечня ниже (её имя - как в "
                          "перечне); к человеку в другом месте - поиск знакомого, если он есть в твоих тулах; "
+                         "к предмету (диван, его кличка) - поездка к предмету карты, если она есть в твоих тулах; "
                          "не знаешь, куда ехать, - спроси")
 #: Нарушение: поиск или подъезд к человеку по имени (:data:`PERSON_NAME_TOOLS`), которого нет у знакомых лиц
 #: (rob_box_project#6159; стенд HIL 18.12.2026 01:40Z: «Поехать: санузел, потом начальник?» - ``find_person(начальник)``
@@ -5091,9 +5172,11 @@ MEETING_TOOLS: Tuple[str, ...] = (*PERSON_NAME_TOOLS, FOLLOW_TOOL)
 WAYPOINT_ARG = "waypoint"
 WAYPOINT_SAVE_TOOL = "save_waypoint"
 WAYPOINT_SAVE_ARG = "name"
-#: Шаги, после которых робот в другом месте (:data:`VIOLATION_APPROACH_AWAY`): поездки к точке и поиск знакомого.
+#: Шаги, после которых робот в другом месте (:data:`VIOLATION_APPROACH_AWAY`): поездка к точке, поездка к
+#: предмету карты и поиск знакомого.
 #: Поворот (``move_direction``) - не другое место: «повернись и подъедь к Маше» законно, Маша могла быть за спиной.
-APPROACH_AWAY_AFTER: Tuple[str, ...] = ("navigate_to_waypoint", "navigate_to_coordinates", FIND_TOOL)
+APPROACH_AWAY_AFTER: Tuple[str, ...] = ("navigate_to_waypoint", "navigate_to_coordinates", FIND_TOOL,
+                                        MAP_ITEM_TRIP_TOOL)
 APPROACH_AWAY_HINT = (f"после поездки человека по имени ищи тулом {FIND_TOOL} (сначала смотрит вокруг, потом едет "
                       f"туда, где человека встречали), с тем же поручением then: {APPROACH_TOOL} подъезжает только к "
                       f"тому, кто в кадре сейчас")
