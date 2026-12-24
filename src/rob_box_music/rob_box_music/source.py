@@ -30,10 +30,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Callable, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from . import knowledge as kn
 from .choice import Choice, ChoiceQuestion, Chooser, Option
+from .set_image import title_work
 from .theme import match_style_text
 from .works import readable_title
 
@@ -894,8 +896,9 @@ class CacheTrack:
     work_id: str = ""      # кавер: каталожное название пьесы (ADR-0158 §2.5)
     instrument: str = ""   # кавер: ключ ``INSTRUMENTS`` или «»
     voice: str = ""  # голос, которым спета песня (``tts``-голос из кэша); «» — неизвестен
-    prompt: str = ""  # теги заказа (``generated_tracks.prompt``): тема сета — по тегам темы (``GEN_THEME_TAGS``)
+    prompt: str = ""  # теги заказа (``generated_tracks.prompt``): стиль, звук образа, теги темы (:func:`order_tags`)
     seconds: float = 0.0  # фактическая длина файла (``duration_ms``); 0 — неизвестна
+    theme: str = ""  # тема, под которую трек заказан, словами: «космос», «Paul Oakenfold — Swordfish»; «» — без темы
 
 
 @dataclass(frozen=True)
@@ -1029,16 +1032,21 @@ def _cache_options(ask: SourceAsk, ctx: SourceContext) -> List[Option]:
 
 def set_cache(ask: SourceAsk, ctx: SourceContext, theme_tags: str = "") -> List[CacheTrack]:
     """Треки кэша для сета (ADR-0158 §2.7): инструментал жанра просьбы (тот же жанр или семья синтеза), не
-    «не нравится», с тегами темы сета (``theme_tags``, «» — любая тема); давно не игранные первыми, затем свой жанр
-    раньше семьи. Варианты одной задачи — все (соседями их не ставит ``engine.gen.gen_session``)."""
+    «не нравится», заказанный под тему сета (метка ``theme_tags``, «» — любая тема); давно не игранные первыми, затем
+    свой жанр раньше семьи. Варианты одной задачи — все (соседями их не ставит ``engine.gen.gen_session``)."""
     def order(track: CacheTrack) -> Tuple[int, float, float]:
         fresh = track.played_ago_h is None or track.played_ago_h >= kn.GEN_FRESH_HOURS
         return (0 if fresh else 1, -(_theme(ask, track) or 0.0),
                 -(track.played_ago_h if track.played_ago_h is not None else 1e9))
 
     usable = [t for t in ctx.cache if t.instrumental and t.kind == "instrumental" and t.rating >= 0
-              and _theme(ask, t) is not None and theme_tags in t.prompt]
+              and _theme(ask, t) is not None and _ordered_for(theme_tags, t)]
     return sorted(usable, key=order)
+
+
+def _ordered_for(tags: str, track: CacheTrack) -> bool:
+    """Трек заказан под тему с меткой ``tags`` (:func:`theme_tags`): это его тема или метка есть в тегах заказа."""
+    return tags in track.prompt or tags == theme_tags(track.theme)
 
 
 def _theme_stems(text: str) -> Set[str]:
@@ -1052,12 +1060,13 @@ def theme_stems(text: str) -> Set[str]:
 
 
 def theme_fit(theme_tags: str, track: CacheTrack) -> float:
-    """Насколько трек кэша по теме сета (#3775, решение Шифу 21.10 «подогнать под тему что есть»): метка темы целиком
-    в ``prompt`` — 1; иначе доля основ слов темы (``theme_tags``), которые есть в ``prompt``, названии и имени стиля
-    трека. Темы нет — 0. По теме — от ``THEME_FIT_MIN``."""
+    """Насколько трек кэша по теме сета (#3775, решение Шифу 21.10 «подогнать под тему что есть»): заказан под неё — 1;
+    иначе доля основ слов темы (``theme_tags``), которые есть в ``prompt``, названии и имени стиля трека. Тема, под
+    которую заказан другой трек, основами не сверяется: «Paul Oakenfold — The Matrix» и «Paul Oakenfold — Swordfish»
+    делят имя диджея, а не звук. Темы нет — 0. По теме — от ``THEME_FIT_MIN``."""
     if not theme_tags:
         return 0.0
-    if theme_tags in track.prompt:
+    if _ordered_for(theme_tags, track):
         return 1.0
     want = _theme_stems(theme_tags)
     style = kn.GEN_STYLES.get(track.style_key)
@@ -1083,19 +1092,30 @@ def _clip(text: str) -> str:
     return out
 
 
-def theme_tags(theme: str) -> str:
-    """Тема в тегах заказа Suno и её метка в кэше (``CacheTrack.prompt``, фильтр :func:`set_cache`): EN-теги строки
-    ``GEN_THEME_TAGS`` («патриотический» → patriotic, anthemic…); строки нет — слова темы как есть («пленников
-    прибывших эскобар», #3775: без них сет на свою тему брал любой кэш стиля, а заказ уходил без темы).
-    Темы нет — «»."""
+def _theme_row(theme: str) -> str:
+    """EN-теги строки ``GEN_THEME_TAGS``, в которую попала тема («патриотический» → patriotic, anthemic…); нет — «»."""
     words = _words(theme)
-    found = next((tags for stems, tags in kn.GEN_THEME_TAGS.items() if _has(words, stems)), "")
-    return found or _clip(" ".join(words))
+    return next((tags for stems, tags in kn.GEN_THEME_TAGS.items() if _has(words, stems)), "")
+
+
+@lru_cache(maxsize=1024)
+def theme_tags(theme: str) -> str:
+    """Метка темы, по которой сет узнаёт свои треки (:func:`set_cache`, :func:`theme_fit`): теги строки
+    ``GEN_THEME_TAGS`` — у «космоса» и «звёзд» она одна; строки нет — слова темы. Темы нет — «»."""
+    return _theme_row(theme) or _clip(" ".join(_words(theme)))
+
+
+def order_tags(theme: str) -> str:
+    """Тема в тегах заказа генератору: теги строки ``GEN_THEME_TAGS``, иначе слова темы как есть («пленников прибывших
+    эскобар», #3775: без них заказ уходил без темы). У «артист — произведение» — только произведение: имён артистов
+    генератор не принимает. Темы нет — «»."""
+    return _theme_row(theme) or _clip(" ".join(_words(title_work(theme))))
 
 
 def theme_title(theme: str) -> str:
-    """Название заказа по теме человека («Пленников прибывших эскобар»); темы нет — «» (название решает заказ)."""
-    text = _clip(" ".join(re.findall(r"[^\W_]+", theme or "")))
+    """Название заказа по теме («Пленников прибывших эскобар», без артиста — :func:`order_tags`); темы нет — «»
+    (название решает заказ)."""
+    text = _clip(" ".join(re.findall(r"[^\W_]+", title_work(theme))))
     return text[:1].upper() + text[1:]
 
 
@@ -1473,7 +1493,7 @@ __all__ = ["CACHE", "COVER_SLOT", "CacheTrack", "CoverWork", "DECLINE", "cover_f
            "decline_text", "engine_route", "engine_words", "fallback_note", "gen_block", "gen_kind", "QUIET_REASONS", "route_note", "route_seconds",
            "set_cache",
            "set_candidates", "set_genres", "settle_engine", "source_ask", "source_candidates", "synth_fit", "synth_style", "theme_tags",
-           "theme_cache", "theme_fit", "theme_stems", "theme_title"]
+           "order_tags", "theme_cache", "theme_fit", "theme_stems", "theme_title"]
 __all__ += ["BY_CODE", "LIVE", "LIVE_OFFER", "LIVE_OFFER_BY_REASON", "LIVE_TOOL_TEXT", "SingContext", "SingRoute", "choose_sing",
             "sing_candidates", "sing_kind", "sing_markers", "synth_key"]
 __all__ += ["fork_cell", "fork_gen_kind"]
