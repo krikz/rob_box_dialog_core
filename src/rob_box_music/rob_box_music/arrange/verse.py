@@ -1,0 +1,178 @@
+"""Строка стиха → ритм (rob_box_project#5542): на какую долю ляжет каждый слог.
+
+Ударный слог поётся на сильной доле, безударный — между ними; строка начинается с такта или затактом и кончается
+вдохом. Место слогов ищет динамическое программирование по восьмым: цена — ударение не на своей доле и длительность не
+по слогу. Слоги с ударениями даёт движок голоса (``chimera syllables``), здесь — чистые функции без звука.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+from dataclasses import dataclass
+from typing import Any, Dict, FrozenSet, List, Mapping, Sequence, Tuple
+
+from .choir import Sound
+
+#: Шаг сетки — восьмая, в долях.
+STEP = 0.5
+#: Знак ударения: ставится после ударного гласного.
+STRESS_MARK = "\u0301"
+#: Односложные слова, которые в песне почти всегда безударны.
+LIGHT_WORDS: FrozenSet[str] = frozenset(
+    "и а но да в с к на за по от до из не ни же бы ли то для под над при у о об со во ко что как мы ты я он вы мне нам "
+    "нас вас их её ее это так вот уж лишь мой мои твой свой чтоб где кто "
+    "the a an of to in and on is are my your our it we you i he she they for with be at so am was or but as".split())
+#: Местоимения и частицы длиннее слога: ударение в них есть, но уступает соседнему — «приношу́ тебе ча́шку».
+WEAK_WORDS: FrozenSet[str] = frozenset(
+    "меня мною тебя тебе тобой тобою себя себе собой его ему её она они оно моя моё мою моей моим моих мои твоя твоё "
+    "твою твоей твоим твоих твои своя своё свою своей своим своих свои наша наше нашу нашей нашим наших наши ваша ваше "
+    "вашу вашей вашим ваших ваши ещё уже или чтобы если даже только когда куда это эта эту эти этот был была было "
+    "были".split())
+#: Ударность слога: ударный слог слова, односложное или слабое слово, служебное слово.
+WORD_ACCENT, SHORT_ACCENT, LIGHT_ACCENT = 1.0, 0.55, 0.2
+
+
+@dataclass(frozen=True)
+class Syllable:
+    """Слог строки: что поёт движок и насколько он ударный, 0..1."""
+
+    sound: Sound
+    accent: float
+    word_end: bool = True
+
+
+@dataclass(frozen=True)
+class Meter:
+    """Размер строки: такт из ``len(weights)`` восьмых, в строке ``bars`` тактов; ``weights`` — сила каждой, 0..1."""
+
+    weights: Tuple[float, ...]
+    bars: int
+
+    @property
+    def steps(self) -> int:
+        return len(self.weights) * self.bars
+
+    @property
+    def per_bar(self) -> float:
+        return len(self.weights) * STEP
+
+    def weight(self, step: int) -> float:
+        return self.weights[step % len(self.weights)]
+
+
+#: Строка — два такта на четыре четверти.
+COMMON = Meter((1.0, 0.0, 0.45, 0.05, 0.85, 0.0, 0.45, 0.1), 2)
+
+#: Цена: ударный слог на слабой доле, безударный на сильной; за единицу разницы.
+_ACCENT_LOST, _ACCENT_FALSE = 3.2, 2.6
+#: Откуда строка начинается (восьмые от такта) → цена; ударный слог затактом не поётся.
+_ENTRY: Mapping[int, float] = {-3: 0.9, -2: 0.35, -1: 0.25, 0: 0.0, 1: 0.8, 2: 0.6, 3: 1.4, 4: 1.6}
+#: Восьмых на вдох в конце строки; столько же — самое малое — от последнего слога до затакта следующей.
+_BREATH = 2
+#: За каждую лишнюю восьмую безударного слога внутри слова.
+_DRAGGED = 0.5
+#: За место слога, какое он уже занимал в похожей строке.
+_SAME_PLACE = 0.7
+_WAVE = 0.35  # разброс цен от зерна: другой ритм при равных
+#: Русская «р» у движка — один удар языка, и в пении она пропадает: «утро» слышно как «уто». Короткая трель слышна.
+_TAP, _TRILL = "ɾ", {"ipa": "r", "dur": 0.07}
+#: Согласные русского слога занимают не больше этой доли времени от прошлого гласного: «пусть все» не съедает гласные.
+_ONSET_SHARE = 0.5
+
+
+def syllables_of(items: Sequence[Mapping[str, Any]]) -> Tuple[Syllable, ...]:
+    """Ответ движка на строку → слоги с ударностью; вдох — только в конце строки."""
+    words: List[List[Mapping[str, Any]]] = [[]]
+    for item in items:
+        words[-1].append(item)
+        if item.get("wordEnd"):
+            words.append([])
+    out: List[Syllable] = []
+    for word in filter(None, words):
+        for item in word:
+            sung = {**_clear(item), "phraseEnd": item is items[-1]}
+            sound = Sound(str(item["text"]), raw=json.dumps(sung, ensure_ascii=False))
+            out.append(Syllable(sound, _accent(word, item), item is word[-1]))
+    return tuple(out)
+
+
+def _accent(word: Sequence[Mapping[str, Any]], item: Mapping[str, Any]) -> float:
+    plain = "".join(str(part["text"]) for part in word).lower().replace(STRESS_MARK, "").strip()
+    if len(word) == 1:
+        return LIGHT_ACCENT if plain in LIGHT_WORDS else SHORT_ACCENT
+    if item["nucleus"].get("stress") != 1:
+        return 0.0
+    return SHORT_ACCENT if plain.split(" ")[-1] in WEAK_WORDS else WORD_ACCENT  # предлог приклеен: «к тебе»
+
+
+def _clear(item: Mapping[str, Any]) -> Dict[str, Any]:
+    """Русский слог, который разберёт слушатель: слышная «р» и гласный, не съеденный согласными."""
+    if not any("а" <= letter <= "я" or letter == "ё" for letter in str(item["text"]).lower()):
+        return dict(item)
+    clear = {part: [_TRILL if sound["ipa"] == _TAP else sound for sound in item[part]] for part in ("onset", "coda")}
+    return {**item, **clear, "onsetShare": _ONSET_SHARE}
+
+
+def line_steps(line: Sequence[Syllable], meter: Meter, chance: random.Random,
+               like: Sequence[int] = (), after: Sequence[int] = ()) -> Tuple[int, ...]:
+    """Восьмая от начала строки, на которой вступает каждый слог; отрицательные — затакт.
+
+    ``like`` — места слогов похожей строки: их занимают охотнее, и напев узнаётся. ``after`` — места слогов прошлой
+    строки: затакт не наступает ей на конец.
+    """
+    steps = meter.steps
+    known = frozenset(like)
+    wave = {(index, at): chance.uniform(0.0, _WAVE) for index in range(len(line)) for at in range(min(_ENTRY), steps)}
+    mean = (steps - _BREATH - 1) / max(1, len(line))
+
+    def place(index: int, at: int) -> float:
+        kept = _SAME_PLACE if at in known else 0.0
+        return _accent_cost(line[index].accent, meter.weight(at)) + wave[index, at] - kept
+
+    free = after[-1] - steps + _BREATH if after else min(_ENTRY)
+    costs = {at: extra + place(0, at) for at, extra in _ENTRY.items()
+             if at >= max(0, free) or (at >= free and line[0].accent < SHORT_ACCENT)}
+    came: List[Dict[int, int]] = []
+    for index in range(1, len(line)):
+        left = len(line) - 1 - index
+        best: Dict[int, float] = {}
+        back: Dict[int, int] = {}
+        for at in range(min(costs) + 1, steps - left):
+            options = [(cost + _length_cost(line[index - 1], at - before, mean), before)
+                       for before, cost in costs.items() if before < at]
+            if options:
+                cost, back[at] = min(options)
+                best[at] = cost + place(index, at)
+        costs = best
+        came.append(back)
+    last = min(costs, key=lambda at: costs[at] + _ending_cost(at, steps, line[-1].accent))
+    path = [last]
+    for back in reversed(came):
+        path.append(back[path[-1]])
+    return tuple(reversed(path))
+
+
+def _accent_cost(accent: float, weight: float) -> float:
+    """Ударение не на своей доле: «дОброе» со слабой доли терпимо, «добрОе» с сильной — нет, на второй четверти — да."""
+    return _ACCENT_LOST * (accent - weight) if accent > weight else _ACCENT_FALSE * (weight - accent) ** 2.5
+
+
+def _length_cost(syllable: Syllable, length: int, mean: float) -> float:
+    """Длительность не по слогу: ударный тянется дольше безударного, слово внутри не рвётся."""
+    wanted = mean * (1.35 if syllable.accent >= SHORT_ACCENT else 0.8)
+    cost = 0.55 * abs(math.log2(length / wanted))
+    if syllable.accent < SHORT_ACCENT and not syllable.word_end:
+        cost += _DRAGGED * (length - 1)
+    return cost + 0.8 * max(0, length - 4)
+
+
+def _ending_cost(at: int, steps: int, accent: float) -> float:
+    """Последний слог: ближе к концу — нет вдоха, намного раньше — дыра до следующей строки."""
+    room = steps - at
+    rest = _BREATH + (2 if accent >= SHORT_ACCENT else 1)
+    return 1.4 * max(0, rest - room) + 0.3 * max(0, room - rest - 2)
+
+
+__all__ = ["COMMON", "Meter", "STEP", "STRESS_MARK", "Syllable", "line_steps", "syllables_of"]

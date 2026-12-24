@@ -17,7 +17,7 @@ from typing import FrozenSet, Optional
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
-from rob_box_dialog.choir_ask import CHOIR_WISH_WORDS, choir_name
+from rob_box_dialog.choir_ask import CHOIR_WISH_WORDS, choir_name, choir_new, choir_story, choir_topic
 from rob_box_dialog.command import Command, Form, ToolCall
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog.sung_piece import sung_piece
@@ -46,9 +46,13 @@ def code_order(form: Form, snapshot: SessionSnapshot) -> Optional[Command]:
 def asks_more(text: str) -> bool:
     """Рядом с песней просят ещё что-то: слова другой группы тулов («…погромче»), движение («…и поезжай на кухню»),
     второй глагол просьбы в названии («…и расскажи анекдот»). «Сыграй калинку и спой её» - одна просьба об одной вещи
-    (:mod:`.sung_piece`, #4014): судят слова о ней без «и спой»."""
+    (:mod:`.sung_piece`, #4014): судят слова о ней без «и спой». Тема новой песни хора просьбой не бывает: «придумай
+    и спой песню хором, а мы пойдём отмечать», «сочини песню про твой голос…» (#5542)."""
     piece = sung_piece(text)
     asked = text if piece is None else piece.order
-    if motion_named(asked) or set(requested_groups(asked)) - ORDER_GROUPS:
+    topic = choir_new(asked) or ""
+    if choir_story(topic):
+        return False
+    if motion_named(asked) or (set(requested_groups(asked)) - ORDER_GROUPS and not choir_topic(topic)):
         return True
     return bool(set(choir_name(asked).split()) & SECOND_ASK_VERBS)

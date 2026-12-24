@@ -46,6 +46,8 @@ def _syllable(sound: Sound) -> dict:
     def phones(text: str) -> list:
         return [{"ipa": text, "stress": 0}] if text else []
 
+    if sound.raw:
+        return json.loads(sound.raw)
     return {"text": sound.text, "onset": phones(sound.onset), "nucleus": {"ipa": sound.nucleus, "stress": 1},
             "coda": phones(sound.coda), "wordEnd": True, "phraseEnd": False}
 

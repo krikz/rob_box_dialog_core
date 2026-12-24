@@ -25,12 +25,13 @@ Note = Tuple[float, float, float]  # (миди, доля, длина в доля
 
 @dataclass(frozen=True)
 class Sound:
-    """Слог без слов: согласная, гласный, конец — знаки МФА, как их ждёт движок голоса."""
+    """Слог: согласная, гласный, конец — знаки МФА, как их ждёт движок голоса."""
 
     text: str
     onset: str = ""
     nucleus: str = "ɑ"
     coda: str = ""
+    raw: str = ""  # слог слова, как его разобрал движок (JSON): поётся он, остальное — только подпись
 
 
 NA, NAH = Sound("na", "n"), Sound("nah", "n", "æ")
@@ -122,6 +123,7 @@ class ChoirPlan:
     voices: Tuple[Voice, ...]
     beats: Tuple[Beat, ...] = ()
     beat_levels: Tuple[Tuple[int, float, float], ...] = ()  # (с какого такта, дБ бочки с малым, дБ тарелочек)
+    under_lead: Tuple[Tuple[str, float], ...] = ()  # пока поёт солист: группа голосов, kit или hats → тише на дБ
 
     @property
     def beats_total(self) -> float:

@@ -9,9 +9,10 @@
 ставит клок на ``k·форма − lead``, Renardo ставит плеер на ``Clock.next_bar()`` (кратно такту, ``Players.py:892``) и
 оттуда — на ближайшую долю, кратную сумме ``dur`` (``Player.count(event_after=True)``). Форма 47.3 доли через раз давала
 next_bar за границей формы, и трек вставал на форму позже — живой прогон 13.10: песня через ~49 с после заказа.
-``dur`` обязан равняться форме: ``dur`` в две формы через раз давал старт на форму позже (PR-2).
+``dur`` обязан делить форму: ``dur`` в две формы через раз давал старт на форму позже (PR-2).
 Повтор файла на доле ``finished`` (там владелец снимает деку, а бандл ноты уходит с ``latency`` вперёд) глушит
-``amp=var([1, 0], [форма, форма])`` от старта трека.
+``amp=var([1, 0], [форма, форма])`` от старта трека. ``AudioTrack.passes`` — файл подряд несколько раз: форма —
+столько же проходов, глушится нота после последнего (:func:`_gate`).
 Края огибающей — ``knowledge.AUDIO_EDGE_S`` внутри ``sus`` (патч ``loop.scd``, #3432).
 
 Трек сета из генерации (ADR-0158 §2.7, PR-8) — ``xfade_s``: кроссфейд с соседями огибающей того же синта, в СЕКУНДАХ
@@ -92,6 +93,19 @@ def _pass(sus: float, bpm: int, duration_s: float, lead: float, once: bool) -> T
     return period, max(0.0, total - period), max(0.0, rest - period)
 
 
+def _gate(level: str, dur: float, period: float, passes: int, once: bool) -> str:
+    """``amp`` ноты файла: звучит первая нота каждого прохода, остальные — нет; ``once`` — после последнего
+    прохода ещё проход тишины (нота на доле ``finished`` уходит раньше, чем деку снимут)."""
+    if dur == period:
+        values, durs = [level, "0"], [passes * period, passes * period]
+    elif once:
+        values, durs = [level, "0"] * passes, [dur, period - dur] * passes
+        durs[-1] += period
+    else:
+        values, durs = [level, "0"], [dur, period - dur]
+    return f"var([{', '.join(values)}], [{', '.join(_num(d) for d in durs)}], start={FORM_START})"
+
+
 def render_audio(track: AudioTrack, deck: str, *, xfade_s: float = 0.0, once: bool = True,
                  lead_beats: float = 0.0) -> Program:
     """Файл → программа деки ``deck``. Детерминирована: один трек — одна строка. ``xfade_s`` — трек сета (кроссфейд
@@ -107,20 +121,19 @@ def render_audio(track: AudioTrack, deck: str, *, xfade_s: float = 0.0, once: bo
         period, tail, carry = _pass(sus, bpm, track.duration_s, lead, once)
         fade = round(min(xfade_s, track.duration_s / 3.0), 3)
         atk, rel = fade, (kn.AUDIO_EDGE_S[1] if once else fade)
-        dur, cycle = float(BEATS_PER_BAR), (2 * period if once else period)
+        dur = float(BEATS_PER_BAR)
     else:
         lead, tail, carry = 0.0, 0.0, 0.0
         period = float(math.ceil(sus / BEATS_PER_BAR) * BEATS_PER_BAR)
         atk, rel = kn.AUDIO_EDGE_S
-        dur, cycle = period, 2 * period
+        dur = period
     level = _num(track.gain)
-    amp = (f"var([{level}, 0], [{_num(dur)}, {_num(cycle - dur)}], start={FORM_START})"
-           if (once or xfade_s) and cycle > dur else level)
+    amp = _gate(level, dur, period, track.passes, once) if once or period > dur else level
     delay = f"delay={_num(round(lead, 3))}, " if lead else ""
     code = (f"# {track.track_id} {track.source} {track.duration_s:.1f} s deck {deck}\n"
             f"{slot} >> loop({track.path!r}, dur={_num(dur)}, sus={_num(sus)}, {delay}atk={_num(atk)}, "
             f"rel={_num(rel)}, amp={amp}, fdeck={DECK_FADE[deck]})\n")
-    return Program(code=code, track_id=track.track_id, deck=deck, bpm=bpm, form_beats=period,
+    return Program(code=code, track_id=track.track_id, deck=deck, bpm=bpm, form_beats=track.passes * period,
                    slots={"audio": slot}, synths=frozenset(), samples=frozenset(),
                    sample_files=frozenset({track.path}), tail_beats=tail, carry_beats=carry)
 
