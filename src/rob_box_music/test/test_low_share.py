@@ -59,14 +59,17 @@ def test_build_keeps_low_without_bass(low_shares):
 
 
 def test_a9_model_hears_the_pad_synth_like_the_robot():
-    """ser6 (#3441): на одном уровне ``ambi`` на роботе забирал низ дропа (0.49 против 0.75 у ``sinepad``) —
-    A9-модель без поправки видит то же, а с поправкой ``ambi`` тише и дроп не ниже порога."""
+    """ser6 (#3441): на одном уровне ``ambi`` на роботе забирал низ дропа (0.49 против 0.75 у ``sinepad``) — таблица
+    громкости занижала его на 5.5 дБ. С замером 24.12 (rob_box_project#6884) уровень настоящий: замеренные пэды на
+    одном уровне дают один низ. Пэд без замера на роботе (``space``) модель считает громче, и до порога дроп
+    доводит поправка."""
     track = compose(seeded_plan(seeded_profile(THEMES[0]), 11, set_id="s11"), 2, deck="A")
     untrimmed = replace(CLUB, a9_model_low=0.0)
     model = {}
-    for pad in ("sinepad", "ambi"):
+    for pad in ("sinepad", "ambi", "space"):
         parts = {**track.parts, "pad": replace(track.parts["pad"], synth_or_sample=pad)}
         model[pad] = mix.mix_parts(untrimmed, parts, track.form, "pumped16")[1].a9_model
         trimmed = mix.mix_parts(CLUB, parts, track.form, "pumped16")[1]
         assert trimmed.a9_model >= CLUB.a9_model_low
-    assert model["ambi"] < CLUB.a9_model_low <= model["sinepad"], model
+    assert model["ambi"] == pytest.approx(model["sinepad"], abs=0.03), model
+    assert model["space"] < CLUB.a9_model_low <= model["sinepad"], model

@@ -1,7 +1,8 @@
 """Бас на роботе (#3457) и ширина синта (#3458): поведение модели микса, палитры и рендера.
 
-#3457: ``dub`` на образе 06.10 звучит серединой (доля низа на роботе 0.0, +3 дБ; ``jbass`` −6.5 дБ) — A9-модель
-(``mix.low_share``) считает бас в шкале робота, а семьи тембров берут только басы, держащие низ на роботе.
+#3457: ``dub`` на образе 06.10 звучит серединой (доля низа на роботе 0.0, +3 дБ) — A9-модель (``mix.low_share``)
+считает бас в шкале робота, а семьи тембров берут только басы, держащие низ на роботе. Сдвиг ``jbass`` −6.5 дБ той
+же приёмки — бас двумя октавами ниже нот; на высоте нот (rob_box_project#6593) его нет (rob_box_project#6884).
 #3458: лиды ``blip``/``cs80lead``/``hoover`` и ``tb303`` — два голоса (``knowledge.SYNTH_STEREO``); у ``tb303`` — без
 Хааса (низ двух голосов в фазе), прочие басы и бочка — в центре.
 """
@@ -55,10 +56,10 @@ def test_dub_counts_as_middle_in_the_drop_model(warm_track):
     assert _share(warm_track, "dub") < base < _share(warm_track, "bass")
 
 
-def test_jbass_robot_shift_lowers_the_modelled_low(warm_track, monkeypatch):
-    shifted = _share(warm_track, "jbass")
-    monkeypatch.setattr(kn, "BASS_ROBOT_DB", {k: v for k, v in kn.BASS_ROBOT_DB.items() if k != "jbass"})
-    assert shifted < _share(warm_track, "jbass")
+def test_jbass_at_the_written_pitch_holds_the_low_like_bass(warm_track):
+    """rob_box_project#6884: на высоте нот ``jbass`` держит низ дропа не хуже ``bass`` (доля низа синта 0.69 против
+    0.64) — модель его не приглушает."""
+    assert _share(warm_track, "jbass") >= _share(warm_track, "bass") >= CLUB.a9_model_low
 
 
 @pytest.mark.parametrize("style", sorted(kn.STYLES))
