@@ -55,6 +55,7 @@ from rob_box_llm.errors import (
     RateLimitError,
     TimeoutError,
 )
+from rob_box_llm.providers.deepseek import NO_THINKING_BODY
 from rob_box_llm.providers.deepseek import DeepSeekProvider as _UpstreamDeepSeekProvider
 from rob_box_llm.provider import (
     LLMChunk,
@@ -77,6 +78,7 @@ __all__ = [
     # Re-exports
     "DEFAULT_BASE_URL",
     "DEFAULT_MODEL",
+    "NO_THINKING_BODY",
 ]
 
 _log = logging.getLogger(__name__)

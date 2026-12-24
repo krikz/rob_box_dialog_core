@@ -115,6 +115,50 @@ def test_default_provider_is_deepseek_from_the_catalog_with_the_existing_key_and
     assert chat_choice_from_env({API_KEY_ENV_ENV: "MY_KEY"}) is None  # переменная названа, но пуста
 
 
+def bodies_of(monkeypatch, env, **kwargs):
+    """Провайдер из ``env`` и список тел запросов, которые он отправил."""
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json=completion('{"choice": "a", "confidence": 0.9}'))
+
+    def factory(timeout_s):
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=timeout_s)
+
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    return chat_choice_from_env(env, client_factory=factory, **kwargs), sent
+
+
+def test_choice_asks_deepseek_not_to_think_like_the_dialog_does(monkeypatch):
+    """#3609, замер 24.12: рассуждая, Flash не успевала к сроку выбора 2 с в 5 ответах из 16."""
+    from rob_box_llm.providers.deepseek import DeepSeekProvider
+
+    chat, sent = bodies_of(monkeypatch, {"DEEPSEEK_API_KEY": SECRET})
+    assert asyncio.run(chat.decide("s", QUESTIONS)).answers["pick"].answer == "a"
+    assert sent[0]["thinking"] == {"type": "disabled"} == DeepSeekProvider._ALWAYS_BODY["thinking"]
+    assert sent[0]["response_format"] == {"type": "json_object"} and sent[0]["temperature"] == 0
+
+
+def test_json_answer_thinks_unless_the_caller_is_in_a_hurry(monkeypatch):
+    """Слова песни пишутся с рассуждением, как раньше; разбору заказа важнее срок — он просит ``think=False``."""
+    chat, sent = bodies_of(monkeypatch, {"DEEPSEEK_API_KEY": SECRET})
+    asyncio.run(chat.complete_json("s", "u", {"type": "object"}))
+    asyncio.run(chat.complete_json("s", "u", {"type": "object"}, think=False))
+    assert "thinking" not in sent[0]
+    assert sent[1] == {**sent[0], "thinking": {"type": "disabled"}}
+
+
+def test_provider_without_a_known_switch_gets_the_plain_body(monkeypatch):
+    """Чем выключать рассуждение, каталог знает не про всех: чужому серверу незнакомого поля не шлём."""
+    chat, sent = bodies_of(monkeypatch, {PROVIDER_ENV: "custom", BASE_URL_ENV: "https://llm.test/v1", MODEL_ENV: "m",
+                                         API_KEY_ENV: SECRET})
+    asyncio.run(chat.decide("s", QUESTIONS))
+    asyncio.run(chat.complete_json("s", "u", {"type": "object"}, think=False))
+    assert [set(body) for body in sent] == [{"model", "temperature", "messages", "response_format"}] * 2
+
+
 def test_json_object_request_carries_the_enum_schema_in_the_system_message(monkeypatch):
     monkeypatch.setenv(API_KEY_ENV, SECRET)
     seen = {}

@@ -15,6 +15,10 @@
 unavailable now», на ``json_object`` — 200 за ≈0.8 с; провайдерам из :data:`JSON_OBJECT_ONLY` схема с ``enum`` уходит
 текстом в системное сообщение, а «вне перечня» отсекает оркестратор. MiniMax-M3 (основной LLM диалога) пишет
 ``<think>…</think>`` перед JSON — для выбора не годится, поэтому по умолчанию DeepSeek (запасной LLM диалога).
+
+Рассуждение (#3609, замер на роботе 24.12, 11 заказов): Flash по умолчанию рассуждает перед JSON и тогда не
+успевает к сроку выбора 2 с в 5 ответах из 16 (медиана 1,5 с, худший 22 с). Выбор просит её не рассуждать —
+полями ``no_thinking_body`` из каталога провайдеров, теми же, что у диалога: 0,9 с, худший 1,1 с, выбор тот же.
 """
 
 from __future__ import annotations
@@ -59,7 +63,8 @@ class ChatChoiceProvider:
 
     def __init__(self, *, base_url: str, model: str, api_key_env: str = API_KEY_ENV, timeout_s: float = 2.0,
                  response_format: str = JSON_SCHEMA, client_factory: ClientFactory = _default_client_factory,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 no_thinking_body: Mapping[str, Any] | None = None) -> None:
         if response_format not in (JSON_SCHEMA, JSON_OBJECT):
             raise ProviderConfigError(f"{NAME}: response_format {response_format!r} not in {JSON_SCHEMA}/{JSON_OBJECT}")
         self.base_url = base_url.rstrip("/")
@@ -69,6 +74,7 @@ class ChatChoiceProvider:
         self._timeout_s = timeout_s
         self._client_factory = client_factory
         self._clock = clock
+        self._no_thinking = dict(no_thinking_body or {})
 
     async def decide(self, state: State, questions: Mapping[str, Question]) -> Decision:
         started = self._clock()
@@ -77,10 +83,9 @@ class ChatChoiceProvider:
         for qid, question in questions.items():
             if not isinstance(question, ChoiceQuestion):
                 raise ProviderInvalidResponse(f"{NAME}: only choice questions are supported")
+            body = {**build_request(self.model, state, question, self.response_format), **self._no_thinking}
             payload = await http_json(NAME, self._client_factory, self._timeout_s, "POST",
-                                      self.base_url + CHAT_PATH,
-                                      build_request(self.model, state, question, self.response_format),
-                                      self._headers())
+                                      self.base_url + CHAT_PATH, body, self._headers())
             answers[qid] = parse_answer(payload)
             used = payload.get("usage") if isinstance(payload.get("usage"), Mapping) else {}
             usage["input_tokens"] += int(used.get("prompt_tokens") or 0)
@@ -88,13 +93,19 @@ class ChatChoiceProvider:
         return Decision(answers=answers, provider=NAME, model=self.model,
                         latency_ms=(self._clock() - started) * 1000.0, usage=usage)
 
-    async def complete_json(self, system: str, user: str, schema: Mapping[str, Any]) -> Mapping[str, Any]:
-        """Ответ-объект по JSON-схеме, не выбор из перечня: разбор фразы заказа в слоты (#3609). Та же модель, ключ,
-        транспорт и формат ответа, что у :meth:`decide`; поля проверяет вызывающий (схему сервер может
-        игнорировать). Не JSON-объект — ``ProviderInvalidResponse``."""
+    async def complete_json(self, system: str, user: str, schema: Mapping[str, Any], *,
+                            think: bool = True) -> Mapping[str, Any]:
+        """Ответ-объект по JSON-схеме, не выбор из перечня: разбор фразы заказа в слоты, слова песни (#3609). Та же
+        модель, ключ, транспорт и формат ответа, что у :meth:`decide`; поля проверяет вызывающий (схему сервер может
+        игнорировать). Не JSON-объект — ``ProviderInvalidResponse``.
+
+        ``think=False`` — не рассуждать, как в :meth:`decide`: разбор фразы 0,8 с вместо 2,6 с, но исковерканное
+        название модель тогда не узнаёт, а рифмы слабее. Что важнее, срок или качество, знает вызывающий."""
+        body = json_request(self.model, system, user, schema, self.response_format)
+        if not think:
+            body.update(self._no_thinking)
         payload = await http_json(NAME, self._client_factory, self._timeout_s, "POST", self.base_url + CHAT_PATH,
-                                  json_request(self.model, system, user, schema, self.response_format),
-                                  self._headers())
+                                  body, self._headers())
         try:
             raw = json.loads(payload["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError, ValueError, AttributeError):
@@ -122,6 +133,7 @@ def chat_choice_from_env(env: Mapping[str, str] | None = None, **kwargs: Any) ->
                or preset.get("env_key_var", ""))
     if not (base and model and key_env and env.get(key_env, "").strip()):
         return None
+    kwargs.setdefault("no_thinking_body", preset.get("no_thinking_body"))
     return ChatChoiceProvider(base_url=base, model=model, api_key_env=key_env,
                               response_format=JSON_OBJECT if kind in JSON_OBJECT_ONLY else JSON_SCHEMA, **kwargs)
 

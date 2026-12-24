@@ -29,6 +29,7 @@ from rob_box_harness.config import LLMConfig
 from rob_box_harness.providers.deepseek import (
     DEFAULT_BASE_URL as DEEPSEEK_DEFAULT_BASE_URL,
     DEFAULT_MODEL as DEEPSEEK_DEFAULT_MODEL,
+    NO_THINKING_BODY as DEEPSEEK_NO_THINKING_BODY,
     build_deepseek_provider,
 )
 from rob_box_harness.providers.minimax import (
@@ -52,6 +53,8 @@ __all__ = [
 #: API key is read from. ``has_balance_api`` marks providers whose
 #: balance can be probed before the first call (see
 #: :class:`rob_box_harness.health.HealthAwareFallbackLLM`).
+#: ``no_thinking_body`` — поля тела запроса, которые выключают рассуждение модели, для тех, кто шлёт
+#: ``chat/completions`` сам, мимо адаптера (``decision.chat_choice``); нет ключа — выключать нечем или не замерено.
 LLM_PROVIDER_REGISTRY: dict[str, dict[str, Any]] = {
     "minimax": {
         "display_name": "MiniMax",
@@ -66,6 +69,7 @@ LLM_PROVIDER_REGISTRY: dict[str, dict[str, Any]] = {
         "default_base_url": DEEPSEEK_DEFAULT_BASE_URL,
         "default_model": DEEPSEEK_DEFAULT_MODEL,
         "env_key_var": "DEEPSEEK_API_KEY",
+        "no_thinking_body": DEEPSEEK_NO_THINKING_BODY,
     },
     "mimo": {
         "display_name": "MiMo",
