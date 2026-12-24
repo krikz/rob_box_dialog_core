@@ -29,7 +29,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
-from typing import FrozenSet, Optional, Sequence, Tuple
+from types import MappingProxyType
+from typing import FrozenSet, Mapping, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
@@ -64,6 +65,11 @@ _LINKS = _forms(kn.TOOL_ANSWER_FILLER + kn.TRIP_ASK_LINKS)
 _VERBS = tuple(_norm(stem) for stem in kn.TRIP_ASK_VERBS)
 
 
+#: Аргумент с целью поездки по тулу; у остальных (подъезд, поиск знакомого) - ``name``.
+_TARGET_ARGS: Mapping[str, str] = MappingProxyType({
+    "navigate_to_waypoint": kn.WAYPOINT_ARG, kn.MAP_ITEM_TRIP_TOOL: kn.MAP_ITEM_ARG})
+
+
 @dataclass(frozen=True)
 class Reply:
     """Ответ человека на предложение поехать: команда предложения, ``yes`` - согласие и ``words`` - слова просьбы, на
@@ -75,9 +81,9 @@ class Reply:
 
 
 def target_of(call: ToolCall) -> str:
-    """Чем назвать цель поездки в вопросе: точка - её имя, человек - имя или кличка; без имени - слова кода
-    (``TRIP_ASK_PERSON`` / ``TRIP_ASK_PLACE``)."""
-    name = call.args.get("waypoint" if call.tool == "navigate_to_waypoint" else "name")
+    """Чем назвать цель поездки в вопросе: точка - её имя, предмет карты - слово вызова («диван», «Барсик»),
+    человек - имя или кличка; без имени - слова кода (``TRIP_ASK_PERSON`` / ``TRIP_ASK_PLACE``)."""
+    name = call.args.get(_TARGET_ARGS.get(call.tool, "name"))
     if isinstance(name, str) and name.strip():
         return name.strip()
     return kn.TRIP_ASK_PERSON if call.tool in (kn.APPROACH_TOOL, kn.FIND_TOOL) else kn.TRIP_ASK_PLACE

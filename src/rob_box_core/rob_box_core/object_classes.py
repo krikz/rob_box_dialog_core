@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-from typing import FrozenSet, Tuple
+from types import MappingProxyType
+from typing import FrozenSet, Mapping, Tuple
 
 # Порядок как в ADR-0169 §1.3.
 STATIC_INANIMATE_CLASSES: Tuple[str, ...] = (
@@ -25,6 +26,26 @@ STATIC_INANIMATE_CLASSES: Tuple[str, ...] = (
 )
 
 STATIC_INANIMATE_CLASS_SET: FrozenSet[str] = frozenset(STATIC_INANIMATE_CLASSES)
+
+# ADR-0169 §2.7: какими словами человек зовёт предмет такого класса; первое слово - то, которым робот называет его
+# сам. По ним ядро открывает тулы предметов карты («поезжай к дивану»). Тот же словарь у робота -
+# ``rob_box_nav_common.map_item_words.CLASS_WORDS``: по нему предмет находит тул, расхождение ловит тест робота.
+STATIC_CLASS_WORDS: Mapping[str, Tuple[str, ...]] = MappingProxyType(
+    {
+        "couch": ("диван", "софа", "тахта"),
+        "bed": ("кровать", "койка"),
+        "dining table": ("обеденный стол", "стол", "столик"),
+        "refrigerator": ("холодильник", "холодос"),
+        "oven": ("духовка", "плита", "печь", "печка"),
+        "sink": ("раковина", "мойка", "умывальник"),
+        "toilet": ("унитаз", "туалет"),
+        "tv": ("телевизор", "телик", "экран", "монитор"),
+        "bench": ("скамейка", "скамья", "лавка", "лавочка"),
+        "potted plant": ("комнатное растение", "растение", "цветок", "цветы"),
+        "microwave": ("микроволновка", "микроволновая печь", "свч"),
+        "chair": ("стул", "кресло", "табурет", "табуретка", "стулья"),
+    }
+)
 
 # ADR-0169 §2.3: стул двигают чаще — стареет с одного промаха.
 FAST_STALE_CLASSES: FrozenSet[str] = frozenset({"chair"})

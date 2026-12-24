@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from rob_box_core.object_classes import (
     FAST_STALE_CLASSES,
+    STATIC_CLASS_WORDS,
     STATIC_INANIMATE_CLASSES,
     is_static_inanimate,
     stale_misses_for,
@@ -40,6 +41,14 @@ def test_living_and_carried_and_invented_are_out():
 
 def test_each_named_class_is_accepted():
     assert all(is_static_inanimate(name) for name in STATIC_INANIMATE_CLASSES)
+
+
+def test_every_class_has_words_of_people():
+    """Каждый класс человек может назвать, и одно слово не значит два класса."""
+    assert tuple(STATIC_CLASS_WORDS) == STATIC_INANIMATE_CLASSES
+    words = [word for of_class in STATIC_CLASS_WORDS.values() for word in of_class]
+    assert all(STATIC_CLASS_WORDS.values()) and all(word == word.strip().lower() for word in words)
+    assert len(words) == len(set(words))
 
 
 def test_chair_stales_faster_than_couch():

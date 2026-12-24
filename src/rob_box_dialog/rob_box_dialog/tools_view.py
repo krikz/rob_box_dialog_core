@@ -18,14 +18,16 @@ sound (таблицы — ``knowledge``). Открытый вопрос тула
 
 from __future__ import annotations
 
+import functools
 from typing import Any, FrozenSet, List, Optional, Sequence, Tuple
 
+from rob_box_core.object_classes import STATIC_CLASS_WORDS
 from rob_box_core.tool_catalog import ToolCatalogEntry, get_tool
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.command import Command, bare_answer
 from rob_box_dialog.session import SessionSnapshot
-from rob_box_dialog import phrases
+from rob_box_dialog import phrases, waypoint_names
 from rob_box_dialog.words import (asks_robot_to_act, has_form, has_speech_manner, has_word, introduces_self,
                                   name_tokens, names_where_to, silence_noun_asked, without_forms)
 
@@ -550,10 +552,106 @@ def stop_slice(offered: Sequence[ToolCatalogEntry], snapshot: SessionSnapshot,
     return tuple(get_tool(name) for name in names)
 
 
+#: Слова классов обстановки (``rob_box_core.object_classes.STATIC_CLASS_WORDS``) без имён мест. Имя класса из двух
+#: слов («обеденный стол») узнаётся по своему слову из одного («стол»).
+_ITEM_WORDS: Tuple[str, ...] = tuple(name for said in STATIC_CLASS_WORDS.values() for name in said
+                                     if " " not in name and name not in kn.MAP_ITEM_PLACE_WORDS)
+
+
+@functools.lru_cache(maxsize=1024)
+def _item_word(word: str) -> bool:
+    """Слово ли это предмета обстановки, в любом падеже: «диван», «к дивану», «у столика». Ответ помним: реплики
+    повторяют одни слова, а сверка падежей со всеми именами - на каждое слово каждого хода."""
+    return word not in kn.MAP_ITEM_OTHER_WORDS and any(waypoint_names.same_word(word, name)
+                                                       for name in _ITEM_WORDS)
+
+
+def _item_nickname_named(words: Sequence[str], nicknames: Sequence[str]) -> bool:
+    """Названа ли кличка предмета карты, в любом падеже: слова клички стоят в реплике подряд («как там Барсик?», «к
+    Старому Другу»). «Старая цель … другое место» - не «Старый Друг», «включи под сон» - не кровать Соня."""
+    return any(name and _says(words[at:at + len(name)], name)
+               for name in map(waypoint_names.tokens, nicknames) for at in range(len(words)))
+
+
+def _says(said: Sequence[str], name: Sequence[str]) -> bool:
+    """Слово в слово ли сказано имя, с падежами. Слово короче имени на окончание («сон» и «Соня») - другое: падежа
+    без окончания у имени в единственном числе нет."""
+    return len(said) == len(name) and all(
+        word == part or (waypoint_names.same_word(word, part) and not part.startswith(word))
+        for word, part in zip(said, name))
+
+
+def map_item_tools(text: str, nicknames: Sequence[str] = (), moving: bool = False) -> Tuple[str, ...]:
+    """Тулы предметов карты (rob_box_project#4369), которые открыла реплика, или ``()``. Предмет человек называет
+    словом его класса или кличкой (``nicknames`` - клички реестра, порт хода ``map_items``). С глаголом движения
+    или поправкой идущей поездки (:func:`_drive`) это поездка к предмету - первой, за ней кличка и перечень, если о
+    них тоже говорят («подъедь к дивану и назови его Барсиком»). Без движения - перечень и кличка: названа кличка
+    («как там Барсик?»), предмету дают имя (``knowledge.MAP_ITEM_NAMING_STEMS``) или о нём спрашивают
+    (``MAP_ITEM_ASK_STEMS``: «где диван?»). Голое слово класса («сижу на диване») не открывает ничего: стол и
+    стул называют в любом разговоре. Группа ``knowledge.MAP_ITEMS_GROUP`` открывается этими тулами как группа
+    открытого вопроса (``asked`` у :func:`available_tools`), место в срезе ставит :func:`item_slice`."""
+    words = waypoint_names.tokens(text or "")
+    by_nickname = _item_nickname_named(words, nicknames)
+    if not by_nickname and not any(map(_item_word, words)):
+        return ()
+    naming, asking = has_word(text, kn.MAP_ITEM_NAMING_STEMS), has_word(text, kn.MAP_ITEM_ASK_STEMS)
+    if _drive(text, moving):
+        return ((kn.MAP_ITEM_TRIP_TOOL,) + ((kn.MAP_ITEM_NAME_TOOL,) if naming else ())
+                + ((kn.MAP_ITEMS_TOOL,) if asking else ()))
+    return (kn.MAP_ITEMS_TOOL, kn.MAP_ITEM_NAME_TOOL) if by_nickname or naming or asking else ()
+
+
+def item_slice(offered: Sequence[ToolCatalogEntry], items: Sequence[str], snapshot: SessionSnapshot,
+               agent: str = "personality", moving: bool = False) -> Tuple[ToolCatalogEntry, ...]:
+    """Срез хода о предмете карты из среза хода ``offered`` (rob_box_project#4369). ``items`` -
+    :func:`map_item_tools`; их нет или агенту они не видны - срез как был.
+
+    Поездка к предмету стоит сразу за всегда-видимыми (в пути - за стопом поездки): на «поезжай к дивану» тулы
+    группы навигации занимают срез целиком, и модель звала бы ``navigate_to_waypoint(диван)`` - точки такой нет. Место
+    ей уступают тулы ``knowledge.MAP_ITEM_YIELDS`` по порядку, дальше лишнее уходит с хвоста
+    (``TOOLS_VISIBLE_MAX``). На вопрос о предмете порядок групп прежний; за перечнем встаёт взгляд
+    (``knowledge.MAP_ITEM_LOOK_TOOL``): «где диван?» - и память карты, и то, что робот видит сейчас. Отдельная
+    функция, а не параметр :func:`available_tools`, - как :func:`stop_slice`."""
+    allowed = set(tools_for(agent_spec(agent), snapshot.owners))
+    named = [name for name in items if name in allowed]
+    names = [tool.name for tool in offered]
+    if not named or not names:
+        return tuple(offered)
+    look = [name for name in (kn.MAP_ITEM_LOOK_TOOL,) if kn.MAP_ITEMS_TOOL in named and name in allowed]
+    if kn.MAP_ITEM_TRIP_TOOL in named:
+        names = _item_trip_first(names, named + look, moving)
+    elif kn.MAP_ITEMS_TOOL in names:
+        names = _look_after(names, named, look)
+    return tuple(get_tool(name) for name in names[:kn.TOOLS_VISIBLE_MAX])
+
+
+def _item_trip_first(names: Sequence[str], items: Sequence[str], moving: bool) -> List[str]:
+    """Имена среза ``names``, где тулы предмета ``items`` стоят за всегда-видимыми (в пути - и за стопом)."""
+    kept = kn.TOOLS_ALWAYS + ((kn.STOP_TOOL,) if moving else ())
+    head = [name for name in names if name in kept] + list(items)
+    return head + _yielded([name for name in names if name not in head], kn.TOOLS_VISIBLE_MAX - len(head))
+
+
+def _look_after(names: Sequence[str], named: Sequence[str], look: Sequence[str]) -> List[str]:
+    """Имена среза ``names``, где взгляд ``look`` стоит сразу за тулами предмета ``named``."""
+    rest = [name for name in names if name not in look]
+    after = max(rest.index(name) for name in named if name in rest) + 1
+    return rest[:after] + list(look) + rest[after:]
+
+
+def _yielded(rest: List[str], room: int) -> List[str]:
+    """Хвост среза ``rest`` на ``room`` мест: не помещается - уходят тулы ``knowledge.MAP_ITEM_YIELDS`` по
+    порядку."""
+    for name in kn.MAP_ITEM_YIELDS:
+        if len(rest) > room:
+            rest = [other for other in rest if other != name]
+    return rest
+
+
 __all__ = ["asked_groups", "asked_trip_tools",
            "available_tools", "catalogs_asked", "command_groups", "face_asked", "find_named", "follow_named",
-           "group_named", "groups_for",
-           "library_asked", "motion_led", "motion_named", "motion_refusal", "music_asked", "needs_words",
-           "report_named", "requested_groups",
+           "group_named", "groups_for", "item_slice",
+           "library_asked", "map_item_tools", "motion_led", "motion_named", "motion_refusal", "music_asked",
+           "needs_words", "report_named", "requested_groups",
            "robot_asked", "show_asked", "silence_asked", "silent_asked", "speech_asked", "stop_slice", "trip_amended", "voice_asked",
            "voice_named", "widen_for"]
