@@ -17,6 +17,7 @@
 Линия ``walking`` (ADR-0153 S4, ``knowledge.BASS_LINES``) — четверти на долях: доля 1 — тон аккорда такта, 2–3 — тоны
 аккорда (терция, квинта, септима — по чётности такта) ближе к предыдущей ноте, 4 — подход полутоном к первой ноте
 следующего такта (хроматика — целая доля, ``Style.approach_max_beats``); следующего такта баса нет — тон аккорда.
+Линия ``twofeel`` (rob_box_project#6884, джаз «на две») — тон такта и квинта половинными, подход — каждый второй такт.
 
 Линия ``riff`` (ADR-0153 S5, рок) — восьмые по риффу стиля (``Style.bass_riffs``, такты по кругу): ``R`` — тон такта
 (прима аккорда или тон материала), ``F`` — чистая квинта аккорда над ним (квинта ступени не чистая — тон такта), ``O`` —
@@ -245,12 +246,9 @@ def _approach(target: int, prev: int, register: Tuple[int, int]) -> int:
     return next(target + s for s in (side, -side) if register[0] <= target + s <= register[1])
 
 
-def walking(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
-            register: Tuple[int, int], tones: Tones = None) -> Part:
-    """Walking-бас по тактам ``bar_chords``: четверти, подход к следующему такту — на 4-й доле (одна доля ≤
-    ``style.approach_max_beats``); ``tones`` — тон 1-й доли такта из материала (иначе прима)."""
-    bars = [(bar, _tones(style, key, chord)) for bar, chord in bar_chords]
-    sounding = {bar for bar, _pcs in bars}
+def _downbeats(bars: Sequence[Tuple[int, Tuple[int, ...]]], register: Tuple[int, int], tones: Tones) -> Dict[int, int]:
+    """Нота 1-й доли каждого такта ``bars``: тон такта (прима или тон материала ``tones``), ближайший к тону прошлого
+    такта; квинта ум./ув. трезвучия не чистая — прима (аудит П6)."""
     firsts: Dict[int, int] = {}
     prev = register[0] + 6
     for bar, pcs in bars:
@@ -258,16 +256,45 @@ def walking(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], 
         if anchor == ANCHORS["fifth"] and perfect_fifth(pcs) == pcs[0]:
             anchor = ANCHORS["root"]
         prev = firsts[bar] = _near(pcs[anchor], prev, register)
+    return firsts
+
+
+def walking(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
+            register: Tuple[int, int], tones: Tones = None) -> Part:
+    """Walking-бас по тактам ``bar_chords``: четверти, подход к следующему такту — на 4-й доле (одна доля ≤
+    ``style.approach_max_beats``); ``tones`` — тон 1-й доли такта из материала (иначе прима)."""
+    bars = [(bar, _tones(style, key, chord)) for bar, chord in bar_chords]
+    firsts = _downbeats(bars, register, tones)
     out: List[PitchEvent] = []
     for bar, pcs in bars:
         line = [firsts[bar]]
         fifth = perfect_fifth(pcs)
         for idx in WALK_TONES[bar % 2]:
             line.append(_near(fifth if idx == 2 else pcs[idx % len(pcs)], line[-1], register))
-        nxt = firsts.get(bar + 1) if bar + 1 in sounding else None
+        nxt = firsts.get(bar + 1)  # следующего такта баса может не быть
         line.append(_approach(nxt, line[-1], register) if nxt is not None else _near(fifth, line[-1], register))
         out += [PitchEvent(m, bar * BEATS_PER_BAR + beat, 1.0, 3 if beat == 0 else 2) for beat, m in enumerate(line)]
     return Part("bass", synth, rhythm.grid(range(0, STEPS_PER_BAR, STEPS_PER_BEAT)), tuple(out), 0.0, register)
+
+
+def twofeel(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
+            register: Tuple[int, int], tones: Tones = None) -> Part:
+    """Бас «на две» (#6884): тон такта и чистая квинта половинными (такт стоит на квинте — ей отвечает прима); в каждом
+    втором такте ответ — четверть, а на 4-й доле подход полутоном к следующему такту, если бас там звучит; ``tones`` —
+    как у :func:`walking`."""
+    bars = [(bar, _tones(style, key, chord)) for bar, chord in bar_chords]
+    firsts = _downbeats(bars, register, tones)
+    out: List[PitchEvent] = []
+    for bar, pcs in bars:
+        first, start = firsts[bar], bar * BEATS_PER_BAR
+        fifth = perfect_fifth(pcs)
+        answer = _near(pcs[0] if first % 12 == fifth else fifth, first, register)
+        nxt = firsts.get(bar + 1) if bar % 2 else None
+        out.append(PitchEvent(first, start, 2.0, 3))
+        out.append(PitchEvent(answer, start + 2, 2.0 if nxt is None else 1.0, 2))
+        if nxt is not None:
+            out.append(PitchEvent(_approach(nxt, answer, register), start + 3, 1.0, 2))
+    return Part("bass", synth, rhythm.grid((0, 2 * STEPS_PER_BEAT, 3 * STEPS_PER_BEAT)), tuple(out), 0.0, register)
 
 
 def broken(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], synth: str,
@@ -342,7 +369,7 @@ def riff(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chord]], syn
 #: треков): в секциях этих видов (:func:`knowledge.section_kind`) последняя нота каждого второго такта уходит вверх
 #: на ближайший тон аккорда такта не ближе :data:`DEVELOP_MIN_LEAP` полутонов (в регистре баса) — «подхват» к
 #: следующему такту. Только рисунки :data:`knowledge.BASS_FIGURES` без своих октав (``lift``): у ``acid16``/``octave8``
-#: октавы уже есть, ``walking``/``riff`` — линии, а не рисунок такта.
+#: октавы уже есть, ``walking``/``twofeel``/``riff`` — линии, а не рисунок такта.
 DEVELOP_KINDS: Tuple[str, ...] = ("drop2",)
 DEVELOP_MIN_LEAP = 3
 #: Подход к фразе (#6884, ревью Б1: «филл на конце фразы»): в последнем такте каждой фразы из :data:`WALKUP_PHRASE`
@@ -560,4 +587,4 @@ def against_lead(style: kn.Style, key: Key, bar_chords: Sequence[Tuple[int, Chor
 
 __all__ = ["ANCHORS", "BassTone", "RIFF_EIGHTHS", "ROOT_TONE", "WALK_TONES", "acid16", "against_lead", "bar_notes", "broken",
            "DEVELOP_KINDS", "DEVELOP_MIN_LEAP", "WALKUP_KINDS", "WALKUP_PHRASE", "develop", "figure_bass", "material_tones", "note_beats", "octave8", "octoff", "offbeat", "perfect_fifth", "riff", "rolling8",
-           "walking", "walkup_bars"]
+           "twofeel", "walking", "walkup_bars"]

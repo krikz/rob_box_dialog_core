@@ -1,5 +1,5 @@
 {
- "_comment": "Удары паков Renardo робота (0_foxdot_default, 1_pitchglitch_samples) для Style.drum_files (rob_box_project#6884 Б1/П1). Отбор: каталог Штурмана samples_catalog_20261222.json (роль по категории имени файла) + замер полос на 44.1 кГц: хэты — доля 2–8 кГц >= 0.4 (робот играет 16 кГц, выше 8 кГц теряется), клэп/малый — доля 200–8000 Гц >= 0.6 и 500–8000 Гц >= 0.3, постоянная составляющая < 5 % (хэт play('-') клуба `_/hyphen/0_hihat_closed.wav` — 97 % энергии DC, 1.5 % в 2–8 кГц). seconds и rms_db — по звучащей части (до -60 дБ от пика, хвост тишины отрезан), file_seconds — длина файла; rms_db — по всем каналам, как у sample_sonicpi.json. sha1 всех файлов сверены с /opt/rob_box/samples Sound Pi 22.12. style — для какого стиля отобран (справка). На роботе не слушано.",
+ "_comment": "Удары паков Renardo робота (0_foxdot_default, 1_pitchglitch_samples) для Style.drum_files (rob_box_project#6884 Б1/П1). Отбор: каталог Штурмана samples_catalog_20261222.json (роль по категории имени файла) + замер полос на 44.1 кГц: хэты — доля 2–8 кГц >= 0.4 (робот играет 16 кГц, выше 8 кГц теряется), клэп/малый — доля 200–8000 Гц >= 0.6 и 500–8000 Гц >= 0.3, постоянная составляющая < 5 % (хэт play('-') клуба `_/hyphen/0_hihat_closed.wav` — 97 % энергии DC, 1.5 % в 2–8 кГц). seconds и rms_db — по звучащей части (до -60 дБ от пика, хвост тишины отрезан), file_seconds — длина файла; rms_db — по всем каналам, как у sample_sonicpi.json. sha1 всех файлов сверены с /opt/rob_box/samples Sound Pi 22.12. style — для какого стиля отобран (справка). Добавлено 24.12 тем же замером: lo-fi (хэт и три шейкера), джаз (четыре райда и две педали хэта), рок (четыре малых); райд и шейкер — доля 2–8 кГц >= 0.4, как у хэта, педаль хэта — 500–8000 Гц >= 0.4; sha1 сверены 24.12. В какой партии звучит роль — knowledge.DRUM_PART_ROLE. На роботе не слушано.",
  "samples": {
   "fxd_001_hihat_glitchhopclose_apashe": {
    "path": "0_foxdot_default/n/lower/001_HiHat_GlitchHopClose_Apashe.wav",
@@ -56,6 +56,20 @@
    "band_500_2k": 0.0,
    "style": "synthwave",
    "file_seconds": 0.2
+  },
+  "fxd_007_shaker_hs_samulis": {
+   "path": "0_foxdot_default/s/lower/007_Shaker_HS_Samulis.wav",
+   "role": "shaker",
+   "seconds": 0.18,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": 0.0,
+   "rms_db": -23.2,
+   "group": "renardo_shaker",
+   "band_2_8k": 0.58,
+   "band_500_2k": 0.0,
+   "style": "lofi",
+   "file_seconds": 0.201
   },
   "fxd_011_snare_altslap_bossdr220e": {
    "path": "0_foxdot_default/u/upper/011_Snare_AltSlap_BossDR220e.wav",
@@ -155,6 +169,62 @@
    "style": "rave",
    "file_seconds": 0.299
   },
+  "fxd_021_shaker_eggshaker2_totalcult": {
+   "path": "0_foxdot_default/s/lower/021_Shaker_EggShaker2_TotalCult.wav",
+   "role": "shaker",
+   "seconds": 0.285,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": -0.0,
+   "rms_db": -18.2,
+   "group": "renardo_shaker",
+   "band_2_8k": 0.7,
+   "band_500_2k": 0.0,
+   "style": "lofi",
+   "file_seconds": 0.3
+  },
+  "fxd_022_shaker_african1_seventhbeats": {
+   "path": "0_foxdot_default/s/lower/022_Shaker_African1_SeventhBeats.wav",
+   "role": "shaker",
+   "seconds": 0.193,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": -0.0,
+   "rms_db": -20.0,
+   "group": "renardo_shaker",
+   "band_2_8k": 0.72,
+   "band_500_2k": 0.0,
+   "style": "lofi",
+   "file_seconds": 0.193
+  },
+  "fxd_024_snare_rock_kaonaya": {
+   "path": "0_foxdot_default/i/upper/024_Snare_Rock_Kaonaya.wav",
+   "role": "snare",
+   "seconds": 0.399,
+   "channels": 1,
+   "samplerate": 96000,
+   "peak_db": -0.0,
+   "rms_db": -16.2,
+   "group": "renardo_snare",
+   "band_2_8k": 0.37,
+   "band_500_2k": 0.4,
+   "style": "rock",
+   "file_seconds": 0.399
+  },
+  "fxd_025_snare_rocktripjazz": {
+   "path": "0_foxdot_default/i/upper/025_Snare_RockTripjazz.wav",
+   "role": "snare",
+   "seconds": 0.274,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": 0.0,
+   "rms_db": -18.9,
+   "group": "renardo_snare",
+   "band_2_8k": 0.26,
+   "band_500_2k": 0.24,
+   "style": "rock",
+   "file_seconds": 0.3
+  },
   "fxd_026_snap_ssekc1_non": {
    "path": "0_foxdot_default/h/lower/026_Snap_Ssekc1_NoN.wav",
    "role": "clap",
@@ -168,6 +238,34 @@
    "band_500_2k": 0.17,
    "style": "chiptune",
    "file_seconds": 0.259
+  },
+  "fxd_027_snare_rock_deathmetal": {
+   "path": "0_foxdot_default/i/upper/027_Snare_Rock_DeathMetal.wav",
+   "role": "snare",
+   "seconds": 0.243,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": -0.0,
+   "rms_db": -19.2,
+   "group": "renardo_snare",
+   "band_2_8k": 0.42,
+   "band_500_2k": 0.25,
+   "style": "rock",
+   "file_seconds": 0.397
+  },
+  "fxd_029_snare_rock_balloonhead": {
+   "path": "0_foxdot_default/i/upper/029_Snare_Rock_Balloonhead.wav",
+   "role": "snare",
+   "seconds": 0.371,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": -0.0,
+   "rms_db": -24.2,
+   "group": "renardo_snare",
+   "band_2_8k": 0.29,
+   "band_500_2k": 0.6,
+   "style": "rock",
+   "file_seconds": 0.404
   },
   "fxd_030_clap_hard_youngdaddy": {
    "path": "0_foxdot_default/h/upper/030_Clap_Hard_YoungDaddy.wav",
@@ -323,6 +421,34 @@
    "style": "rave",
    "file_seconds": 0.8
   },
+  "fxd_1_ride": {
+   "path": "0_foxdot_default/_/tilde/1_ride.wav",
+   "role": "ride",
+   "seconds": 0.592,
+   "channels": 2,
+   "samplerate": 44100,
+   "peak_db": -10.0,
+   "rms_db": -26.7,
+   "group": "renardo_ride",
+   "band_2_8k": 0.62,
+   "band_500_2k": 0.0,
+   "style": "jazz",
+   "file_seconds": 0.592
+  },
+  "fxd_2_ride": {
+   "path": "0_foxdot_default/_/tilde/2_ride.wav",
+   "role": "ride",
+   "seconds": 0.637,
+   "channels": 1,
+   "samplerate": 48000,
+   "peak_db": -1.1,
+   "rms_db": -20.5,
+   "group": "renardo_ride",
+   "band_2_8k": 0.62,
+   "band_500_2k": 0.0,
+   "style": "jazz",
+   "file_seconds": 0.637
+  },
   "fxd_4_jungle_snare": {
    "path": "0_foxdot_default/i/lower/4_jungle_snare.wav",
    "role": "snare",
@@ -336,6 +462,20 @@
    "band_500_2k": 0.4,
    "style": "dnb",
    "file_seconds": 0.847
+  },
+  "fxd_4_ride": {
+   "path": "0_foxdot_default/_/tilde/4_ride.wav",
+   "role": "ride",
+   "seconds": 0.478,
+   "channels": 2,
+   "samplerate": 44100,
+   "peak_db": 0.0,
+   "rms_db": -21.6,
+   "group": "renardo_ride",
+   "band_2_8k": 0.65,
+   "band_500_2k": 0.01,
+   "style": "jazz",
+   "file_seconds": 0.481
   },
   "fxd_6_jungle_snare": {
    "path": "0_foxdot_default/i/lower/6_jungle_snare.wav",
@@ -379,6 +519,34 @@
    "style": "chiptune",
    "file_seconds": 0.48
   },
+  "pg_001_hihat_foot1_deathmetal": {
+   "path": "1_pitchglitch_samples/_/colon/001_HiHat_Foot1_DeathMetal.wav",
+   "role": "pedal",
+   "seconds": 0.285,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": -0.0,
+   "rms_db": -19.6,
+   "group": "renardo_pedal",
+   "band_2_8k": 0.62,
+   "band_500_2k": 0.03,
+   "style": "jazz",
+   "file_seconds": 0.302
+  },
+  "pg_006_ride_bowshort_veiler": {
+   "path": "1_pitchglitch_samples/_/tilde/006_Ride_BowShort_Veiler.wav",
+   "role": "ride",
+   "seconds": 0.644,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": 0.0,
+   "rms_db": -27.7,
+   "group": "renardo_ride",
+   "band_2_8k": 0.72,
+   "band_500_2k": 0.17,
+   "style": "jazz",
+   "file_seconds": 0.672
+  },
   "pg_007_hihat_closed_sf3007v3": {
    "path": "1_pitchglitch_samples/_/hyphen/007_HiHat_Closed_SF3007V3.wav",
    "role": "hat",
@@ -421,6 +589,20 @@
    "style": "synthwave",
    "file_seconds": 0.201
   },
+  "pg_008_hihat_foot_lightning1024": {
+   "path": "1_pitchglitch_samples/_/colon/008_HiHat_Foot_Lightning1024.wav",
+   "role": "pedal",
+   "seconds": 0.277,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": -0.0,
+   "rms_db": -20.6,
+   "group": "renardo_pedal",
+   "band_2_8k": 0.27,
+   "band_500_2k": 0.18,
+   "style": "jazz",
+   "file_seconds": 0.3
+  },
   "pg_010_hihat_closed_soneproject": {
    "path": "1_pitchglitch_samples/_/hyphen/010_HiHat_Closed_Soneproject.wav",
    "role": "hat",
@@ -462,6 +644,20 @@
    "band_500_2k": 0.04,
    "style": "rave",
    "file_seconds": 0.204
+  },
+  "pg_016_hihat_closed_colomboacoustic": {
+   "path": "1_pitchglitch_samples/_/hyphen/016_HiHat_Closed_ColomboAcoustic.wav",
+   "role": "hat",
+   "seconds": 0.299,
+   "channels": 1,
+   "samplerate": 44100,
+   "peak_db": -0.0,
+   "rms_db": -20.6,
+   "group": "renardo_hat",
+   "band_2_8k": 0.41,
+   "band_500_2k": 0.02,
+   "style": "lofi",
+   "file_seconds": 0.299
   },
   "pg_023_hihat_closed_esentpietellem": {
    "path": "1_pitchglitch_samples/_/hyphen/023_HiHat_Closed_Esentpietellem.wav",
