@@ -67,6 +67,12 @@ def test_bpm_and_kick_come_from_the_window_of_the_set(theme):
             validate(track)
 
 
+@pytest.mark.parametrize("bpm,windows", [(122, {"deep"}), (130, {"club"}), (100, {"club", "deep"})])
+def test_window_follows_the_tempo_named_by_the_person(bpm, windows):
+    """rob_box_project#3845: «122 BPM» у клуба — окно deep; темпа нет ни в одном окне — выбор прежний."""
+    assert {pick_genre(CLUB, (), random.Random(seed), bpm) for seed in range(20)} == windows
+
+
 def test_one_tempo_and_one_window_for_the_whole_set():
     for seed in range(10):
         plan = _plan("космос", seed)

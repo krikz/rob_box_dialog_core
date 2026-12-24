@@ -2708,6 +2708,9 @@ STYLE_WORDS: Mapping[str, str] = {
     # человека в грамматике нет: свинг-ratio выбирает план); «бибоп».
     "джаз": "jazz", "jazz": "jazz", "свинг": "jazz", "swing": "jazz", "бибоп": "jazz", "bebop": "jazz",
 }
+#: Стили, между которыми выбирает один темп, когда человек назвал только его: «130 BPM» — клуб, «174» — драм-н-бейс,
+#: «85» — лоу-фай (``theme.style_at``, rob_box_project#3845). Порядок — предпочтение при равной близости.
+TEMPO_STYLES: Tuple[str, ...] = ("club", "lofi", "synthwave", "rave", "dnb")
 #: Слова фразы человека → окно стиля (``Style.genre_windows``, ADR-0153 S5): основа → окно. Окно применяется, только
 #: если оно есть у стиля сета (``theme.match_window_text``); слов нет — окно выбирает план (``set_plan.pick_genre``).
 WINDOW_WORDS: Mapping[str, str] = {"гранж": "grunge", "grunge": "grunge",
@@ -2738,7 +2741,7 @@ FORM_NAMES: frozenset = frozenset(name for st in STYLES.values() for name in st.
 GENRE_NAMES: frozenset = frozenset(name for st in STYLES.values() for name in st.genre_windows)
 
 __all__ += ["DEFAULT_GENRE", "DEFAULT_STYLE", "DUCK_ROLES", "FORM_NAMES", "GENRE_NAMES", "GenreWindow",
-            "PAD_WIDEN", "REGISTERS", "STYLES", "STYLE_WORDS", "Style", "genre_style", "THEME_SECTION",
+            "PAD_WIDEN", "REGISTERS", "STYLES", "STYLE_WORDS", "Style", "TEMPO_STYLES", "genre_style", "THEME_SECTION",
             "THEME_MAX_BARS", "THEME_REF_NOTES", "THEME_REF_MATCH_MIN", "CLASSIC_REF_MATCH_MIN",
             "CLASSIC_HISTORY_KIT", "KEY_NOTE_WORDS", "KEY_SIGN_WORDS", "KEY_MODE_STEMS", "KEY_TITLE_MODES",
             "CHOOSER_WEIGHTS", "PLAY_COUNT_WINDOW_SEC", "PLAY_HISTORY_LIMIT",
