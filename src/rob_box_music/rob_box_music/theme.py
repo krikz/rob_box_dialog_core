@@ -162,13 +162,14 @@ def style_for(*texts: Optional[str]) -> str:
     return kn.DEFAULT_STYLE
 
 
-def style_at(bpm: float) -> str:
-    """Стиль сета, когда человек назвал только темп: ближайший по темпу окон из ``knowledge.TEMPO_STYLES``."""
-    def far(style: str) -> float:
-        spans = [window.bpm for window in kn.STYLES[style].genre_windows.values()]
+def style_at(bpm: float, style: str = kn.DEFAULT_STYLE) -> str:
+    """Стиль сета, когда человек назвал темп, а стиль — нет: ближайший по темпу окон среди стиля темы ``style`` и
+    ``knowledge.TEMPO_STYLES``; при равной близости — стиль темы."""
+    def far(key: str) -> float:
+        spans = [window.bpm for window in kn.STYLES[key].genre_windows.values()]
         return max(min(lo for lo, _hi in spans) - bpm, bpm - max(hi for _lo, hi in spans), 0)
 
-    return min(kn.TEMPO_STYLES, key=far)
+    return min((style, *kn.TEMPO_STYLES), key=far)
 
 
 def pool_hooks(digest: int, pool_seed: Optional[int] = None) -> Tuple[str, ...]:

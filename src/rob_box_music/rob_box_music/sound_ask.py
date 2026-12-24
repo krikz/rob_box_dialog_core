@@ -58,10 +58,11 @@ _SPAN = rf"(?<![\w.,/])({_NUMBER})(?:[^\S\n]*[-–—][^\S\n]*({_NUMBER}))?(?![\
 _BPM = r"(?:bpm|бпм|би[ -]?пи[ -]?эм)"
 _UNIT = rf"(?:{_BPM}|(?:уд(?:ар\w*|\.)?|бит(?:а|ов)?)\s*(?:в|/)\s*мин\w*)"
 _TEMPO_BEFORE_UNIT = re.compile(rf"{_SPAN}[\s-]*{_UNIT}", re.IGNORECASE)
-_TEMPO_AFTER_UNIT = re.compile(rf"\b{_BPM}\W{{0,4}}{_SPAN}", re.IGNORECASE)
+#: Пробелы после числа — место его слов («темп сто двадцать»): см. :func:`_figures`.
+_TEMPO_AFTER_UNIT = re.compile(rf"\b{_BPM}\W{{0,4}}{_SPAN} *", re.IGNORECASE)
 #: «темп 130», «в темпе около 130»; «темп на 20 процентов выше», «темп держи 90 минут», «темп 90-х» — не темп.
 _TEMPO_WORD = re.compile(rf"\b(?:темп(?:а|у|ом|е)?|tempo)\b\W{{0,3}}(?:[^\W\d]+\W{{1,3}}){{0,2}}?{_SPAN}"
-                         r"(?!-?[^\W\d]|\s*(?:%|проц|мин|час|сек|трек))", re.IGNORECASE)
+                         r"(?!-?[^\W\d]|\s*(?:%|проц|мин|час|сек|трек)) *", re.IGNORECASE)
 
 _ENDING = r"(?:а|е|у|ом|ий|ого|ому|им)?\b"
 _MODE = rf"({'|'.join(sorted(_MODE_WORDS, key=len, reverse=True))}){_ENDING}"
@@ -144,8 +145,8 @@ def _tempos(text: str) -> List["re.Match[str]"]:
 
 
 def _figures(run: "re.Match[str]") -> str:
-    """Числа словами — цифрами: «сто тридцать два» → «132», «сто двадцать сто тридцать» → «120 130»; длина куска та же,
-    чтобы места в тексте не сдвигались."""
+    """Числа словами — цифрами: «сто тридцать два» → «132», «сто двадцать сто тридцать» → отрезок «120-130», «десять сто
+    сорок» → «10 140»; длина куска та же, чтобы места в тексте не сдвигались."""
     numbers: List[int] = []
     low = 0  # меньше этого — следующая часть того же числа
     for word in re.split("[ -]", run.group().lower().replace("ё", "е")):
@@ -155,7 +156,8 @@ def _figures(run: "re.Match[str]") -> str:
         else:
             numbers.append(value)
         low = 100 if value >= 100 else 10 if value >= 20 else 0
-    return " ".join(map(str, numbers)).ljust(len(run.group()))
+    joint = "-" if min(numbers) >= kn.BPM_RANGE[0] else " "
+    return joint.join(map(str, numbers)).ljust(len(run.group()))
 
 
 def _middle(found: "re.Match[str]") -> float:
