@@ -162,6 +162,16 @@ def style_for(*texts: Optional[str]) -> str:
     return kn.DEFAULT_STYLE
 
 
+def style_at(bpm: float, style: str = kn.DEFAULT_STYLE) -> str:
+    """Стиль сета, когда человек назвал темп, а стиль — нет: ближайший по темпу окон среди стиля темы ``style`` и
+    ``knowledge.TEMPO_STYLES``; при равной близости — стиль темы."""
+    def far(key: str) -> float:
+        spans = [window.bpm for window in kn.STYLES[key].genre_windows.values()]
+        return max(min(lo for lo, _hi in spans) - bpm, bpm - max(hi for _lo, hi in spans), 0)
+
+    return min((style, *kn.TEMPO_STYLES), key=far)
+
+
 def pool_hooks(digest: int, pool_seed: Optional[int] = None) -> Tuple[str, ...]:
     """Хуки сета без находок: весь :data:`HOOK_POOL` и :data:`WIDE_POOL_HOOKS` из :data:`WIDE_POOL`, вперемешку —
     по хешу темы и ``pool_seed`` (сид сета: другой сет той же фразы — другие 40; ``None`` — только хеш)."""
@@ -204,4 +214,4 @@ def seeded_profile(theme_text: str, style: str = kn.DEFAULT_STYLE, found: Sequen
 
 __all__ = ["HOOK_POOL", "POOL_HOOKS", "ThemeProfile", "WIDE_POOL", "WIDE_POOL_HOOKS", "pool_hooks", "match_row", "match_style", "match_style_text", "match_window_text",
            "seeded_profile",
-           "style_for", "style_marks"]
+           "style_at", "style_for", "style_marks"]

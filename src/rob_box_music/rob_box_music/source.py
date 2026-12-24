@@ -36,6 +36,7 @@ from typing import Callable, FrozenSet, List, Mapping, Optional, Sequence, Set, 
 from . import knowledge as kn
 from .choice import Choice, ChoiceQuestion, Chooser, Option
 from .set_image import title_work
+from .sound_ask import SoundAsk
 from .theme import match_style_text
 from .works import readable_title
 
@@ -169,6 +170,8 @@ class SourceAsk:
     #: Одна реплика просит и сыграть/сгенерировать названное, и спеть (#4014). Поле в конце: позиционные
     #: ``SourceAsk(...)`` прежних тестов не сдвигаются. Ставит :func:`source_ask`, не промпт.
     cover_and_vocal: bool = False
+    #: Темп и тональность сета, названные человеком (#3845): готовый трек сета — только с ними (:func:`set_cache`).
+    sound: SoundAsk = SoundAsk()
 
     def describe(self) -> str:
         flags = [name for name in ("generated", "vocal", "robot_voice", "fresh", "own", "live") if getattr(self, name)]
@@ -1032,15 +1035,16 @@ def _cache_options(ask: SourceAsk, ctx: SourceContext) -> List[Option]:
 
 def set_cache(ask: SourceAsk, ctx: SourceContext, theme_tags: str = "") -> List[CacheTrack]:
     """Треки кэша для сета (ADR-0158 §2.7): инструментал жанра просьбы (тот же жанр или семья синтеза), не
-    «не нравится», заказанный под тему сета (метка ``theme_tags``, «» — любая тема); давно не игранные первыми, затем
-    свой жанр раньше семьи. Варианты одной задачи — все (соседями их не ставит ``engine.gen.gen_session``)."""
+    «не нравится», заказанный под тему сета (метка ``theme_tags``, «» — любая тема) и в названных человеком темпе и
+    тональности (``ask.sound``); давно не игранные первыми, затем свой жанр раньше семьи. Варианты одной задачи —
+    все (соседями их не ставит ``engine.gen.gen_session``)."""
     def order(track: CacheTrack) -> Tuple[int, float, float]:
         fresh = track.played_ago_h is None or track.played_ago_h >= kn.GEN_FRESH_HOURS
         return (0 if fresh else 1, -(_theme(ask, track) or 0.0),
                 -(track.played_ago_h if track.played_ago_h is not None else 1e9))
 
     usable = [t for t in ctx.cache if t.instrumental and t.kind == "instrumental" and t.rating >= 0
-              and _theme(ask, t) is not None and _ordered_for(theme_tags, t)]
+              and _theme(ask, t) is not None and _ordered_for(theme_tags, t) and ask.sound.fits(t.prompt)]
     return sorted(usable, key=order)
 
 

@@ -21,6 +21,8 @@
 * **Тоника сета** (PR-3d, ось «тоника» ``music_history``): тоника темы, если её не было в последних
   ``TONIC_MEMORY`` треках истории; иначе — выбор сидом (``diversity.weighted_pick``) среди тоник, которых там не
   было.
+* **Названное человеком** (``seeded_plan(ask=…)``, rob_box_project#3845): «BPM 124.5, C major» — темп и тональность сета
+  как есть, вместо выбора сидом; ход тоники стоит: все треки в названной тональности.
 
 Уточнение плана от LLM по JSON-схеме — ``reasoner`` (PR-10): ``reasoner.apply`` меняет ``tracks``, не темп.
 """
@@ -34,6 +36,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import knowledge as kn
 from .diversity import last_opener, opening_order, recent_hooks, recent_values, weighted_pick
+from .sound_ask import SoundAsk
 from .theme import ThemeProfile
 
 #: Шаг тоники между соседними треками: чистая квинта вверх, полутонов.
@@ -72,6 +75,7 @@ class SetPlan:
     #: ``tracks`` — только материал трека 1, остальные — :meth:`material`. None — всё решено в ``tracks``.
     materials: Optional["MaterialQueue"] = field(default=None, repr=False, compare=False)
     written_bpm: int = 0  # темп до правок на ходу (:meth:`at_tempo`); 0 — темп не меняли
+    key_named: bool = field(default=False, repr=False)  # тональность назвал человек: одна на все треки сета
 
     @property
     def song_bpm(self) -> int:
@@ -87,7 +91,9 @@ class SetPlan:
     def track(self, no: int) -> TrackPlan:
         """План трека ``no`` (с 1): из ``tracks`` (поправка LLM, PR-10); за концом сета — волна (одиночный трек
         ``request_music`` и тесты)."""
-        return self.tracks[no - 1] if 1 <= no <= len(self.tracks) else track_plan(no)
+        if 1 <= no <= len(self.tracks):
+            return self.tracks[no - 1]
+        return track_plan(no, key_named=self.key_named)
 
     def material(self, no: int) -> Optional[str]:
         """Материал партитуры трека ``no``: из ``tracks`` или — у ленивого плана — из очереди :attr:`materials` (то
@@ -153,9 +159,10 @@ def root_shift(no: int) -> int:
     return FIFTH * (max(1, no) - 1) % 12
 
 
-def track_plan(no: int, n_tracks: int = 0) -> TrackPlan:
-    """План трека ``no``; ``n_tracks`` — длина сета (дуга :func:`arc_energy`), 0 — волна без конца."""
-    return TrackPlan(no, arc_energy(no, n_tracks) if n_tracks else track_energy(no), root_shift(no))
+def track_plan(no: int, n_tracks: int = 0, key_named: bool = False) -> TrackPlan:
+    """План трека ``no``; ``n_tracks`` — длина сета (дуга :func:`arc_energy`), 0 — волна без конца. ``key_named`` —
+    тональность назвал человек: тоника стоит, хода по квинтам нет."""
+    return TrackPlan(no, arc_energy(no, n_tracks) if n_tracks else track_energy(no), 0 if key_named else root_shift(no))
 
 
 def plan_salt(profile: ThemeProfile) -> str:
@@ -205,11 +212,14 @@ def pick_timbre(style: kn.Style, row: Optional[str], history: Sequence[Mapping],
     return weighted_pick(options, recent, rng)
 
 
-def pick_genre(style: kn.Style, history: Sequence[Mapping], rng: random.Random) -> str:
+def pick_genre(style: kn.Style, history: Sequence[Mapping], rng: random.Random, bpm: Optional[int] = None) -> str:
     """Окно сета: сид + штраф за окна прошлых сетов (``weighted_pick``, ось ``genre``); с прошлым сетом подряд одно
-    окно не повторяется."""
+    окно не повторяется. ``bpm`` — темп, названный человеком: окна с этим темпом, нет таких — любые."""
     recent = recent_genres(history)
     windows = tuple(style.genre_windows)
+    if bpm is not None:
+        windows = tuple(w for w in windows if bpm in range(style.genre_windows[w].bpm[0],
+                                                           style.genre_windows[w].bpm[1] + 1)) or windows
     options = [g for g in windows if not recent or g != recent[0]] or list(windows)
     return weighted_pick(options, recent, rng)
 
@@ -336,12 +346,12 @@ def plan_materials(materials: Sequence[str], n_tracks: int, history: Sequence[Ma
     return tuple(queue.pick(no) for no in range(1, n_tracks + 1))
 
 
-def _material_fit(materials: Mapping[str, object], window: kn.Style, bpm: int,
-                  profile: ThemeProfile, references: Sequence[str] = ()) -> Callable[[str, int], Optional[str]]:
-    """``fit`` для :func:`plan_materials`: ``hook.material_unfit`` с темпом сета, тоникой трека, коридором хука
-    окна и RTTTL-эталонами темы ``references`` — как в ``compose._from_material`` (#3542: материал без главного мотива
-    эталона уступает трек следующему годному, а не RTTTL-хуку). Материал не читается (``materials`` не отдал) — это
-    тоже причина."""
+def _material_fit(materials: Mapping[str, object], window: kn.Style, bpm: int, profile: ThemeProfile,
+                  references: Sequence[str] = (), key_named: bool = False) -> Callable[[str, int], Optional[str]]:
+    """``fit`` для :func:`plan_materials`: ``hook.material_unfit`` с темпом сета, тоникой трека (``key_named`` — одной
+    на сет), коридором хука окна и RTTTL-эталонами темы ``references`` — как в ``compose._from_material`` (#3542:
+    материал без главного мотива эталона уступает трек следующему годному, а не RTTTL-хуку). Материал не читается
+    (``materials`` не отдал) — это тоже причина."""
     from .arrange.compose import hook_register  # compose импортирует set_plan — импорт здесь, не наверху
     from .arrange.hook import material_unfit, motif_references
     register = hook_register(window)
@@ -352,50 +362,67 @@ def _material_fit(materials: Mapping[str, object], window: kn.Style, bpm: int,
             material = materials[material_id]
         except (KeyError, OSError, ValueError) as exc:
             return f"не читается: {type(exc).__name__}: {exc}"
-        root = (profile.root + root_shift(no)) % 12
+        root = (profile.root + (0 if key_named else root_shift(no))) % 12
         return material_unfit(material, bpm, root, profile.mode, register, refs)  # type: ignore[arg-type]
 
     return fit
+
+
+def asked_key(profile: ThemeProfile, ask: SoundAsk) -> Optional[ThemeProfile]:
+    """Профиль в тональности, названной человеком, — в ладу, который стиль играет (:meth:`SoundAsk.key_in`); не
+    названа — ``None``."""
+    key = ask.key_in(kn.STYLES[profile.style].modes)
+    return None if key is None else replace(profile, root=key[0], mode=key[1])
+
+
+def _picked(queue: Optional[MaterialQueue], n_tracks: int, lazy: bool) -> List[Optional[str]]:
+    """Материалы треков плана; ``lazy`` — решён только материал трека 1, остальные — :meth:`SetPlan.material`."""
+    if queue is None:
+        return [None] * n_tracks
+    return [queue.pick(no) if no == 1 or not lazy else None for no in range(1, n_tracks + 1)]
 
 
 def seeded_plan(profile: ThemeProfile, seed: int, n_tracks: int = DEFAULT_TRACKS, set_id: str = "v2",
                 history: Sequence[Mapping] = (), genre: Optional[str] = None,
                 materials: Optional[Mapping[str, object]] = None,
                 rejected: Optional[Dict[str, str]] = None, references: Sequence[str] = (),
-                lazy_materials: bool = False, on_reject: Optional[Callable[[str, str], None]] = None) -> SetPlan:
+                lazy_materials: bool = False, on_reject: Optional[Callable[[str, str], None]] = None,
+                ask: SoundAsk = SoundAsk()) -> SetPlan:
     """План сета мгновенно, без сети и LLM: детерминирован по ``(profile, seed, history)``; ``history`` — строки
     ``music_history`` (свежие первыми). ``n_tracks`` — длина сета: треков в плане столько, сколько сыграет сет.
     ``genre`` — окно, заданное явно (тема, оператор); ``None`` — :func:`pick_genre`. ``materials`` —
     ``{material_id: ScoreMaterial}`` для отбора годных (#3500, :func:`plan_materials`); нет — без отбора;
     ``rejected`` получает ``{material_id: причина}`` негодных; ``references`` — RTTTL ``profile.theme_hooks``
     (эталоны главного мотива, как у ``compose``). ``lazy_materials`` — синхронно решается только материал трека 1,
-    остальные — :meth:`SetPlan.material` при компоновке (M7, #3542); ``on_reject`` — лог отказа в момент решения."""
-    profile = replace(profile, root=set_root(profile, seed, history))
+    остальные — :meth:`SetPlan.material` при компоновке (M7, #3542); ``on_reject`` — лог отказа в момент решения.
+    ``ask`` — темп и тональность, названные человеком: они важнее выбора сидом (#3845)."""
+    named = asked_key(profile, ask)
+    profile = named or replace(profile, root=set_root(profile, seed, history))
     salt = plan_salt(profile)
     base = kn.STYLES[profile.style]
-    genre = pick_genre(base, history, random.Random(f"genre:{seed}:{salt}")) if genre is None else genre
+    genre = pick_genre(base, history, random.Random(f"genre:{seed}:{salt}"), ask.bpm) if genre is None else genre
     window = kn.genre_style(base, genre)
     row = kn.THEMES.get(profile.row) if profile.row else None
-    bpm = plan_bpm(base.genre_windows[genre], seed, salt, row.bpm if row is not None else None,
-                   recent_set_values(history, "bpm"))
+    bpm = ask.bpm or plan_bpm(base.genre_windows[genre], seed, salt, row.bpm if row is not None else None,
+                              recent_set_values(history, "bpm"))
     s_lo, s_hi = window.swing
     swing = round(s_lo + random.Random(f"plan:{seed}:{salt}").random() * (s_hi - s_lo), 3)
     n = max(1, n_tracks)
     kicks = plan_kicks(window, seed, salt, n, history)
-    plans = [track_plan(no, n) for no in range(1, n + 1)]
+    plans = [track_plan(no, n, named is not None) for no in range(1, n + 1)]
     forms = plan_templates(window, seed, salt, [p.energy for p in plans], history)
-    fit = None if materials is None else _material_fit(materials, window, bpm, profile, references)
+    fit = None if materials is None else _material_fit(materials, window, bpm, profile, references, named is not None)
     queue = (MaterialQueue(profile.materials, history, set_id, fit, rejected, on_reject, salt=f"{profile.style}:{seed}")
              if profile.materials else None)
-    picked = [None] * n if queue is None else [queue.pick(no) if no == 1 or not lazy_materials else None
-                                               for no in range(1, n + 1)]
+    picked = _picked(queue, n, lazy_materials)
     tracks = tuple(replace(p, kick=kicks[p.no - 1], template=forms[p.no - 1], material=picked[p.no - 1])
                    for p in plans)
     timbre = pick_timbre(base, profile.row, history, random.Random(f"timbre:{seed}:{salt}"))
-    return SetPlan(set_id, seed, profile, bpm, swing, tracks, genre, timbre, queue if lazy_materials else None)
+    return SetPlan(set_id, seed, profile, bpm, swing, tracks, genre, timbre, queue if lazy_materials else None,
+                   key_named=named is not None)
 
 
-__all__ = ["BPM_NEAR", "DEFAULT_TRACKS", "FIFTH", "MAX_TRACKS", "MaterialQueue", "SetPlan", "TONIC_MEMORY", "TRACK_SECONDS", "TrackPlan", "arc_energy",
-           "pick_genre", "pick_kick",
+__all__ = ["BPM_NEAR", "DEFAULT_TRACKS", "FIFTH", "MAX_TRACKS", "MaterialQueue", "SetPlan", "TONIC_MEMORY",
+           "TRACK_SECONDS", "TrackPlan", "arc_energy", "asked_key", "pick_genre", "pick_kick",
            "pick_template", "pick_timbre", "plan_bpm", "plan_materials", "plan_kicks", "plan_salt", "plan_templates", "recent_genres", "recent_set_values", "root_shift", "seeded_plan",
            "set_root", "set_tracks", "track_energy", "track_plan"]
