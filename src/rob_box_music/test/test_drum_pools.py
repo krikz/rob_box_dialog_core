@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import random
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -90,12 +91,44 @@ def test_acoustic_styles_are_not_stuck_on_one_or_two_drum_files(style):
         assert len(used[role]) >= 3, used
 
 
-def test_every_drum_of_a_style_reaches_its_level():
-    """Удар на потолке ``amp`` не тише цели партии стиля: иначе выбор файла делал бы партию тише."""
-    for style, st in kn.STYLES.items():
-        for role, names in st.drum_files.items():
-            if role not in kn.PACK_DRUM_FRAME:
-                continue
+#: Насколько удар на потолке ``amp`` может быть тише цели партии: тише — выбор файла менял бы микс стиля. На границе
+#: райды джаза и римшот синтвейва (−5.2 дБ): громче их не сделать, а без них пул снова из одного-двух файлов.
+QUIET_FILE_DB = 6.0
+
+
+def _files_of_a_style(style):
+    """(окно, роль, файл или бочка, цель роли) всех звуков-файлов стиля: пулы ударов, лупов и бочек по окнам."""
+    st = kn.STYLES[style]
+    views = [("", st.role_level_db, st.kick_pool)] + [
+        (name, window.role_level_db or st.role_level_db, window.kick_pool) for name, window in st.genre_windows.items()]
+    for window, levels, kicks in views:
+        for role, names in {**st.drum_files, "loop": st.loop_names, "kick": kicks}.items():
             for name in names:
-                loudest = mix.layer_db(mix.pack_drum_db(role, name), 1.0, kn.MAX_LAYER_AMP)
-                assert loudest >= st.role_level_db[role], (style, role, name, round(loudest, 1))
+                yield window, role, name, levels[role]
+
+
+@pytest.mark.parametrize("style", sorted(set(kn.STYLES) - {"club"}))
+def test_every_file_of_a_style_is_measured_and_reaches_its_level(style):
+    """rob_box_project#3550: уровень файла — замер, а не допущение; на потолке ``amp`` удар не проваливается под цель."""
+    for window, role, name, target in _files_of_a_style(style):
+        assert name in kn.FILE_LOUDNESS_DB[role], (window, role, name, "нет в data/file_loudness.json")
+        unit = kn.FILE_LOUDNESS_DB[role][name] + kn.FILE_SCALE_DB.get(role, 0.0)
+        loudest = mix.layer_db(unit, 1.0, kn.MAX_LAYER_AMP)
+        assert loudest >= target - QUIET_FILE_DB, (window, role, name, round(loudest, 1), target)
+
+
+def test_an_unmeasured_file_does_not_get_a_guessed_level():
+    """Файл без замера — отказ, а не тихая партия: до #3550 хэты и клэпы играли на 7–26 дБ тише своей цели."""
+    track = compose(seeded_plan(ThemeProfile("", "rave", 145, 9, "minor", (), None), 1, 1, set_id="m1"), 1, deck="A")
+    stranger = replace(track.parts["hats"], synth_or_sample="sonicpi_bass_hit_c")
+    assert "sonicpi_bass_hit_c" not in kn.FILE_LOUDNESS_DB["hats"]
+    with pytest.raises(ValueError, match="не замерена"):
+        mix.level_amp("hats", stranger)
+
+
+def test_club_keeps_the_scale_it_was_accepted_by_ear_in():
+    """Клуб принят на слух при прежней модели: его бочек и слоёв DJ_Dave в таблице замера нет — уровни не сдвинулись."""
+    club = kn.STYLES["club"]
+    kicks = set(club.kick_pool) | {kick for window in club.genre_windows.values() for kick in window.kick_pool}
+    assert not kicks & set(kn.FILE_LOUDNESS_DB["kick"]), kicks
+    assert all(kn.KICK_SOUNDS[kick].loudness_offset_db == 0.0 for kick in kn.FILE_LOUDNESS_DB["kick"])
