@@ -27,8 +27,9 @@ WET_KEYS = ("echo", "room", "verb")
 
 
 def test_unreadable_synths_from_the_complaint_are_not_theme_leads():
-    """Синты первых трёх стилей 07.10 — вне правила; ``blip`` (chiptune, «ничотак») — внутри."""
-    for synth in ("epiano", "hoover", "supersawlead", "rave", "strangerarp", "kalimba", "rhpiano"):
+    """Синты первых трёх стилей 07.10 — вне правила; ``blip`` (chiptune, «ничотак») — внутри. ``epiano`` с 24.12
+    проходит: с аргументами, которые шлёт Renardo, он без хвоста и ярче (rob_box_project#6884)."""
+    for synth in ("hoover", "supersawlead", "rave", "strangerarp", "kalimba", "rhpiano"):
         assert not kn.theme_lead_ok(synth), synth
     assert kn.theme_lead_ok("blip")
     assert not kn.theme_lead_ok("неизмеренный")  # без замера — не читаемый
@@ -49,7 +50,7 @@ def test_guard_drops_an_unreadable_lead_even_if_a_table_brings_it_back():
     club = kn.STYLES["club"]
     bad = dataclasses.replace(club, timbres={"hard": {**club.timbres["hard"], "lead": ("supersawlead", "pluck")}})
     assert mix.role_palette(bad, "hard", "lead") == ("pluck",)
-    only_bad = dataclasses.replace(club, timbres={"hard": {**club.timbres["hard"], "lead": ("hoover", "epiano")}})
+    only_bad = dataclasses.replace(club, timbres={"hard": {**club.timbres["hard"], "lead": ("hoover", "kalimba")}})
     with pytest.raises(ValueError, match="THEME_LEAD_OK"):
         mix.role_palette(only_bad, "hard", "lead")
     assert mix.role_palette(bad, "hard", "pad") == club.timbres["hard"]["pad"]  # правило темы — только у лида

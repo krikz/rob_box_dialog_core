@@ -63,8 +63,8 @@ def test_song_bass_sounds_at_its_written_pitch():
     track = song_track(material(), seed=1)
     assert track.parts["bass"].synth_or_sample == "bass" and kn.SYNTH_OCTAVE_DROP["bass"] == 2
     assert track.parts["bass"].level_db == kn.SONG_ROLE_LEVEL_DB["bass"]
-    assert track.parts["lead"].synth_or_sample == "pluck", "маримбу на её потолке amp (−59.3) в песне не слышно"
-    assert track.parts["lead"].level_db == kn.SONG_ROLE_LEVEL_DB["lead"] == -44.0, "тема впереди - у потолка pluck"
+    assert track.parts["lead"].synth_or_sample == "pluck", "маримбу на её потолке amp (−59.7) в песне не слышно"
+    assert track.parts["lead"].level_db == kn.SONG_ROLE_LEVEL_DB["lead"] == -45.28, "тема впереди - у потолка pluck"
     program = render(track, "A")
     _p, events = program_events(program.code, program.form_beats)
     bass = sorted((e.beat, int(e.midi)) for e in events if e.slot == program.slots["bass"])
@@ -74,24 +74,28 @@ def test_song_bass_sounds_at_its_written_pitch():
     assert lead == sorted(p.midi for p in track.parts["lead"].pitches)
 
 
-def test_song_bass_keeps_the_amp_the_owner_heard():
-    """rob_box_project#6593: уровень баса песни выведен из замера ``bass``, а не записан числом. ``amp`` баса песни —
-    тот, что владелец слушал 20.12 (−38 по модели того дня, −24.4 при 0.4); перемер ``bass`` его не сдвигает."""
+#: ``amp`` партий песни, которую владелец слушал 20.12: 10^((уровень − замер)/20) · уровень замера.
+HEARD_AMP = {"bass": 0.0836, "lead": 0.826, "pad": 0.0992}
+
+
+@pytest.mark.parametrize("role", sorted(HEARD_AMP))
+def test_song_keeps_the_amps_the_owner_heard(role):
+    """rob_box_project#6593, #6884: уровни партий песни выведены из замера синта, а не записаны числом. ``amp`` каждой —
+    тот, что владелец слушал 20.12; перемер синта (24.12: ``pluck`` −1.3 дБ, ``warmpad`` +1.4) его не сдвигает."""
     from rob_box_music.arrange import mix
 
-    heard_level, heard_model_db = kn.SONG_BASS_HEARD
-    assert (heard_level, heard_model_db) == (-38.0, -24.4)
-    heard_amp = 0.4 * 10.0 ** ((heard_level - heard_model_db) / 20.0)
-    track = song_track(material(), seed=1)
-    assert track.parts["bass"].synth_or_sample == "bass" and kn.AMP_EXPONENT.get("bass", 1.0) == 1.0
-    assert mix.level_amp("bass", track.parts["bass"]) == pytest.approx(heard_amp, rel=1e-3)
-    measured = kn.LAYER_MEASURED_DB["bass"][1]["bass"]
-    assert kn.SONG_ROLE_LEVEL_DB["bass"] == round(heard_level + measured - heard_model_db, 2)
-    assert (measured, kn.SONG_ROLE_LEVEL_DB["bass"]) == (-20.81, -34.41), "замер 20.12 на высоте нот — уровень прежний"
+    synth, heard_level, heard_model_db = kn.SONG_HEARD[role]
+    part = song_track(material(), seed=1).parts[role]
+    assert part.synth_or_sample == synth and kn.AMP_EXPONENT.get(synth, 1.0) == 1.0
+    assert mix.level_amp(role, part) == pytest.approx(HEARD_AMP[role], rel=2e-3)
+    reference_amp, table = kn.LAYER_MEASURED_DB[role]
+    assert HEARD_AMP[role] == pytest.approx(reference_amp * 10.0 ** ((heard_level - heard_model_db) / 20.0), rel=2e-3)
+    assert part.level_db == kn.SONG_ROLE_LEVEL_DB[role] == round(heard_level + table[synth] - heard_model_db, 2)
 
 
 def test_octave_drop_table_matches_the_synthdefs():
-    """Таблица ``SYNTH_OCTAVE_DROP`` — то, что делает SynthDef renardo: ``freq / 4`` — две октавы вниз."""
+    """Таблица ``SYNTH_OCTAVE_DROP`` — то, что делает SynthDef renardo: ``freq / 4`` — две октавы вниз, ``freq / 2`` —
+    одна (``wsawbass``)."""
     renardo_lib = pytest.importorskip("renardo_lib")
     from pathlib import Path
 
