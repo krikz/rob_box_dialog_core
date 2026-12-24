@@ -5177,6 +5177,21 @@ ROUTE_NOTES_PERSON = "route_notes"
 ROUTE_NOTES_READ_TOOL = "memory_search"
 #: Сколько записей о месте код просит у памяти: записи копятся с каждым приездом, тул по умолчанию отдаёт пять.
 ROUTE_NOTES_READ_LIMIT = 10
+#: Запись кода об остановке, когда модель не записала её сама (``turn.note_stop``, ``stop_notes.record``;
+#: rob_box_project#6270): что робот здесь предлагал (поручение по приезде или готовая реплика), что люди ответили и
+#: сколько сделано по цели. Стенд этажа 23.12.2026: модель не записала обе покупки и семь отказов из тринадцати.
+#: Место - первым словом: по нему запись находят при следующем приезде (:data:`ROUTE_NOTES_READ_TOOL`).
+ROUTE_NOTE = "{place}: на {asked} ответили: {words}{done}"
+#: Хвост :data:`ROUTE_NOTE` о сделанном по цели маршрута и глагол вида цели (:data:`GOAL_KINDS`).
+ROUTE_NOTE_DONE = "; {verb} {count}{item}"
+ROUTE_NOTE_VERBS: Mapping[str, str] = MappingProxyType({"sell": "продано", "give": "роздано", "ask": "опрошено"})
+#: Сколько знаков одной цитаты и всех слов людей вместе идёт в запись: разговор на остановке - до
+#: :data:`STOP_TALK_REPLIES_MAX` реплик, а записей о месте модель читает до :data:`ROUTE_NOTES_READ_LIMIT` разом.
+ROUTE_NOTE_QUOTE_MAX_CHARS = 100
+ROUTE_NOTE_WORDS_MAX_CHARS = 300
+#: Молчание модели (:data:`PASSED`), после которого слова в запись не идут: они были не роботу или их не разобрать.
+#: ``nothing_to_say`` - ответ по делу («Нет, спасибо.»), на который нечего добавить: он в записи нужен.
+ROUTE_NOTE_SKIPS_PASSED: Tuple[str, ...] = ("not_addressed", "unclear")
 PERFORM_KINDS: Tuple[str, ...] = ("rap", "song", "tale", "poem")
 PERFORM_BACKINGS: Tuple[str, ...] = ("beat", "calm", "none")
 #: Подложка выступления по виду (решение Шифу 28.10: «на сказку необязательно музыку включать», «на анекдот
@@ -6103,7 +6118,8 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " bought, who refused and why, who was rude) → `memory_save` with the place and the person in the"
                " fact, in the turn you learn it (an answer there is such a turn) — only what has already happened,"
                " not what you are going to do («доложу начальнику» is not"
-               " «доложено»: the next stop reads the note). About someone the camera sees, put the id of their"
+               " «доложено»: the next stop reads the note); in the arrival turn nobody has answered you yet, so"
+               " there is no purchase or refusal to write. About someone the camera sees, put the id of their"
                " face from `faces` in `about` (the name or nickname stays in the fact): the note then lands on"
                " that person too and comes back in their `notes` when you meet them again. The notes are"
                " experience, not a ban: the task still stands for everyone there."),

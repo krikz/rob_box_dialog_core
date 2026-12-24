@@ -103,6 +103,7 @@ from rob_box_dialog import speech_show
 from rob_box_dialog.voice_warmth import no_warm_voices
 from rob_box_dialog import state_claim
 from rob_box_dialog import stop_move
+from rob_box_dialog import stop_notes
 from rob_box_dialog import stop_talk
 from rob_box_dialog import theme_switch
 from rob_box_dialog import phrases
@@ -375,6 +376,9 @@ class _Turn:
     #: Вереница, при которой идёт ход кода (поручение на остановке, «куда ещё», продолжение просьбы или задания):
     #: погасла она - ходу больше нечего исполнять и говорить (:func:`_outdated`), хотя эпоха сессии прежняя.
     chain: Optional["ChainRun"] = field(default=None, repr=False, compare=False)
+    #: Чем модель промолчала в этом ходе (``Command.passed``, :func:`close_passed`); не молчала - ``""``. По нему
+    #: вереница решает, были ли слова человека на остановке роботу (:func:`keep_words`).
+    passed: str = ""
 
 
 def picked_heard(addressed: Addressed) -> Tuple[Tuple[str, str], ...]:
@@ -2604,7 +2608,7 @@ def unsaid_trips(turn: _Turn, results: Sequence[ActionResult]) -> Sequence[Actio
 def close_passed(engine: "TurnEngine", turn: _Turn, cmd: Command) -> None:
     """Модель выбрала промолчать (``passed``). Решение Шифу 22.10: на адресованную реплику (вейк, окно ответа,
     Telegram) молчать нельзя — код мычит; ``passed`` из бэклога (подхват накопленного) — тихо."""
-    turn.reason = "passed"
+    turn.reason, turn.passed = "passed", cmd.passed or ""
     engine._log.info(f"{LOG_MARK} passed={cmd.passed} addressed={not may_pass(turn)}")
     if voices_passed(may_pass(turn), engine.session.snapshot):
         engine._say(turn, engine._pick(kn.PASSED_ADDRESSED_PHRASE))
@@ -3016,6 +3020,9 @@ class ChainRun:
     #: Номера шагов, что вереница проехала мимо - цель уже выполнена (:func:`passes_by`): в исходы шагов они не входят,
     #: а в ``statuses`` события ``end`` встают на свои места (:func:`end_statuses`).
     met: Tuple[int, ...] = ()
+    #: Остановка, на которой вереница стоит, и слова людей там, которых нет в записной книжке маршрута
+    #: (:func:`keep_words`): при отъезде их записывает код (:func:`note_stop`). В дороге - пустая.
+    notes: stop_notes.StopNotes = stop_notes.StopNotes()
 
 
 def steer_chains(engine: "TurnEngine", kind: str, old: int, new: int) -> None:
@@ -3117,16 +3124,19 @@ async def run_chain(engine: "TurnEngine", chain_run: ChainRun, chain: action_cha
 async def chain_step(engine: "TurnEngine", chain_run: ChainRun, chain: action_chain.Chain, k: int,
                      snap: SessionSnapshot) -> "action_chain.StepOutcome":
     """Шаг ``k`` вереницы (:func:`run_chain`): исход владельца, а приехал - реплика остановки (:func:`say_at_stop`),
-    поручение по приезде (:func:`brief_at_stop`) и разговор (:func:`talk_at_stop`); место, где робот что-то делал, -
-    в места вереницы (:func:`visit`); событие ``step``."""
+    поручение по приезде (:func:`brief_at_stop`) и разговор (:func:`talk_at_stop`); что люди там ответили - в
+    записную книжку маршрута (:func:`note_stop`); место, где робот что-то делал, - в места вереницы
+    (:func:`visit`); событие ``step``."""
     turn, step = chain_run.turn, chain.steps[k]
     outcome = await _run_step(engine, chain_run, chain, step, replace(snap, epoch=turn.epoch), f"{turn.turn_id}/c{k}")
     cut = _halted(engine, chain_run)
     arrived = outcome.status == "done" and not cut
     place = stop_place(chain, k)
+    chain_run.notes = stop_notes.opened(place if arrived else "", chain_run.done)
     said = await say_at_stop(engine, chain_run, step) if arrived else ()
     told = await brief_at_stop(engine, chain_run, step, place) if arrived else ()
     await talk_at_stop(engine, chain_run, told or asked_at_stop(step, said))
+    await note_stop(engine, chain_run, step, f"{turn.turn_id}/n{k}")
     visit(chain_run, step, arrived, place)
     chain_event(engine, turn, "step", n=k + 1, tool=step.call.tool, place=action_chain.step_label(step.call),
                 status=outcome.status)
@@ -3207,6 +3217,51 @@ async def recall_place(engine: "TurnEngine", turn: _Turn, step: "action_chain.St
     if place and kn.ROUTE_NOTES_READ_TOOL in tools_for(agent_spec(snap.agent), snap.owners):
         asked = MappingProxyType({"query": place, "limit": kn.ROUTE_NOTES_READ_LIMIT})
         await engine._execute(turn, (ToolCall(kn.ROUTE_NOTES_READ_TOOL, asked),), snap)
+
+
+def keep_words(engine: "TurnEngine", chain_run: ChainRun, turn: _Turn) -> None:
+    """Слова человека на остановке ``chain_run`` (ход ``turn`` кончился, :func:`heard_by_chains`) - в её записи
+    (``ChainRun.notes``). Модель в этом ходе записала сама (:func:`route_note_written`) - сказанное до сих пор в
+    книжке уже есть. Не слова на остановке: реплика из чата, команда Tier-1 («стой» - модель не звали) и то, на что
+    модель промолчала, потому что сказано не роботу или не разобрать (``knowledge.ROUTE_NOTE_SKIPS_PASSED``)."""
+    if turn.source not in (VOICE, kn.STOP_REPLY_SOURCE) or not turn.llm_calls:
+        return
+    if route_note_written(engine, turn):
+        chain_run.notes = stop_notes.written(chain_run.notes, chain_run.done)
+    elif turn.passed not in kn.ROUTE_NOTE_SKIPS_PASSED:
+        chain_run.notes = stop_notes.heard(chain_run.notes, turn.text)
+
+
+def route_note_written(engine: "TurnEngine", turn: _Turn) -> bool:
+    """Модель в ходе ``turn`` сама записала в книжку маршрута: ``memory_save`` её владельца со статусом ``done``.
+    Память отказала или факт ушёл собеседнику сессии (ход с вейком) - в книжке записи нет."""
+    return any(entry.owner == kn.ROUTE_NOTES_PERSON and entry.content.get("tool") == kn.MEMORY_SAVE_TOOL
+               and entry.content.get("status") == "done" for entry in results_of(engine.log, turn.turn_id))
+
+
+async def note_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action_chain.Step", ref: str) -> None:
+    """Отъезд с остановки: чего люди там ответили, а модель не записала (:func:`keep_words`), пишет код
+    (rob_box_project#6270; слово владельца 14.12.2026: «положить память об успешных продажах, кто что говорил и кто
+    хамил»). Один факт на остановку (``stop_notes.record``) владельцу книжки ``knowledge.ROUTE_NOTES_PERSON``; у
+    агента или продукта без тула памяти записи нет. Вслух код об этом не говорит, и срок у записи свой, а не остаток
+    срока вереницы: память отказала или не успела - строка журнала, и маршрут едет дальше. Вереницу погасили -
+    сказанное до стопа записано. ``ref`` - ``turn_id`` запроса."""
+    turn, notes, chain_run.notes = chain_run.turn, chain_run.notes, stop_notes.StopNotes()
+    snap = replace(engine.session.snapshot, speaker=ROUTE_NOTES_OWNER)
+    fact = stop_notes.record(notes, step.call.then or step.call.say or "", chain_run.goal, chain_run.done)
+    if not fact or kn.MEMORY_SAVE_TOOL not in tools_for(agent_spec(snap.agent), snap.owners):
+        return
+    call = fact_dictation.save_call(fact)
+    run = execute_for_speaker(engine._ports, (call,), snap, snap, ref, engine._log)
+    try:
+        [result] = await TurnDeadline(action_term((call,)), clock=engine._clock).wait(run, "actions")
+    except DeadlineExpired:
+        engine._log.warning(f"{LOG_MARK} вереница: запись об остановке не успела за срок «{fact}» ref={ref}")
+        return
+    engine.log.result(turn.turn_id, result, memory.memory_owner(snap))
+    engine._event("action", turn, data=action_data(call, result))
+    engine._log.info(f"{LOG_MARK} вереница: запись об остановке - {result.status}"
+                     f"{f' ({result.reason})' if result.reason else ''} «{fact}» ref={ref}")
 
 
 def stop_note(step: "action_chain.Step", place: Optional[str] = None) -> str:
@@ -3320,8 +3375,9 @@ async def heard_by_chains(engine: "TurnEngine", turn: _Turn, work: Awaitable[Non
     ждёт ответа (:func:`reply_at_stop`), по счётчикам ``ChainRun.begun``/``ended`` видит, что ход начался и кончился,
     а по ``answered`` - что робот в нём сказал. Кадр окна ответа ход снимает сам: вторая фраза подряд - не второй
     ответ, робот ещё не сказал своё на первую. Считаются все ходы людей (и с вейком): пока с роботом говорят, он не
-    уезжает."""
+    уезжает. Сказанное, пока вереница стоит на остановке, - в её записи (:func:`keep_words`)."""
     chain_runs = tuple(engine.chains.values())
+    at_stop = tuple(run for run in chain_runs if run.notes.place)  # сказано на остановке, а не в дороге
     engine.session.pop_scene(kn.STOP_TALK_SCENE)
     for chain_run in chain_runs:
         chain_run.begun += 1
@@ -3334,6 +3390,8 @@ async def heard_by_chains(engine: "TurnEngine", turn: _Turn, work: Awaitable[Non
         for chain_run in chain_runs:
             chain_run.ended, chain_run.answered = chain_run.ended + 1, tuple(turn.said)
             count_goal(engine, chain_run, turn)  # «давайте две» на остановке - +2 к цели (#6270)
+            if chain_run in at_stop:
+                keep_words(engine, chain_run, turn)
 
 
 def stop_speech_over(state: str, waited_s: float, sounded_s: float, chars: int) -> bool:

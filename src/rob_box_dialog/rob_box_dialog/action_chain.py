@@ -98,11 +98,15 @@ def step_label(call: "ToolCall") -> str:
 
 
 def quoted(call: "ToolCall") -> str:
-    """Цитата слов шага озвучки: «Купите слона!»; длиннее ``CHAIN_LABEL_MAX_CHARS`` - начало целыми словами и «…»;
-    слов нет - ``""``."""
-    text = " ".join(str(call.args.get("text") or "").split())
-    if len(text) > kn.CHAIN_LABEL_MAX_CHARS:
-        head = text[:kn.CHAIN_LABEL_MAX_CHARS]
+    """Цитата слов шага озвучки (:func:`quote`): «Купите слона!»; слов нет - ``""``."""
+    return quote(str(call.args.get("text") or ""), kn.CHAIN_LABEL_MAX_CHARS)
+
+
+def quote(text: str, limit: int) -> str:
+    """Цитата «…»: слова длиннее ``limit`` - начало целыми словами и «…»; слов нет - ``""``."""
+    text = " ".join(text.split())
+    if len(text) > limit:
+        head = text[:limit]
         text = (head.rsplit(" ", 1)[0] if " " in head else head).rstrip(" ,.;:!?—-") + "…"
     return f"«{text}»" if text else ""
 
@@ -410,6 +414,7 @@ __all__ = [
     "past_term",
     "plan",
     "plan_claims",
+    "quote",
     "quoted",
     "runs_as_chain",
     "speaks_at_stops",
