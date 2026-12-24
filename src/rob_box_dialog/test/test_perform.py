@@ -536,6 +536,145 @@ def test_4085_person_track_replacing_the_beat_is_not_stopped_at_the_end():
     assert [e.synced for e in sim.events("segment_started")][2:] == [False] * 4
 
 
+# --- человек заказал песню или пьесу посреди чтения: чтение уступает -----------------------------------------------
+
+def ordered(sim, track, content="", **fields):
+    """Событие плеера: на деке музыка человека. ``content`` - песня с голосом, названная пьеса или фон (поля нет)."""
+    base = {"bpm": 176.0, "beat_at": sim.t, "bar_beats": 4, "ts": sim.t, **fields}
+    sim.music_event("started", track, {**base, **({"content": content} if content else {})})
+
+
+def reading(backing="beat", no=2, **kw):
+    """Чтение, у которого звучит сегмент ``no``."""
+    sim = Sim(rap(backing), **kw)
+    sim.start()
+    sim.run(200, stop=lambda: sim.active_no() == no)
+    return sim
+
+
+@pytest.mark.parametrize("backing", ["beat", "none"])
+def test_a_song_ordered_over_the_reading_silences_it_at_once(backing):
+    """Живой 24.12 12:53:17: рэп под свой бит, «робот хором спой эту песню» - хор запел, а рэп читался поверх него ещё
+    15 с. Два голоса разом не разобрать: чтение замолкает сразу, с середины предложения; чужую песню не снимает."""
+    sim = reading(backing)
+    sim.run(1.0)
+    sang_at = sim.t
+    ordered(sim, "gen_05bf5fe1", kn.MUSIC_SONG)
+    assert sim.block.ended and sim.block.end_reason == "stopped"
+    sim.run(300)
+    last = sim.segments_heard()[-1]
+    assert last.text == SEGS[1] and last.outcome == "cancelled" and last.spoken_chars < SEGS[1].index(".")
+    assert last.end == pytest.approx(sang_at + LATENCY_MS / 1000.0)
+    assert sim.music_stops() == [] and len(sim.events("block_end")) == 1
+    assert any("заиграла песня gen_05bf5fe1 — чтение уступает" in line for line in sim.logs)
+
+
+def test_a_song_over_a_reading_whose_beat_is_on_its_way_takes_that_beat_off_by_its_id():
+    """Бит ещё просили, а запела песня человека: чтения не будет, поздний бит снимается по id, песня остаётся."""
+    sim = Sim(rap(), music=("silent",))
+    sim.start()
+    sim.run(1.0)
+    ordered(sim, "choir", kn.MUSIC_SONG)
+    assert sim.block.ended and sim.music_stops() == [] and sim.segments_heard() == []
+    sim.backing_outcome("started", "our-beat", {"bpm": 120, "beat_at": sim.t, "bar_beats": 4})
+    sim.run(300)
+    assert sim.music_stops() == [MusicStop("now", "backing_late", "our-beat")] and sim.segments_heard() == []
+
+
+def test_a_piece_that_took_our_beat_lets_the_sentence_finish_and_no_more():
+    """Живой 21.12 09:18:03: рэп под свой бит, «робот я имел ввиду возьми продиджи произведение» - пьеса заиграла вместо
+    бита, а рэп читался поверх неё ещё 40 с. Начатое предложение досказывается, дальше - только пьеса."""
+    sim = reading()
+    sim.run(1.0)
+    ordered(sim, "classic:firestar:A", kn.MUSIC_PIECE)
+    assert not sim.block.ended and sim.block.phase == "stopping"
+    sim.run(300)
+    last = sim.segments_heard()[-1]
+    assert last.text == SEGS[1] and last.outcome == "cancelled"
+    assert last.spoken_chars == SEGS[1].index(".") + 1
+    assert sim.block.end_reason == "stopped" and sim.music_stops() == []
+    assert any("заиграла пьеса classic:firestar:A — чтение уступает" in line for line in sim.logs)
+
+
+@pytest.mark.parametrize("backing, content", [("beat", ""), ("none", ""), ("none", kn.MUSIC_PIECE)])
+def test_background_music_and_a_piece_under_a_beatless_reading_do_not_silence_it(backing, content):
+    """Бит, трек под настроение и сет - фон: читаем поверх. Пьеса без своего бита у чтения - тоже подклад («почитай
+    стих под Лунную»)."""
+    sim = reading(backing)
+    ordered(sim, "person", content)
+    sim.run(300)
+    assert sim.block.end_reason == "done" and [h.text for h in sim.segments_heard()] == list(SEGS)
+    assert all(h.outcome == "finished" for h in sim.segments_heard()) and sim.music_stops() == []
+
+
+def test_music_that_started_before_the_reading_is_what_it_reads_over():
+    """«Агитируй толпу под Калинку-Малинку» (решение Шифу 28.10): песню и чтение заказала одна команда, песня встала
+    раньше чтения, а событие плеера дошло уже до блока. Чтение идёт поверх неё."""
+    sim = Sim(rap(backing="none"))
+    sim.start()
+    ordered(sim, "kalinka", kn.MUSIC_SONG, ts=sim.t - 0.2)
+    sim.run(300)
+    assert sim.block.end_reason == "done" and [h.text for h in sim.segments_heard()] == list(SEGS)
+
+
+def test_a_song_event_without_its_time_counts_as_ordered_now():
+    sim = reading("none")
+    ordered(sim, "choir", kn.MUSIC_SONG, ts=None)
+    assert sim.block.ended and sim.block.end_reason == "stopped"
+
+
+@pytest.mark.parametrize("content", [kn.MUSIC_SONG, kn.MUSIC_PIECE])
+def test_while_the_person_is_asked_about_the_playing_music_no_song_cancels_the_reading(content):
+    """«Сейчас играет X, выключить и зачитать?» - решает ответ человека, а не следующая песня."""
+    sim = Sim(song())
+    sim.start(playing="Existing Song")
+    sim.run(1.0)
+    ordered(sim, "next", content)
+    assert sim.block.backing.state == "asking" and not sim.block.ended
+    sim.apply(sim.block.answer(False, sim.t))
+    sim.run(300)
+    assert sim.block.end_reason == "done" and [h.text for h in sim.segments_heard()] == list(SEGS)
+
+
+def test_our_own_beat_is_never_the_song_that_silences_the_reading():
+    sim = reading()
+    ordered(sim, "trk1", kn.MUSIC_SONG)
+    sim.run(300)
+    assert sim.block.end_reason == "done" and sim.music_stops() == [MusicStop("bar", "perform_end", "trk1")]
+
+
+def test_only_a_started_track_silences_the_reading():
+    """Поле ``content`` есть и у других событий трека (``finished`` песни, что пела до чтения)."""
+    sim = reading("none")
+    sim.music_event("finished", "choir", {"content": kn.MUSIC_SONG, "ts": sim.t})
+    sim.run(300)
+    assert sim.block.end_reason == "done"
+
+
+def test_a_song_after_enough_cuts_the_sentence_and_a_piece_lets_it_finish():
+    """«Хватит» уже сказано, предложение досказывается: песня обрывает и его, пьеса - нет; конец выступления один."""
+    for content, outcome in ((kn.MUSIC_SONG, "cut"), (kn.MUSIC_PIECE, "sentence")):
+        sim = reading()
+        sim.run(1.0)
+        sim.apply(sim.block.stop(sim.t))
+        cancels = sum(isinstance(effect, Cancel) for _, effect in sim.effects)
+        ordered(sim, "person", content)
+        again = sum(isinstance(effect, Cancel) for _, effect in sim.effects) - cancels
+        sim.run(300)
+        whole = sim.segments_heard()[-1].spoken_chars == SEGS[1].index(".") + 1
+        assert (whole, again) == ((True, 0) if outcome == "sentence" else (False, 1)), content
+        assert len(sim.events("block_end")) == 1 and sim.block.end_reason == "stopped" and sim.music_stops() == []
+
+
+def test_a_song_after_the_reading_has_ended_changes_nothing():
+    sim = reading("none")
+    ordered(sim, "choir", kn.MUSIC_SONG)
+    effects, logs = len(sim.effects), len(sim.logs)
+    ordered(sim, "choir", kn.MUSIC_SONG)
+    ordered(sim, "next", kn.MUSIC_PIECE)
+    assert (len(sim.effects), len(sim.logs)) == (effects, logs)
+
+
 # --- подложка: продление и конец -----------------------------------------------------------------------------------
 
 def test_nearly_finished_extends_the_backing_when_speech_is_longer():
