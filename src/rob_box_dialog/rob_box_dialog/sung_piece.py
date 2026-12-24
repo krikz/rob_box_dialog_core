@@ -21,10 +21,10 @@ from rob_box_dialog.words import name_tokens, without_forms
 
 #: Глаголы, которыми просят только музыку. «Включи свет и спой» - не о пьесе, поэтому остальные глаголы игры отдельно.
 SUNG_MUSIC_VERBS: FrozenSet[str] = frozenset((*PLAY_FORMS, "играй", "играйте"))
+#: Тоже только о музыке, но названа вещь или стиль, решает уже название: «сгенерируй калинку и спой».
+SUNG_MAKE_VERBS: FrozenSet[str] = frozenset(("сгенерируй", "сгенерируйте", "сгенерировать"))
 #: Глаголы, которыми просят сыграть. «Сочини», «запиши», «сделай» - заказ новой песни, у неё нот в библиотеке нет.
-SUNG_PLAY_VERBS: FrozenSet[str] = SUNG_MUSIC_VERBS | frozenset(
-    (*kn.PLAY_VERBS, "сгенерируй", "сгенерируйте", "сгенерировать")
-)
+SUNG_PLAY_VERBS: FrozenSet[str] = SUNG_MUSIC_VERBS | SUNG_MAKE_VERBS | frozenset(kn.PLAY_VERBS)
 #: Обращение и вежливость до первого глагола: «робот, а можешь нам сыграть калинку и спеть».
 SUNG_LEADS: FrozenSet[str] = CHOIR_CALL_WORDS | frozenset(
     (
@@ -100,7 +100,7 @@ class SungPiece(NamedTuple):
     @property
     def only_music(self) -> bool:
         """Глаголом просят только музыку: «сыграй», но не «включи … и спой» - там вещь ещё надо узнать."""
-        return self.verb in SUNG_MUSIC_VERBS
+        return self.verb in SUNG_MUSIC_VERBS or self.verb in SUNG_MAKE_VERBS
 
 
 def sung_piece(text: str) -> Optional[SungPiece]:

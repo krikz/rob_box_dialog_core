@@ -70,7 +70,7 @@ def test_the_verb_says_whether_only_music_is_asked():
     light = sung_piece("включи свет и спой")
     assert (light.name, light.order, light.only_music) == ("свет", "включи свет", False)
     cover = sung_piece("сгенерируй running up that hill и спой женским голосом")
-    assert (cover.name, cover.order, cover.only_music) == ("running up that hill", "сыграй running up that hill", False)
+    assert (cover.name, cover.order, cover.only_music) == ("running up that hill", "сыграй running up that hill", True)
 
 
 @pytest.mark.parametrize(
