@@ -22,9 +22,10 @@
    или авторов несколько — права ничьи (``SpeakerRef`` без ``person_ref``): память одного человека другому
    код не подставляет (память Саши не уйдёт Борису без признака).
 3. Модель видит обоих: раздел снимка ``backlog_pickup`` (:func:`pickup_section`) — у каждой фразы автор (имя,
-   кличка, «голос без имени» или «незнакомый голос»), уверенность (``certainty``, ``score``) и текст; отдельно —
-   инициатор с уверенностью; ``same_person`` — один ли это человек по данным кода; ``memory_of`` — чья память у хода
-   (решение кода из п. 1–2). Кому отвечать (автору или инициатору, который просит за него) решает модель.
+   «голос без имени» или «незнакомый голос»; кличка — отдельно, под ``about_only``), уверенность (``certainty``,
+   ``score``) и текст; отдельно — инициатор с уверенностью; ``same_person`` — один ли это человек по данным
+   кода; ``memory_of`` — чья память у хода (решение кода из п. 1–2). Кому отвечать (автору или инициатору,
+   который просит за него) решает модель.
 
 **Последствия.** ``speaker`` снимка подхвата — собеседник по правам (автор), а не тот, кто сказал «Робот»; спорный
 вейк больше не закрывает память уверенного автора. Инициатор — сессия на начало хода: если биометрия вейка опоздала
@@ -46,6 +47,7 @@ from rob_box_core.speaker_wire import (
     NAME_UNKNOWN,
 )
 from rob_box_dialog import knowledge as kn
+from rob_box_dialog.about_only import about_only, nickname_of
 from rob_box_dialog.session import SessionSnapshot, SpeakerRef
 
 #: Раздел снимка хода подхвата (``knowledge.CONTEXT_SECTIONS``).
@@ -89,7 +91,7 @@ def phrase_author(label: Mapping[str, Any]) -> Optional[SpeakerRef]:
     named = certainty == NAME_CONFIRMED
     return SpeakerRef(person_ref=person, name=str(speaker.get("name") or "") or None if named else None,
                       name_state=NAME_CONFIRMED if named else NAME_UNKNOWN,
-                      channels=tuple(speaker.get("channels") or ("voice",)))
+                      channels=tuple(speaker.get("channels") or ("voice",)), epithet=nickname_of(speaker))
 
 
 def by_caller(picked: Sequence[Mapping[str, Any]]) -> bool:
@@ -153,16 +155,16 @@ def who(ref: Optional[SpeakerRef]) -> str:
 
 
 def _phrase(label: Mapping[str, Any], author_label: str) -> Dict[str, Any]:
-    """Фраза подхвата в разделе: автор, его профиль и уверенность, кличка (если есть), текст, возраст."""
+    """Фраза подхвата в разделе: автор, его профиль и уверенность, кличка (``about_only``, если есть), текст,
+    возраст."""
     speaker = label.get("speaker") or {}
     out: Dict[str, Any] = {"author": author_label, "speaker_id": label.get("speaker_id") or NAME_UNKNOWN,
                            "certainty": phrase_certainty(speaker)}
     score = speaker.get("score") if speaker.get("identified") else speaker.get("candidate_score")
     if score is not None:
         out["score"] = score
-    if speaker.get("epithet"):
-        out["epithet"] = speaker["epithet"]
-    return {**out, "text": str(label.get("text") or ""), "age_s": label.get("age_s")}
+    return {**out, **about_only(nickname_of(speaker)), "text": str(label.get("text") or ""),
+            "age_s": label.get("age_s")}
 
 
 def _same_person(picked: Sequence[Mapping[str, Any]], initiator: Optional[SpeakerRef]) -> Optional[bool]:

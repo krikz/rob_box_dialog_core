@@ -8,7 +8,9 @@
 * приход (:data:`VISIT`) — голос из снимка сессии (``SessionChanged`` ``set_speaker``; имя — только уверенное,
   ``speaker_adapter.speaker_block``: гипотеза и спор голоса — без имени, A30) и встреча лицом (``meeting``). Тот же
   человек в пределах ``knowledge.SHIFT_VISIT_GAP_S`` — продолжение прихода (``until`` — когда видели последний раз).
-  Все голоса без подтверждённого имени одного канала — одно «появление» (ключ ``?voice``), а не число людей;
+  Человек без имени записан под кличкой профиля (ADR-0164 §4.1): другим робот рассказывает о нём по ней, самому ему —
+  нет (:func:`_own_unnamed`). Назвался или кличка сменилась — прежние записи профиля (``refs``) переходят на новое
+  имя. Все голоса без имени и клички одного канала — одно «появление» (ключ ``?voice``), а не число людей;
 * музыка (:data:`TRACK`) — снимок владельца плеера (``/voice/music/state``): название, источник, как кончилось — по
   правилу ``music_state.MusicStateMemory`` (``last_ended``: доиграл / остановлен / сменён), второго правила нет.
   Название и источник уточняет повторный снимок того же трека (имя мелодии сета приходит после старта);
@@ -37,12 +39,14 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Sequence, TypeVar
+from typing import Any, Callable, Deque, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypeVar
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
+from rob_box_dialog.about_only import about_only, nickname_of
 from rob_box_dialog.music_state import UNNAMED_TRACK
 from rob_box_dialog.respond import ActionResult, asks, failed
+from rob_box_dialog.session import SpeakerRef
 from rob_box_dialog.speaker_adapter import speaker_block
 from rob_box_dialog.turn_log import PERFORM_TOOL
 from rob_box_dialog.words import has_form, has_word, without_forms
@@ -80,6 +84,8 @@ class ShiftEvent:
     status: str = ""  # ACTION/PERFORM: статус исхода; TRACK/SILENCE: ONGOING или как кончилось
     detail: str = ""  # VISIT: каналы через запятую; TRACK: источник; ACTION: причина
     verdict: str = ""  # ACTION: исход по правилу ``respond`` (:func:`verdict`)
+    nickname: str = ""  # VISIT: кличка человека без имени — рассказать о нём другим (``about_only``)
+    refs: Tuple[str, ...] = ()  # VISIT: профили человека с именем или кличкой (:func:`_profile`)
 
 
 def verdict(result: ActionResult) -> str:
@@ -137,14 +143,16 @@ class ShiftLog:
         snap = change.snapshot
         with self._lock:
             if change.change == "set_speaker" and snap.speaker is not None:
-                self._seen(speaker_block(snap.speaker)["name"], VOICE)
+                heard = speaker_block(snap.speaker)
+                self._seen(heard["name"], VOICE, nickname_of(heard), snap.speaker.person_ref or "")
             self._silence(snap.top("Silence") is not None)
 
     @_quiet
-    def seen(self, name: Optional[str], via: str = VOICE) -> None:
-        """Человек замечен каналом ``via`` (голос, лицо): имя — только уверенное, ``None`` — без подтверждённого имени.
-        Тот же человек после паузы меньше ``SHIFT_VISIT_GAP_S`` — продолжение прихода, иначе — новый приход."""
-        self._seen(name, via)
+    def seen(self, name: Optional[str], via: str = VOICE, nickname: str = "", ref: str = "") -> None:
+        """Человек замечен каналом ``via`` (голос, лицо): имя — только уверенное, ``None`` — без подтверждённого имени;
+        тогда ``nickname`` — кличка его профиля, если есть. ``ref`` — id профиля в канале. Тот же человек после паузы
+        меньше ``SHIFT_VISIT_GAP_S`` — продолжение прихода, иначе — новый приход."""
+        self._seen(name, via, nickname, ref)
 
     @_quiet
     def music(self, snapshot: Any, ended: Any = None) -> None:
@@ -187,17 +195,29 @@ class ShiftLog:
             else:
                 self._events.append(fresh)
 
-    def _seen(self, name: Optional[str], via: str) -> None:
+    def _seen(self, name: Optional[str], via: str, nickname: str = "", ref: str = "") -> None:
         who = (name or "").strip()
-        key = who.lower() or f"?{via}"
+        nickname = "" if who else (nickname or "").strip()
+        refs = (_profile(via, ref),) if ref and (who or nickname) else ()
         with self._lock:
             now = self._clock()
-            slot = self._find(VISIT, key)
+            fresh = ShiftEvent(VISIT, now, now, _visit_key(who, nickname, via), who=who, detail=via,
+                               nickname=nickname, refs=refs)
+            self._rename(fresh)
+            slot = self._find(VISIT, fresh.key)
             if slot is not None and now - self._events[slot].until <= kn.SHIFT_VISIT_GAP_S:
                 old = self._events[slot]
-                self._events[slot] = replace(old, until=now, detail=_with_channel(old.detail, via))
+                self._events[slot] = replace(old, until=now, detail=_with_channel(old.detail, via),
+                                             refs=tuple(dict.fromkeys((*old.refs, *refs))))
             else:
-                self._events.append(ShiftEvent(VISIT, now, now, key, who=who, detail=via))
+                self._events.append(fresh)
+
+    def _rename(self, fresh: ShiftEvent) -> None:
+        """Прежние записи того же профиля под кличкой переходят на его нынешнее имя или новую кличку: иначе в журнале
+        один человек — двое. Имя на кличку не меняется."""
+        for slot, old in enumerate(tuple(self._events)):
+            if old.nickname and old.key != fresh.key and set(old.refs) & set(fresh.refs):
+                self._events[slot] = replace(old, key=fresh.key, who=fresh.who, nickname=fresh.nickname)
 
     def _refresh_track(self, track: str, info: Mapping[str, Any]) -> None:
         """Повторный снимок звучащего трека: имя (``name``) заменяет общий заголовок деки, пустой источник
@@ -244,11 +264,12 @@ class ShiftLog:
         with self._lock:
             return [e for e in self._events if now - e.until <= self._window_s]
 
-    def view(self, now: Optional[float] = None) -> Dict[str, Any]:
+    def view(self, now: Optional[float] = None, speaker: Optional[SpeakerRef] = None) -> Dict[str, Any]:
         """Раздел ``shift_log``: фраза-итог кода (:func:`summary`), сколько минут журнал покрывает, записи по видам
-        (новые, не больше ``SHIFT_SECTION_MAX_ITEMS`` каждого); вид без записей пропущен."""
+        (новые, не больше ``SHIFT_SECTION_MAX_ITEMS`` каждого); вид без записей пропущен. ``speaker`` — кому робот
+        отвечает: его самого кличкой не зовут (:func:`_own_unnamed`)."""
         now = self._clock() if now is None else float(now)
-        events = self.events(now)
+        events = _own_unnamed(self.events(now), speaker)
         covers = min(max(0.0, now - self.started_at), self._window_s)
         data: Dict[str, Any] = {"summary": summary(events, covers), "covers_min": _minutes(covers)}
         for name in kn.SHIFT_PART_PHRASES:
@@ -257,10 +278,11 @@ class ShiftLog:
                 data[name] = value
         return data
 
-    def section(self, text: str, now: Optional[float] = None) -> Dict[str, Any]:
-        """Разделы снимка хода: ``{shift_log: ...}``, когда человек спрашивает о смене (:func:`shift_asked`), иначе
-        пусто — журнал не занимает бюджет снимка в каждом ходе."""
-        return {SECTION: self.view(now)} if shift_asked(text) else {}
+    def section(self, text: str, now: Optional[float] = None,
+                speaker: Optional[SpeakerRef] = None) -> Dict[str, Any]:
+        """Разделы снимка хода: ``{shift_log: ...}``, когда человек (``speaker``) спрашивает о смене
+        (:func:`shift_asked`), иначе пусто — журнал не занимает бюджет снимка в каждом ходе."""
+        return {SECTION: self.view(now, speaker)} if shift_asked(text) else {}
 
 
 def summary(events: Sequence[ShiftEvent], covers_s: float) -> str:
@@ -289,26 +311,63 @@ def span_words(seconds: float) -> str:
 
 def _people(events: Sequence[ShiftEvent], now: float) -> List[Dict[str, Any]]:
     """Узнанные люди: имя, сколько приходов, когда впервые и в последний раз (минут назад), каналы."""
-    rows: Dict[str, Dict[str, Any]] = {}
-    for e in events:
-        if e.kind != VISIT or not e.who:
-            continue
-        row = rows.setdefault(e.key, {"name": e.who, "visits": 0, "first": e.at, "last": e.until, "via": set()})
-        row["visits"] += 1
-        row["first"], row["last"] = min(row["first"], e.at), max(row["last"], e.until)
-        row["via"].update(e.detail.split(","))
-    recent = sorted(rows.values(), key=lambda r: r["last"], reverse=True)[:kn.SHIFT_SECTION_MAX_ITEMS]
-    return [{"name": r["name"], "visits": r["visits"], "first_min_ago": _minutes(now - r["first"]),
-             "last_min_ago": _minutes(now - r["last"]), "via": ",".join(sorted(r["via"]))} for r in recent]
+    return [{"name": rows[0].who, **_visits(rows, now)} for rows in _latest(events) if rows[0].who]
+
+
+def _nicknamed(events: Sequence[ShiftEvent], now: float) -> List[Dict[str, Any]]:
+    """Люди без имени: то же, что :func:`_people`, а вместо имени — кличка под ``about_only``; у самого собеседника —
+    ``who: knowledge.SHIFT_SELF_LABEL``."""
+    return [{**_nickname_row(rows[0].nickname), **_visits(rows, now)} for rows in _latest(events) if rows[0].nickname]
+
+
+def _nickname_row(nickname: str) -> Dict[str, Any]:
+    return {"who": nickname} if nickname == kn.SHIFT_SELF_LABEL else about_only(nickname)
+
+
+def _latest(events: Sequence[ShiftEvent]) -> List[List[ShiftEvent]]:
+    """Приходы по людям (ключ записи): кого видели последним — первым, с именем и с кличкой вместе не больше
+    ``SHIFT_SECTION_MAX_ITEMS``."""
+    return _by_person(e for e in events if e.who or e.nickname)[:kn.SHIFT_SECTION_MAX_ITEMS]
+
+
+def _by_person(visits: Iterable[ShiftEvent]) -> List[List[ShiftEvent]]:
+    people: Dict[str, List[ShiftEvent]] = {}
+    for e in visits:
+        people.setdefault(e.key, []).append(e)
+    return sorted(people.values(), key=lambda rows: max(e.until for e in rows), reverse=True)
+
+
+def _visits(rows: Sequence[ShiftEvent], now: float) -> Dict[str, Any]:
+    """Приходы одного человека. Запись ближе ``SHIFT_VISIT_GAP_S`` к прошлой — тот же приход: назвался посреди
+    разговора — под одним ключом две записи, под кличкой и под именем."""
+    count, last = 1, rows[0].until
+    for e in rows[1:]:
+        count += e.at - last > kn.SHIFT_VISIT_GAP_S
+        last = max(last, e.until)
+    channels = {channel for e in rows for channel in e.detail.split(",")}
+    return {"visits": count, "first_min_ago": _minutes(now - rows[0].at), "last_min_ago": _minutes(now - last),
+            "via": ",".join(sorted(channels))}
+
+
+def _own_unnamed(events: Sequence[ShiftEvent], speaker: Optional[SpeakerRef]) -> List[ShiftEvent]:
+    """Записи о самом собеседнике, чьего имени нет (его профиль голоса среди ``refs``), — с пометкой
+    ``knowledge.SHIFT_SELF_LABEL`` вместо клички: в лицо её не говорят (ADR-0164 §4.1)."""
+    profile = _profile(VOICE, speaker.person_ref or "") if speaker is not None else ""
+    own = {e.key for e in events if e.nickname and profile in e.refs}
+    return [replace(e, nickname=kn.SHIFT_SELF_LABEL) if e.key in own else e for e in events]
 
 
 def _unnamed(events: Sequence[ShiftEvent], _now: float) -> Dict[str, int]:
-    """Появления голоса/лица без подтверждённого имени по каналу (``{"voice": 3, "face": 1}``) — не число людей."""
+    """Появления голоса/лица без подтверждённого имени и без клички по каналу (``{"voice": 3, "face": 1}``) — не число
+    людей."""
     counts: Dict[str, int] = {}
-    for e in events:
-        if e.kind == VISIT and not e.who:
-            counts[e.detail] = counts.get(e.detail, 0) + 1
+    for e in filter(_nobody, events):
+        counts[e.detail] = counts.get(e.detail, 0) + 1
     return counts
+
+
+def _nobody(e: ShiftEvent) -> bool:
+    return e.kind == VISIT and not (e.who or e.nickname)
 
 
 def _music(events: Sequence[ShiftEvent], now: float) -> List[Dict[str, Any]]:
@@ -357,8 +416,8 @@ def _silence_view(events: Sequence[ShiftEvent], now: float) -> Dict[str, Any]:
 
 
 _VIEW: Mapping[str, Callable[[Sequence[ShiftEvent], float], Any]] = {
-    "people": _people, "unnamed": _unnamed, "music": _music, "performances": _performances, "actions": _actions,
-    "silence": _silence_view,
+    "people": _people, "nicknamed": _nicknamed, "unnamed": _unnamed, "music": _music, "performances": _performances,
+    "actions": _actions, "silence": _silence_view,
 }
 
 
@@ -369,8 +428,18 @@ def _people_slots(events: Sequence[ShiftEvent]) -> Optional[Dict[str, Any]]:
     return {"names": ", ".join(names)} if names else None
 
 
+def _nicknamed_slots(events: Sequence[ShiftEvent]) -> Optional[Dict[str, Any]]:
+    """Клички тех, кого видели последними, и сколько людей ещё: имён за смену единицы, а кличек в людном месте —
+    десятки."""
+    nicknames = [rows[0].nickname for rows in _by_person(e for e in events if e.nickname)]
+    names, more = ", ".join(nicknames[:kn.SHIFT_SECTION_MAX_ITEMS]), len(nicknames) - kn.SHIFT_SECTION_MAX_ITEMS
+    if more > 0:
+        names = phrases.text(kn.SHIFT_NICKNAMED_MORE_PHRASE, names=names, count=more)
+    return {"names": names} if names else None
+
+
 def _unnamed_slots(events: Sequence[ShiftEvent]) -> Optional[Dict[str, Any]]:
-    count = sum(1 for e in events if e.kind == VISIT and not e.who)
+    count = sum(1 for _ in filter(_nobody, events))
     return {"count": count} if count else None
 
 
@@ -408,8 +477,8 @@ def _silence_slots(events: Sequence[ShiftEvent]) -> Optional[Dict[str, Any]]:
 
 
 _SLOTS: Mapping[str, Callable[[Sequence[ShiftEvent]], Optional[Dict[str, Any]]]] = {
-    "people": _people_slots, "unnamed": _unnamed_slots, "music": _music_slots, "performances": _performance_slots,
-    "actions": _action_slots, "silence": _silence_slots,
+    "people": _people_slots, "nicknamed": _nicknamed_slots, "unnamed": _unnamed_slots, "music": _music_slots,
+    "performances": _performance_slots, "actions": _action_slots, "silence": _silence_slots,
 }
 
 
@@ -419,6 +488,16 @@ def _updates(old: ShiftEvent, fresh: ShiftEvent) -> bool:
     if fresh.kind == PERFORM:
         return True
     return old.what == fresh.what and old.status in kn.SHIFT_LATE_REPLACES
+
+
+def _visit_key(who: str, nickname: str, via: str) -> str:
+    """Ключ прихода: имя, у безымянного — кличка (общая у лица и голоса одного человека), нет и её — канал."""
+    return who.lower() or (f"~{nickname.lower()}" if nickname else f"?{via}")
+
+
+def _profile(via: str, ref: str) -> str:
+    """Профиль человека в канале: id голоса и id лица — разные нумерации."""
+    return f"{via}:{ref}"
 
 
 def _with_channel(channels: str, via: str) -> str:
