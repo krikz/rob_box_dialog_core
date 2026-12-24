@@ -2057,6 +2057,8 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_UNKNOWN_WAYPOINT: kn.UNKNOWN_WAYPOINT_HINT,
     kn.VIOLATION_UNKNOWN_PERSON: kn.UNKNOWN_PERSON_HINT,
     kn.VIOLATION_SOUND_ANSWER: "на вопрос звук не отвечает",
+    kn.VIOLATION_REPLY_UNSAID: f"человек на остановке ответил тебе и ждёт слов, а {kn.MEMORY_SAVE_TOOL} не слышно:"
+                               f" запись оставь в actions, ответ положи рядом в speech",
     "too_many_actions": f"действий не больше {kn.ACTIONS_ACCEPT_MAX}",
     "bad_args": "аргументы действия не по схеме тула",
     "tool_not_available": "этого тула в этом ходе нет: возьми из перечня (тулы хода того же класса действия, "
@@ -2119,6 +2121,7 @@ AFTER_QUERY_HINTS: Mapping[str, str] = MappingProxyType({
     "tool_not_available": "тула не нужно: данные уже получены — ответь словами в speech",
     "bad_args": "тула не нужно: данные уже получены — ответь словами в speech",
     "unknown_tool": "тула не нужно: данные уже получены — ответь словами в speech",
+    kn.VIOLATION_REPLY_UNSAID: "человек на остановке ответил тебе и ждёт слов — ответь ему в speech",
 })
 
 

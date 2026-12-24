@@ -2770,6 +2770,12 @@ VIOLATION_SILENT_ANSWER = "silent_answer"
 SILENT_ANSWER_HINT = (f"человек ждёт ответа словами, а {', '.join(INAUDIBLE_TOOLS)} и expression не слышно: ответь"
                       f" словами в speech; анимацию положи в actions рядом, эмоцию оставь в expression — speech с"
                       f" {', '.join(INAUDIBLE_TOOLS)} и expression звучит")
+#: Причина нарушения «ответ на остановке без слов» (rob_box_project#7152): человек у места маршрута ответил роботу
+#: (:data:`STOP_REPLY_SOURCE`), а модель прислала одну запись в книжку. Записи не слышно, и её исход код вслух не
+#: говорит (``turn.unsaid_notes``) - человек стоял и ждал. Живой робот 23.12.2026 22:24-22:40Z: четыре таких хода за
+#: четверть часа. Повтор кончился - запись исполняется, а говорит код (:data:`STOP_REPLY_PHRASE`).
+VIOLATION_REPLY_UNSAID = "reply_unsaid"
+REPLY_UNSAID_HINT = "ответь ему коротко, как в разговоре; слова были не тебе — passed"
 #: Человек в чате просит сделать что-то РОБОТОМ («Покекай роботом» → текст в чат
 #: «глазами поводил, повертелся» без единого тула; «Именно через робота чтобы хороший кек» → текст в чат, а не
 #: ``say_aloud``): формы слов его реплики, целыми словами (``words.has_form``), и реплика — не вопрос
@@ -3107,6 +3113,9 @@ PASSED_INSISTED = "nothing_to_say"
 #: Модель и после повтора ответила голой анимацией на адресованную реплику (``VIOLATION_SILENT_ANSWER``):
 #: анимация исполнена, а говорит код - короткая фраза из каталога, не молчание.
 SILENT_ANSWER_PHRASE = "understand.silent_answer"
+#: Человек на остановке маршрута ответил роботу, а модель и после повтора только записала или прочла записную книжку
+#: (:data:`VIOLATION_REPLY_UNSAID`): вежливое слово говорит код, не молчание.
+STOP_REPLY_PHRASE = "stop.reply_heard"
 #: Поле с данными ``query`` в сообщении, которым ход возвращает их модели (``turn._query_data``); по нему мост узнаёт,
 #: что запрос в этом ходе уже выполнен: подсказка повтора не должна говорить «ничего не сделано».
 QUERY_RESULTS_FIELD = "query_results"
@@ -3210,7 +3219,7 @@ CALM_VIOLATIONS: Tuple[str, ...] = (VIOLATION_KNOWN_VOICE_REGISTER, VIOLATION_SI
 #: Особые ключи каталога фраз (не по классу действия): их обязан содержать ``phrases/ru.yaml``.
 PHRASE_KEYS: Tuple[str, ...] = (
     "understand.timeout", PASSED_ADDRESSED_PHRASE, NEW_SESSION_PHRASE, QUERY_FALLBACK_GENERIC, INVALID_COMMAND_PHRASE,
-    LISTEN_ONLY_PHRASE,
+    LISTEN_ONLY_PHRASE, STOP_REPLY_PHRASE,
     SPEECH_CUT_PHRASE, TTS_CUT_PHRASE, *INVALID_COMMAND_PHRASES.values(), *MUSIC_PROMISE_PHRASES.values(),
     VOICE_PROMISE_PHRASE,
     SEARCH_PROMISE_PHRASE, COUNT_CAPPED_PHRASE, STATE_CLAIM_PHRASE,
@@ -6222,8 +6231,8 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " above); that is a report, not a false claim. Do not start trips in that turn: the route goes on by"
                " itself. After your words at a stop the robot waits a little for an answer (longer after a question)."
                f" A turn that starts with «{STOP_REPLY_NOTE.split('{')[0].strip()}» is what a person there said"
-               " without calling you: answer briefly, as in a talk, and keep to your task; the words are not for you"
-               " → `passed`. To end the talk say goodbye without a question — nobody answers, and the route goes"
+               " without calling you: answer briefly in `speech`, as in a talk, keep to your task; the words are not"
+               " for you → `passed`. To end the talk say goodbye without a question — nobody answers, and the route goes"
                " on. In the turns at a stop `memory_save` and `memory_search` are your own route notebook, not the"
                " memory of a speaker: `recent_actions` of the arrival turn already holds what you wrote about this"
                " place before (`memory_search`) — use it in your words; what is worth knowing at the next visit (who"
