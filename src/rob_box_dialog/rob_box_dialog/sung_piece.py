@@ -8,15 +8,20 @@
 Решают слова человека, без модели (ADR-0148), слова - :func:`rob_box_dialog.words.name_tokens`, новой регулярки нет.
 Разбор узкий: петь просят *ту же* вещь. «Сыграй калинку и спой катюшу», «…и спой погромче» - другая просьба, её
 решает модель.
+
+Каким голосом петь («…и спой женским голосом молодой китаянки») - способ, а не другая просьба. Голоса хор не меняет,
+поэтому слова о нём - отдельно (``SungPiece.voice``): хост пишет в журнал, что из просьбы не исполнено.
 """
 
 from __future__ import annotations
 
-from typing import FrozenSet, NamedTuple, Optional, Sequence, Tuple
+from itertools import takewhile
+from typing import FrozenSet, List, NamedTuple, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.chimera_offer import PLAY_FORMS
 from rob_box_dialog.choir_ask import CHOIR_CALL_WORDS, CHOIR_SING_VERBS, CHOIR_WAYS, choir_name
+from rob_box_dialog.tools_view import motion_named, requested_groups
 from rob_box_dialog.words import name_tokens, without_forms
 
 #: Глаголы, которыми просят только музыку. «Включи свет и спой» - не о пьесе, поэтому остальные глаголы игры отдельно.
@@ -57,7 +62,6 @@ SUNG_TAILS: Tuple[str, ...] = (
         for same in ("ту же самую", "ту же", "эту же", "эту самую", "эту")
         for thing in ("песню", "мелодию", "композицию")
     ),
-    *(f"{whose} голосом" for whose in ("женским", "мужским", "детским", "своим", "красивым")),
     "под эту музыку",
     "под музыку",
     "под нее",
@@ -79,6 +83,28 @@ SUNG_TAILS: Tuple[str, ...] = (
     *kn.MUSIC_ADDRESS_WORDS,
     *CHOIR_WAYS,
 )
+#: Чем поют: «женским голосом», «с красивым вокалом». Без описания это просто «спой» (:data:`SUNG_TAILS`).
+VOICE_WORDS: FrozenSet[str] = frozenset(("голосом", "вокалом"))
+#: Голос одним словом: «спой басом».
+VOICE_KINDS: FrozenSet[str] = frozenset(("басом", "баритоном", "тенором", "альтом", "сопрано", "фальцетом"))
+#: Окончания слов «каким» перед голосом («низким мужским голосом») и «чьим» после него («голосом молодой китаянки»,
+#: «старого пирата», «виктора цоя»). Вещь стоит в другом падеже: «спой женским голосом катюшу».
+VOICE_LIKE_ENDS: Tuple[str, ...] = ("им", "ым")
+VOICE_OF_ENDS: Tuple[str, ...] = ("а", "я", "ы", "и", "го", "ой", "ей", "ых", "их")
+#: Описание голоса не длиннее: дальше уже другое.
+VOICE_OF_MAX = 4
+#: Предлог перед голосом: «с красивым вокалом».
+VOICE_WITH: FrozenSet[str] = frozenset(("с", "со"))
+#: На таком слове описание кончается: союз, обращение, «его», «пожалуйста» и глагол новой просьбы - «…женским голосом
+#: включи мигалки».
+VOICE_STOPS: FrozenSet[str] = (
+    SUNG_JOINS
+    | SUNG_JOIN_EXTRAS
+    | SUNG_LEADS
+    | frozenset(SUNG_TAILS)
+    | frozenset((*kn.CHAT_ROBOT_ACT_VERBS, *kn.BEATBOX_ASK_VERBS, *kn.LIBRARY_REQUEST_VERBS))
+    | frozenset((*kn.WAYPOINT_SAVE_VERBS, *kn.STOP_REST_VERBS))
+)
 #: Вещь не названа: «сыграй песню для мамы и спой», «сыграй свою любимую песню и спой».
 SUNG_VAGUE_LEADS: FrozenSet[str] = frozenset(("для", "про"))
 SUNG_VAGUE_ENDS: FrozenSet[str] = frozenset(("песню", "песенку", "мелодию", "композицию", "музыку", "вещь"))
@@ -87,10 +113,12 @@ ORDER_VERB = "сыграй"
 
 
 class SungPiece(NamedTuple):
-    """Вещь, которую просят и сыграть, и спеть: ``name`` - название, ``verb`` - каким глаголом просят сыграть."""
+    """Вещь, которую просят и сыграть, и спеть: ``name`` - название, ``verb`` - каким глаголом просят сыграть,
+    ``voice`` - каким голосом просят спеть, если сказано."""
 
     name: str
     verb: str
+    voice: str = ""
 
     @property
     def order(self) -> str:
@@ -119,16 +147,48 @@ def sung_piece(text: str) -> Optional[SungPiece]:
     second = _last_of(rest, frozenset(CHOIR_SING_VERBS) if plays_first else SUNG_MUSIC_VERBS)
     if second is None:
         return None
-    name = choir_name(" ".join(_named(rest[:second], rest[second + 1 :])))
+    before, after = rest[:second], rest[second + 1 :]
+    if plays_first:
+        after, voice = _without_voice(after, before)
+    else:
+        before, voice = _without_voice(before, after)
+    name = choir_name(" ".join(_named(before, after)))
     if not name or name.split()[0] in SUNG_VAGUE_LEADS or name.split()[-1] in SUNG_VAGUE_ENDS:
         return None
-    return SungPiece(name, first if plays_first else rest[second])
+    return SungPiece(name, first if plays_first else rest[second], voice)
 
 
 def _last_of(words: Sequence[str], verbs: FrozenSet[str]) -> Optional[int]:
     """Место последнего глагола из ``verbs``; с отрицанием («…но не пой») или без глагола - ``None``."""
     at = next((at for at in range(len(words) - 1, -1, -1) if words[at] in verbs), None)
     return None if at is None or (at and words[at - 1] == "не") else at
+
+
+def _without_voice(sung: Sequence[str], played: Sequence[str]) -> Tuple[List[str], str]:
+    """Слова у «спой» без голоса и сам голос: «женским голосом молодой китаянки». Чей он, понятно, только когда вещь уже
+    названа - до голоса или у «сыграй» (``played``): в «сыграй и спой женским голосом яблони и груши» дальше название.
+    Голое «голосом» и слова другой просьбы («…женским голосом иди сюда») остаются на месте."""
+    at = next((at for at, word in enumerate(sung) if word in VOICE_WORDS or word in VOICE_KINDS), None)
+    if at is None:
+        return list(sung), ""
+    start = at
+    while start and sung[start - 1].endswith(VOICE_LIKE_ENDS) and sung[start - 1] not in VOICE_STOPS:
+        start -= 1
+    if start and sung[start - 1] in VOICE_WITH:
+        start -= 1
+    end = at + 1
+    if set((*played, *sung[:start])) - VOICE_STOPS:
+        whose = list(takewhile(_tells_whose, sung[end : end + VOICE_OF_MAX]))
+        asked = " ".join(whose)
+        end += 0 if motion_named(asked) or requested_groups(asked) else len(whose)
+    if set(sung[start:end]) <= VOICE_WORDS | VOICE_WITH:
+        return list(sung), ""
+    return [*sung[:start], *sung[end:]], " ".join(sung[start:end])
+
+
+def _tells_whose(word: str) -> bool:
+    """Слово после «голосом» говорит, чей он: «молодой», «китаянки»."""
+    return word.endswith(VOICE_OF_ENDS) and word not in VOICE_STOPS
 
 
 def _named(before: Sequence[str], after: Sequence[str]) -> Sequence[str]:
