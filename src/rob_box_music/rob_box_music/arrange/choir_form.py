@@ -8,10 +8,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from itertools import product
 from typing import Dict, List, Mapping, Sequence, Tuple
 
-from .choir import DOO, HEY, LA, OOH, ChoirPlan, ChoirSong, Note, Sound, SungNote, Voice, bass_notes, moved, pads
-from .choir_parts import STYLES, ChoirStyle, Section, finished, loud_part, quiet_part, section_beats, sung_voice
+from .choir import (
+    DOO, HEY, LA, OOH, ChoirPlan, ChoirSong, Note, Sound, SungNote, Voice, bass_notes, moved, pads, scat_words, sung_by)
+from .choir_parts import (
+    STYLES, ChoirStyle, Section, finished, harmony, loud_part, other_lines, quiet_part, section_beats, sung_voice)
 
 Chord = Tuple[float, float, Tuple[int, ...]]  # (доля, длина, звуки 0..11: первым — основной тон)
 
@@ -23,6 +26,25 @@ WORDS_BEAT_DB = -4.0
 WORDS_DOUBLES_DB = -3.5
 #: Пока солист поёт, остальные тише ещё на столько дБ (низ — нет); в паузах между строчками — в полный голос.
 WORDS_UNDER: Tuple[Tuple[str, float], ...] = (("kit", 12.0), ("hats", 14.0), ("voices", 8.0), ("bass", 12.0))
+#: Мелодия без слов: вступление — первый голос и второй под ним — и подголосок под словами, дБ.
+INTRO_DB, TUNE_DB = (0.0, -3.0), -3.0
+
+#: Порядок песни из одного, двух, … девяти кусков. ``raised`` — припев на тон выше, ``bridge`` — припев без слов.
+ORDERS: Tuple[Tuple[str, ...], ...] = (
+    ("chorus",),
+    ("verse", "chorus"),
+    ("verse", "second", "chorus"),
+    ("verse", "chorus", "second", "raised"),
+    ("verse", "chorus", "second", "chorus", "raised"),
+    ("verse", "chorus", "second", "chorus", "bridge", "raised"),
+    ("verse", "chorus", "second", "chorus", "bridge", "chorus", "raised"),
+    ("verse", "chorus", "second", "chorus", "bridge", "verse", "chorus", "raised"),
+    ("verse", "chorus", "second", "chorus", "bridge", "verse", "chorus", "second", "raised"),
+)
+#: Песня без названного срока и такты вступления, из которых выбирает срок.
+USUAL, INTROS = ORDERS[3], (2, 4)
+#: Куски вдвое короче: начало куплета и повтор конца припева. С ними песня подгоняется под любой срок.
+HALVES = frozenset(("opening", "tag", "raised tag"))
 
 
 @dataclass(frozen=True)
@@ -35,6 +57,8 @@ class Part:
     melody: Tuple[Note, ...] = ()
     words: Tuple[Sound, ...] = ()
     solo: str = "male"  # кто ведёт тихий кусок
+    bass: Tuple[Note, ...] = ()  # пусто — по аккордам
+    tune: Tuple[Note, ...] = ()  # что поют подголоском под словами
 
 
 @dataclass(frozen=True)
@@ -51,10 +75,36 @@ class Form:
     lyric: bool = False  # слова песни, а не слоги: солиста должно быть слышно
 
 
+def _with_half(order: Tuple[str, ...]) -> Tuple[str, ...]:
+    """Тот же порядок на полкуска длиннее: перед одним припевом — начало куплета, иначе в конце повтор припева."""
+    if len(order) == 1:
+        return ("opening", *order)
+    return (*order, "raised tag" if order[-1] == "raised" else "tag")
+
+
+def laid_out(seconds: float, tempo: Tuple[float, float], per_bar: float = 4.0,
+             part_bars: int = 8) -> Tuple[Tuple[str, ...], int, float]:
+    """Песня на ``seconds``: куски по порядку, тактов вступления и темп от ``tempo[0]`` до ``tempo[1]``.
+
+    Срок закладывается в песню, а не отрезается от записи: ближе всего к нему, при равных — темп ближе к середине.
+    """
+    low, high = tempo
+
+    def fitted(intro: int, order: Tuple[str, ...]) -> Tuple[float, float, Tuple[str, ...], int, float]:
+        bars = intro + sum(part_bars // 2 if kind in HALVES else part_bars for kind in order) + 1
+        beats = bars * per_bar
+        bpm = round(min(max(beats * 60 / seconds, low), high), 1)
+        return round(abs(beats * 60 / bpm - seconds), 1), abs(bpm - (low + high) / 2), order, intro, bpm
+
+    orders = [*ORDERS, *map(_with_half, ORDERS)]
+    return min(fitted(intro, order) for intro, order in product(INTROS, orders))[2:]
+
+
 def raised(part: Part, step: int) -> Part:
     """Тот же кусок на ``step`` полутонов выше: последний припев поднимают."""
     chords = tuple((at, beats, tuple((tone + step) % 12 for tone in tones)) for at, beats, tones in part.chords)
-    return replace(part, melody=tuple(moved(part.melody, step)), chords=chords)
+    melody, bass, tune = (tuple(moved(notes, step)) for notes in (part.melody, part.bass, part.tune))
+    return replace(part, chords=chords, melody=melody, bass=bass, tune=tune)
 
 
 def bass_line(chords: Sequence[Chord], pulse: float) -> List[Note]:
@@ -78,15 +128,19 @@ def _placed(form: Form) -> Tuple[ChoirSong, List[Section], List[List[Note]], Dic
     sections: List[Section] = []
     leads: List[List[Note]] = []
     chords: List[Chord] = []
+    bass: List[Note] = []
+    tune: List[Note] = []
     words: Dict[float, Sound] = {}
     first = 0
     for part in form.parts:
         if part.words and len(part.words) != len(part.melody):
             raise ValueError(f"кусок {len(sections) + 1}: слогов {len(part.words)}, нот {len(part.melody)}")
         start = first * form.per_bar
-        lead = [(midi, at + start, beats) for midi, at, beats in part.melody]
+        lead = _later(part.melody, start)
         words.update({round(note[1], 4): word for note, word in zip(lead, part.words)})
         chords += [(at + start, beats, tones) for at, beats, tones in part.chords]
+        bass += _later(part.bass or bass_line(part.chords, form.pulse), start)
+        tune += _later(part.tune, start)
         leads.append(lead)
         sections.append(Section(first, first + part.bars, part.kind, part.solo))
         first += part.bars
@@ -94,19 +148,35 @@ def _placed(form: Form) -> Tuple[ChoirSong, List[Section], List[List[Note]], Dic
     trimmed = [[(midi, at, min([beats, *(entry - at for entry in entries if entry > at)])) for midi, at, beats in lead]
                for lead in leads]
     melody = tuple(sorted((note for lead in trimmed for note in lead), key=lambda note: note[1]))
-    song = ChoirSong(form.bpm, form.per_bar, form.tonic, form.mode, melody, tuple(bass_line(chords, form.pulse)),
-                     (), tuple(chords), pulse=form.pulse)
+    song = ChoirSong(form.bpm, form.per_bar, form.tonic % 12, form.mode, melody, tuple(bass),
+                     (tuple(tune),) if tune else (), tuple(chords), pulse=form.pulse)
     return song, sections, trimmed, words
 
 
-def _intro(song: ChoirSong, section: Section, low: Sequence[Note]) -> List[Voice]:
-    """Вступление без солиста: бас и два голоса аккордом."""
+def _later(notes: Sequence[Note], start: float) -> List[Note]:
+    return [(midi, at + start, beats) for midi, at, beats in notes]
+
+
+def _intro(song: ChoirSong, section: Section, sung: Sequence[Note], low: Sequence[Note]) -> List[Voice]:
+    """Вступление без солиста: бас и два голоса — мелодией куска, а нет её — аккордом."""
     start, end = section.first * song.per_bar, section.last * song.per_bar
     out = [sung_voice(song, f"{section.tag}_bass", "male", [(*note, DOO) for note in low], ("bass", -4.0, 0.0, 0.05))]
-    for body, near, side in (("female", 64, 0.5), ("male", 57, -0.5)):
-        held = pads(song, start, end, body, OOH, near)
-        out.append(sung_voice(song, f"{section.tag}_{body}", body, held, ("voices", -8.0, side, 0.25)))
-    return out
+    if sung:
+        theme = sung_by("female", sung)
+        second = sung_by("male", harmony(song, theme))
+        rows = [("female", scat_words(theme), INTRO_DB[0], 0.25), ("male", scat_words(second), INTRO_DB[1], -0.35)]
+    else:
+        rows = [(body, pads(song, start, end, body, OOH, near), -8.0, side)
+                for body, near, side in (("female", 64, 0.5), ("male", 57, -0.5))]
+    return out + [sung_voice(song, f"{section.tag}_{body}", body, notes, ("voices", level, side, 0.25))
+                  for body, notes, level, side in rows]
+
+
+def _hummed(song: ChoirSong, section: Section, sung: Sequence[Note]) -> List[Voice]:
+    """Мелодия без слов под словами: по ней узнают песню, на которую они положены."""
+    body, near = ("female", 0) if section.kind == "quiet" else ("child", 12)
+    return [sung_voice(song, f"{section.tag}_tune", body, scat_words(sung_by(body, line, near)),
+                       ("voices", TUNE_DB, 0.45, 0.2)) for line in other_lines(song, section, [sung])]
 
 
 def _with_words(style: ChoirStyle, words: Dict[float, Sound], last: Sound) -> ChoirStyle:
@@ -119,14 +189,16 @@ def _with_words(style: ChoirStyle, words: Dict[float, Sound], last: Sound) -> Ch
 
 def sing_form(form: Form, style: str = "band") -> ChoirPlan:
     """Песня по форме → партии хора."""
-    song, sections, leads, words = _placed(form)
+    whole, sections, leads, words = _placed(form)
+    song = replace(whole, lines=())
     chosen = _with_words(STYLES[style], words, form.last)
     voices: List[Voice] = []
     for section, sung in zip(sections, leads):
         start, end = section.first * song.per_bar, section.last * song.per_bar
         low = bass_notes([note for note in song.bass if start <= note[1] < end])
+        voices += _hummed(whole, section, sung)
         if section.kind == "intro":
-            voices += _intro(song, section, low)
+            voices += _intro(song, section, sung, low)
         elif section.kind == "loud":
             voices += loud_part(song, section, sung, low, chosen, near=0)
         else:
@@ -151,4 +223,4 @@ def _words_db(voice: Voice) -> float:
     return WORDS_DB.get(voice.group, 0.0) + (WORDS_DOUBLES_DB if doubles else 0.0)
 
 
-__all__ = ["Chord", "Form", "Part", "bass_line", "raised", "sing_form"]
+__all__ = ["Chord", "Form", "HALVES", "ORDERS", "Part", "USUAL", "bass_line", "laid_out", "raised", "sing_form"]

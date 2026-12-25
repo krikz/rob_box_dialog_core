@@ -256,16 +256,24 @@ def tune(lines: Sequence[SungLine], shape: Shape, chance: random.Random,
 
 
 def notes_of(lines: Sequence[SungLine], degrees: Sequence[Sequence[int]], tonic: int, mode: str) -> List[Note]:
-    """Ступени → ноты: миди, доля от начала куска, длина. Нота тянется до следующего слога, перед строкой — вдох."""
-    placed = [(row * line.meter.steps + place.at, place.length, tonic + semitones(degree, place.chord, mode))
-              for row, line in enumerate(lines) for place, degree in zip(line.places(), degrees[row])]
-    entries = [row * line.meter.steps + line.steps[0] for row, line in enumerate(lines)][1:]
+    """Ступени → ноты: миди, доля от начала куска, длина."""
+    rows = [[(place.at, tonic + semitones(degree, place.chord, mode)) for place, degree in zip(line.places(), row)]
+            for line, row in zip(lines, degrees)]
+    return timed(rows, lines[0].meter.steps)
+
+
+def timed(rows: Sequence[Sequence[Tuple[int, float]]], steps: int) -> List[Note]:
+    """Строки по ``steps`` восьмых, слог — (восьмая от начала строки, миди) → ноты куска: слог тянется до следующего,
+    в конце строки — до её края, но перед следующей строкой — вдох."""
+    entries = [number * steps + row[0][0] for number, row in enumerate(rows)][1:]
     out: List[Note] = []
-    for at, length, midi in placed:
-        room = min((entry - _BREATH - at for entry in entries if entry > at), default=_LONGEST)
-        out.append((midi, at * STEP, max(1, min(length, room, _LONGEST)) * STEP))
+    for number, row in enumerate(rows):
+        ends = (*(at for at, _midi in row[1:]), max(steps, row[-1][0] + 1))
+        room = entries[number] - _BREATH - number * steps if number < len(entries) else math.inf
+        out += [(midi, (number * steps + at) * STEP, max(1, min(end - at, room - at, _LONGEST)) * STEP)
+                for (at, midi), end in zip(row, ends)]
     return out
 
 
-__all__ = ["CHORUS", "Contour", "SCALES", "Shape", "SungLine", "VERSE", "notes_of", "oddity", "semitones", "triad",
-           "tune"]
+__all__ = ["CHORUS", "Contour", "SCALES", "Shape", "SungLine", "VERSE", "notes_of", "oddity", "semitones", "timed",
+           "triad", "tune"]

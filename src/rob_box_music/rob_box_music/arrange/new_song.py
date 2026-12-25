@@ -1,18 +1,18 @@
 """Новая песня для хора (rob_box_project#5542): слова → форма, которую поёт :func:`choir_form.sing_form`.
 
-Слова приходят готовыми, слоги с ударениями — от движка голоса, случай — из зерна. Порядок кусков один: вступление,
-куплет, припев, второй куплет на мелодию первого, припев на тон выше. Ритм строк ищет :mod:`verse`, мелодию —
-:mod:`tune`, гармония — из :data:`_CHORDS`.
+Слова приходят готовыми, слоги с ударениями — от движка голоса, случай — из зерна. Обычный порядок: вступление,
+куплет, припев, второй куплет на мелодию первого, припев на тон выше; под названный срок порядок и темп выбирает
+:func:`choir_form.laid_out`. Ритм строк ищет :mod:`verse`, мелодию — :mod:`tune`, гармония — из :data:`_CHORDS`.
 """
 
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
-from typing import Any, List, Mapping, Sequence, Tuple
+from dataclasses import dataclass, replace
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .choir import AAH, HEY, Note
-from .choir_form import Chord, Form, Part, raised
+from .choir_form import USUAL, Chord, Form, Part, laid_out, raised
 from .tune import CHORUS, VERSE, Shape, SungLine, notes_of, semitones, triad, tune
 from .verse import COMMON, STEP, line_steps, syllables_of
 
@@ -32,7 +32,7 @@ _CHORDS: Mapping[str, Mapping[str, Tuple[Tuple[int, ...], ...]]] = {
 #: Темп: быстрее самого быстрого слов не разобрать.
 _BPM: Mapping[str, Tuple[int, int]] = {"slow": (82, 90), "medium": (94, 104), "fast": (110, 120)}
 #: Последний припев выше на тон; самая высокая нота песни — выше женский голос кричит, и слов не слышно.
-_RAISE, _TOP = 2, 76
+RAISE, _TOP = 2, 76
 _INTRO_BARS = 2
 
 
@@ -53,8 +53,9 @@ class SongText:
         return tuple(dict.fromkeys((*self.verse, *self.chorus, *self.second)))
 
 
-def new_form(text: SongText, syllables: Mapping[str, Sequence[Mapping[str, Any]]], seed: int) -> Form:
-    """Песня целиком; ``syllables`` — ответ движка на каждую строку. То же зерно — та же песня."""
+def new_form(text: SongText, syllables: Mapping[str, Sequence[Mapping[str, Any]]], seed: int,
+             seconds: Optional[float] = None) -> Form:
+    """Песня целиком; ``syllables`` — ответ движка на каждую строку. То же зерно — те же ноты при любом сроке."""
     chance = random.Random(seed)
     chords = {kind: chance.choice(options) for kind, options in _CHORDS[text.mood].items()}
     verse = _sung_lines(text.verse, syllables, chords["verse"], chance)
@@ -64,18 +65,28 @@ def new_form(text: SongText, syllables: Mapping[str, Sequence[Mapping[str, Any]]
     chorus_tune = tune(chorus, CHORUS, chance)
     second_tune = tune(second, VERSE, chance, [dict(zip(line.steps, row)) for line, row in zip(verse, verse_tune)])
     top = max(semitones(degree, 0, text.mood) for row in chorus_tune for degree in row)
-    tonic = _TOP - _RAISE - top
+    tonic = _TOP - RAISE - top
     low, high = _BPM[text.pace]
 
     def part(kind: str, lines: Sequence[SungLine], rows: Sequence[Sequence[int]], solo: str = "male") -> Part:
         return _part(kind, lines, notes_of(lines, rows, tonic, text.mood), tonic, text.mood, solo)
 
-    refrain = part("loud", chorus, chorus_tune)
-    parts = (Part("intro", _INTRO_BARS, _chords(chords["verse"][:_INTRO_BARS], tonic, text.mood)),
-             part("quiet", verse, verse_tune), refrain, part("build", second, second_tune, "female"),
-             raised(refrain, _RAISE))
-    return Form(float(chance.randint(low, high)), COMMON.per_bar, tonic + _RAISE, text.mood, parts,
-                last=AAH if text.pace == "slow" else HEY, lyric=True)
+    order, intro, bpm = USUAL, _INTRO_BARS, float(chance.randint(low, high))
+    if seconds:
+        order, intro, bpm = laid_out(seconds, (low, high), COMMON.per_bar)
+    parts = pieces(part("quiet", verse, verse_tune), part("quiet", verse[:2], verse_tune[:2]),
+                   part("build", second, second_tune, "female"), part("loud", chorus, chorus_tune),
+                   part("loud", chorus[2:], chorus_tune[2:]))
+    opening = Part("intro", intro, _chords(chords["verse"][:intro], tonic, text.mood))
+    return Form(bpm, COMMON.per_bar, tonic + (RAISE if order[-1].startswith("raised") else 0), text.mood,
+                (opening, *(parts[kind] for kind in order)), last=AAH if text.pace == "slow" else HEY, lyric=True)
+
+
+def pieces(verse: Part, opening: Part, second: Part, chorus: Part, tag: Part) -> Dict[str, Part]:
+    """Куски песни по именам из :data:`choir_form.ORDERS`; ``opening`` — начало куплета, ``tag`` — конец припева."""
+    return {"verse": verse, "opening": opening, "second": second, "chorus": chorus, "tag": tag,
+            "bridge": replace(chorus, kind="build", words=(), solo="female"),
+            "raised": raised(chorus, RAISE), "raised tag": raised(tag, RAISE)}
 
 
 def _sung_lines(lines: Sequence[str], syllables: Mapping[str, Sequence[Mapping[str, Any]]], chords: Sequence[int],
@@ -104,4 +115,4 @@ def _chords(chords: Sequence[int], tonic: int, mode: str) -> Tuple[Chord, ...]:
                  for index, chord in enumerate(chords))
 
 
-__all__ = ["SongText", "new_form"]
+__all__ = ["RAISE", "SongText", "new_form", "pieces"]

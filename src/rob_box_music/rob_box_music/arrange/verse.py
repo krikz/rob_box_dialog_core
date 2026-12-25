@@ -73,7 +73,7 @@ _ENTRY: Mapping[int, float] = {-3: 0.9, -2: 0.35, -1: 0.25, 0: 0.0, 1: 0.8, 2: 0
 _BREATH = 2
 #: За каждую лишнюю восьмую безударного слога внутри слова.
 _DRAGGED = 0.5
-#: За место слога, какое он уже занимал в похожей строке.
+#: За место слога, какое он уже занимает в похожей строке.
 _SAME_PLACE = 0.7
 _WAVE = 0.35  # разброс цен от зерна: другой ритм при равных
 #: Русская «р» у движка — один удар языка, и в пении она пропадает: «утро» слышно как «уто». Короткая трель слышна.
@@ -115,12 +115,12 @@ def _clear(item: Mapping[str, Any]) -> Dict[str, Any]:
     return {**item, **clear, "onsetShare": _ONSET_SHARE}
 
 
-def line_steps(line: Sequence[Syllable], meter: Meter, chance: random.Random,
-               like: Sequence[int] = (), after: Sequence[int] = ()) -> Tuple[int, ...]:
+def line_steps(line: Sequence[Syllable], meter: Meter, chance: random.Random, like: Sequence[int] = (),
+               after: Sequence[int] = (), pull: float = _SAME_PLACE) -> Tuple[int, ...]:
     """Восьмая от начала строки, на которой вступает каждый слог; отрицательные — затакт.
 
-    ``like`` — места слогов похожей строки: их занимают охотнее, и напев узнаётся. ``after`` — места слогов прошлой
-    строки: затакт не наступает ей на конец.
+    ``like`` — места слогов похожей строки или ноты мелодии: их занимают охотнее, насколько — ``pull``, и напев
+    узнаётся. ``after`` — места слогов прошлой строки: затакт не наступает ей на конец.
     """
     steps = meter.steps
     known = frozenset(like)
@@ -128,7 +128,7 @@ def line_steps(line: Sequence[Syllable], meter: Meter, chance: random.Random,
     mean = (steps - _BREATH - 1) / max(1, len(line))
 
     def place(index: int, at: int) -> float:
-        kept = _SAME_PLACE if at in known else 0.0
+        kept = pull if at in known else 0.0
         return _accent_cost(line[index].accent, meter.weight(at)) + wave[index, at] - kept
 
     free = after[-1] - steps + _BREATH if after else min(_ENTRY)
