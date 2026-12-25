@@ -34,7 +34,8 @@ from rob_box_dialog.words import name_tokens, strip_wake_word
 REF_ARG = "track_ref"
 LAST_GENERATED = "last_generated"
 #: Действия тула, где нужен id трека и «эта песня» - это последний сочинённый (``rate`` и ``play`` играющего - нет).
-REF_ACTIONS: Tuple[str, ...] = ("info", "play", "update", "delete")
+#: ``send`` («пришли файл этой песни»): играет другая - тул шлёт её, id из списка он в обоих случаях не берёт.
+REF_ACTIONS: Tuple[str, ...] = ("info", "play", "update", "delete", "send")
 #: Указательные слова («эта песня», «эту песню про енота»): целые, строчные, без «ё».
 _THIS = ("эта", "эту", "этой", "этот", "этого", "этом")
 #: «Последняя песня» библиотеки ``music_library`` (там только сочинённое роботом) - та же ссылка; основа слова.

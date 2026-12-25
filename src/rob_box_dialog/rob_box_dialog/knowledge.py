@@ -884,7 +884,7 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
     "say": "action.speak_aloud",
     "say_aloud": "action.speak_aloud",
 })
-#: Тул библиотеки сгенерированной музыки: семь действий одним тулом каталога (``action``), а класс у них разный.
+#: Тул библиотеки сгенерированной музыки: восемь действий одним тулом каталога (``action``), а класс у них разный.
 LIBRARY_TOOL = "music_library"
 #: Тул Химеры (#5025, #5074): «скажи / спой / сыграй … химерой» — форма пути пения требует его, а не живое
 #: ``perform`` (срез музыки его вытесняет, форму хода — нет).
@@ -897,13 +897,14 @@ EDIT_TOOL = "edit_music"
 LIBRARY_UNNAMED = "этот трек"
 #: Класс ВЫЗОВА, когда он зависит от аргумента (ADR-0148: фразу об исходе строит код по результату, а не по тулу):
 #: тул -> (аргумент, значение -> класс). ``music_library``: list/search/info читают библиотеку - это ``query`` (данные
-#: идут обратно LLM, речь строит она по данным), rate/update/delete правят её - ``action.local`` со своими фразами
-#: ``music.library_*``; ``play`` (и значение вне таблицы) берёт класс тула - ``action.media``, «Включаю музыку.» говорит
-#: только он. Класс тула в :data:`TOOL_CLASSES` остаётся запасным (валидатор команды, срез тулов, дедлайн запроса).
+#: идут обратно LLM, речь строит она по данным), rate/update/delete правят её, а send шлёт запись в чат (rob_box_project
+#: #5542) - ``action.local`` со своими фразами ``music.library_*``; ``play`` (и значение вне таблицы) берёт класс тула -
+#: ``action.media``, «Включаю музыку.» говорит только он. Класс тула в :data:`TOOL_CLASSES` остаётся запасным (валидатор
+#: команды, срез тулов, дедлайн запроса).
 CLASS_BY_ARG: Mapping[str, Tuple[str, Mapping[str, str]]] = MappingProxyType({
     LIBRARY_TOOL: ("action", MappingProxyType({
         "list": "query", "search": "query", "info": "query",
-        "rate": "action.local", "update": "action.local", "delete": "action.local",
+        "rate": "action.local", "update": "action.local", "delete": "action.local", "send": "action.local",
     })),
 })
 
@@ -1687,6 +1688,8 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
         weak=MUSIC_WEAK_VERB_STEMS,
         forms=MUSIC_SET_FORMS + MUSIC_INSTRUMENT_FORMS,
     ),
+    # «скинь файл», «пришли мп3» (rob_box_project#5542): слова о песне нет, она только что звучала
+    "song_file": ToolGroup(("файл", "mp3", "мп3"), (LIBRARY_TOOL,)),
     # задание личности от ТАРС (rob_box_project#5917): «выдай задание личности», «давай обсудим задание», «поручи
     # личности»; у личности и чата тула нет (каталог агента) - им группа ничего не открывает
     "task": ToolGroup(("задани", "личност", "поручи", "поручен"), ("personality_task",)),
@@ -2574,9 +2577,10 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
         "done": ByData(("action", "verdict"), {
             ("rate", "like"): "music.library_liked", ("rate", "dislike"): "music.library_disliked",
             ("update", None): "music.library_updated", ("delete", None): "music.library_deleted",
+            ("send", None): "music.library_sent",
         }),
         "rejected": ByData(("action",), {
-            ("rate",): "music.library_fail", ("update",): "music.library_fail", ("delete",): "music.library_fail",
+            (action,): "music.library_fail" for action in ("rate", "update", "delete", "send")
         }),
     }),
     # «Говори нормально» (PROSODY_NORMAL_KIND) и шаг голоса (VOICE_STEP_KIND): фраза по действию из результата

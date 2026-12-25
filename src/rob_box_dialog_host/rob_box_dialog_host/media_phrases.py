@@ -179,6 +179,17 @@ def library_delete_text(title: str) -> str:
     return _phrase("music.library_deleted", name=f"«{title}»" if title else "трек")
 
 
+def library_send_text(title: str) -> str:
+    """Фраза, когда запись трека отправлена в чат (``music_library(send)``, rob_box_project#5542)."""
+    return _phrase("music.library_sent", name=f"«{title}»" if title else LIBRARY_UNNAMED)
+
+
+def library_unsent_text(reason: str, title: str = "") -> str:
+    """Почему записи не будет: ``reason`` - причина отказа тула (``no_chat``, ``no_file``, ``no_track``,
+    ``file_lost``)."""
+    return _phrase(f"music.library_fail.{reason}", name=f"«{title}»" if title else LIBRARY_UNNAMED)
+
+
 def library_play_text(title: str, seconds: float) -> str:
     """Фраза после ``started`` трека из библиотеки генераций (``play_library_track``, ADR-0158 PR-2): название и
     длина — из кэша и файла, не от LLM."""
@@ -312,6 +323,8 @@ __all__ = [
     "library_list_text",
     "library_play_text",
     "library_rate_text",
+    "library_send_text",
+    "library_unsent_text",
     "now_playing_track_text",
     "LAUNCH_PHRASE_STEMS",
     "NOT_LAUNCHED_TEXT",

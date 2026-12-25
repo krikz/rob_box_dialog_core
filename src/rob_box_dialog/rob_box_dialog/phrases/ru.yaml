@@ -634,7 +634,7 @@ music.playing_for: ["Играет уже {elapsed}"]
 music.remaining: [", осталось {remaining}."]
 music.repeats: [" и повторяется, пока не скажешь «стоп»."]
 music.library_empty: ["В библиотеке сгенерированной музыки пока пусто."]
-music.library_no_track: ["Не знаю, о каком треке речь: ничего из библиотеки ещё не играло."]
+music.library_no_track: &library_no_track ["Не знаю, о каком треке речь: ничего из библиотеки ещё не играло."]
 music.library_fail: ["С библиотекой музыки не вышло."]
 # отказы тула по ПРИЧИНЕ (reason в данных): удаление необратимо и идёт в два вызова - первый только спрашивает
 # («Удалить {name}?», название из data.title); track_id берётся только из list/search - выдуманный id тул отвергает.
@@ -643,12 +643,18 @@ music.library_fail: ["С библиотекой музыки не вышло."]
 music.library_fail.needs_confirmation: ["Удалить {name}? Скажи «да, удаляй»."]
 music.library_delete_kept: ["Не удаляю."]
 music.library_fail.unknown_track: *unknown_track
+# «пришли мне файл этой песни» (send): файл приходит в чат, откуда просят; у музыки синтезатора записи нет
+music.library_fail.no_chat: ["Файл присылаю только в Телеграм — попроси меня там."]
+music.library_fail.no_file: ["Файла у этой музыки нет: её играет синтезатор, а не запись."]
+music.library_fail.no_track: *library_no_track
+music.library_fail.file_lost: ["Запись {name} не сохранилась — прислать нечего."]
 music.library_list: ["В библиотеке {total} {tracks}"]
 music.library_examples: [", например: {names}."]
 music.library_liked: ["Запомнил: {name} нравится."]
 music.library_disliked: ["Запомнил: {name} не нравится, больше не включу."]
 music.library_deleted: ["Удалил {name} из библиотеки."]
 music.library_updated: ["Обновил данные трека {name}."]
+music.library_sent: ["Отправляю {name} файлом."]
 music.library_play: ["Включаю {name} из библиотеки — {duration}."]
 music.dj_fail: ["Не получилось включить диджей-сет — музыка не заиграла."]
 music.request_fail: *request_fail

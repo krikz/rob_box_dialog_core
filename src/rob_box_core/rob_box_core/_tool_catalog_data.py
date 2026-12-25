@@ -1635,9 +1635,12 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                        'включается, но не удаляется); update — переименовать, теги, '
                        'настроение, жанр, заметка; delete — удалить трек насовсем: без '
                        'confirm тул только спрашивает (needs_confirmation), '
-                       'confirm=true — после «да» человека. track_id для info / update '
-                       '/ delete — только из ответа list / search, не выдумывай (иначе '
-                       'unknown_track). «Эта песня» / «только что сочинённая» — '
+                       'confirm=true — после «да» человека; send — прислать запись '
+                       'файлом в чат Телеграма, откуда просят («пришли мне эту песню», '
+                       '«скинь файл»): без track_id — ту, что играет или только что '
+                       'звучала. track_id для info / update / delete / send — только '
+                       'из ответа list / search, не выдумывай (иначе unknown_track). '
+                       '«Эта песня» / «только что сочинённая» — '
                        'track_ref=last_generated (track_id не нужен: тул сам берёт '
                        'трек, сочинённый только что). Ответ содержит фразу, которую '
                        'надо сказать.',
@@ -1652,7 +1655,8 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                                                                       'play',
                                                                       'rate',
                                                                       'update',
-                                                                      'delete']},
+                                                                      'delete',
+                                                                      'send']},
                                             'track_id': {   'type': 'string',
                                                             'description': 'UUID трека '
                                                                            'из ответа '
@@ -1662,7 +1666,8 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                                                                            'play, '
                                                                            'update, '
                                                                            'delete; у '
-                                                                           'rate — по '
+                                                                           'rate и '
+                                                                           'send — по '
                                                                            'умолчанию '
                                                                            'играющий '
                                                                            'сейчас или '
@@ -1680,7 +1685,8 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                                                                             'play, '
                                                                             'update, '
                                                                             'delete, '
-                                                                            'rate): '
+                                                                            'rate, '
+                                                                            'send): '
                                                                             'трек, '
                                                                             'сочинённый '
                                                                             'последним, '
