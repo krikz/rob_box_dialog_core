@@ -2873,7 +2873,7 @@ CHOIR_GENRES: Mapping[str, str] = {
 
 __all__ += ["CATEGORY_ARTISTS", "CHOIR_GENRES", "EMPTY_TITLES", "LICENSE_STOP_LIST", "TAG_WORK_TYPE"]
 
-# ── Произносимое название пьесы (#3577): что робот говорит о партитуре PDMX — ``rtttl_library.spoken_title`` ──
+# ── Произносимое название пьесы (#3577): что робот говорит о партитуре — ``rob_box_music.spoken_title`` ──────
 #: Композитор по-русски: слово имени в поле «композитор» (или в названии партитуры) латиницей → как его говорят.
 #: Прогон 12.10: «…, Wolfgang Amadeus Mozart Franz Xaver SuÌßmayr.» вместо «Моцарт». Растёт по факту.
 COMPOSER_RU: Mapping[str, str] = {
@@ -2889,18 +2889,161 @@ COMPOSER_RU: Mapping[str, str] = {
     "rimsky": "Римский-Корсаков", "khachaturian": "Хачатурян", "albeniz": "Альбенис", "boccherini": "Боккерини",
     "gounod": "Гуно", "massenet": "Массне", "telemann": "Телеман", "scarlatti": "Скарлатти", "joplin": "Джоплин",
 }
+#: Те же имена, но только для речи робота: поиск и хук берут :data:`COMPOSER_RU`, эти слова им не нужны. «dvoák» —
+#: потерянная буква в самих данных.
+AUTHOR_RU: Mapping[str, str] = {
+    "dvoák": "Дворжак", "dvorák": "Дворжак", "tschaikowski": "Чайковский", "czajkowski": "Чайковский",
+    "tchaikowsky": "Чайковский", "tchaikovski": "Чайковский", "rachmaninow": "Рахманинов", "moussorgsky": "Мусоргский",
+    "korsakov": "Римский-Корсаков", "korsakow": "Римский-Корсаков", "korsakoff": "Римский-Корсаков",
+    "janacek": "Яначек", "janáček": "Яначек", "saens": "Сен-Санс", "saëns": "Сен-Санс", "faure": "Форе",
+    "fauré": "Форе", "holst": "Холст", "monteverdi": "Монтеверди", "palestrina": "Палестрина", "corelli": "Корелли",
+    "albinoni": "Альбинони", "couperin": "Куперен", "rameau": "Рамо", "mahler": "Малер", "bartok": "Барток",
+    "bartók": "Барток", "sibelius": "Сибелиус", "gershwin": "Гершвин", "piazzolla": "Пьяццолла", "einaudi": "Эйнауди",
+    "hisaishi": "Хисаиси", "morricone": "Морриконе", "czerny": "Черни", "buxtehude": "Букстехуде",
+    "praetorius": "Преториус", "byrd": "Бёрд", "tallis": "Таллис", "dowland": "Дауленд", "sweelinck": "Свелинк",
+    "tarrega": "Таррега", "tárrega": "Таррега", "schutz": "Шютц", "schütz": "Шютц", "scriabin": "Скрябин",
+    "stravinsky": "Стравинский", "berlioz": "Берлиоз", "bruckner": "Брукнер", "franck": "Франк", "blanter": "Блантер",
+    "alexandrov": "Александров", "aleksandrov": "Александров", "leontovych": "Леонтович", "leontovich": "Леонтович",
+    "sedoi": "Соловьёв-Седой", "sedoy": "Соловьёв-Седой",
+}
+#: Имена известных композиторов: «Johann Sebastian Bach» в названии — подпись, а не часть пьесы.
+COMPOSER_FIRST_NAMES: frozenset = frozenset({
+    "johann", "sebastian", "wolfgang", "amadeus", "ludwig", "franz", "frederic", "frédéric", "fryderyk", "pyotr",
+    "peter", "pjotr", "piotr", "petr", "ilyich", "iljitsch", "ilich", "sergei", "sergey", "claude", "achille", "erik",
+    "edvard", "antonio", "george", "georg", "georges", "friedrich", "frideric", "frederick", "joseph", "josef",
+    "johannes", "robert", "felix", "bartholdy", "antonin", "antonín", "modest", "niccolo", "niccolò", "richard",
+    "giuseppe", "gioachino", "gioacchino", "camille", "gabriel", "maurice", "edward", "henry", "scott", "isaac",
+    "domenico", "alessandro", "philipp", "philip", "emanuel", "carl", "jacques", "nikolai", "nikolay", "alexander",
+    "aram", "luigi", "charles", "jules", "giacomo", "jean", "françois", "francois", "dmitri", "mikhail", "jr", "sr",
+    "johan", "césar", "cesar", "heinrich", "matvei", "matvey", "mykola", "vasily",
+})
+#: Частицы имён и «и» между ними: сами по себе не имя.
+NAME_PARTICLES: frozenset = frozenset({
+    "van", "von", "de", "der", "del", "di", "da", "und", "al",
+})
+#: Подписи перед именем автора: «Words and Music by …», «Autor: …», «Música: …».
+AUTHOR_LABELS: frozenset = frozenset({
+    "artist", "attr", "attributed", "author", "autor", "beste", "by", "comp", "composed", "composer", "composers",
+    "compositeur", "composition", "compositor", "created", "interpret", "komponist", "komposition", "letra", "lied",
+    "lyric", "lyrics", "melodia", "melodie", "melody", "music", "musica", "musik", "musique", "muziek", "muzyka",
+    "música", "org", "orginal", "orig", "original", "originally", "originaly", "paroles", "singer", "song", "songs",
+    "text", "tune", "urheber", "words", "written", "автор", "композитор", "муз", "музыка", "соч",
+})
+#: Поле автора партитуры, где автора нет: строка начинается с этих основ («Trad. Irish», «Anonymous»,
+#: «Unattributedmoderate»),
+NOT_AUTHOR_STEMS: tuple = (
+    "anon", "anón", "anôn", "desconocid", "folclor", "folklor", "inconnu", "kansan", "miscel", "popula", "trad",
+    "unattri", "unbekannt", "unkn", "unkown", "untitled", "vario", "volksl", "volksw", "народн", "неизвест",
+)
+#: с этих слов («Misc tunes» — 43 % каталога, «Collected by …»),
+NOT_AUTHOR_STARTS: frozenset = frozenset({
+    "misc", "after", "psalm", "from", "taken", "file", "me", "skidi", "teton", "satz", "based", "this", "tr",
+    "longways", "vor",
+})
+#: эти слова выдают источник, а не человека («Hand of James Lishman», «Church Hymnal»),
+NOT_AUTHOR_WORDS: frozenset = frozenset({
+    "century", "collection", "composer", "copyright", "datum", "erstbeleg", "folk", "folkemelodi", "folkesang",
+    "folketone", "folksong", "folkvisa", "hand", "harmonisatie", "hymnal", "jahrhundert", "known", "lidová", "ludowa",
+    "ludowe", "manuscript", "népdal", "partition", "published", "siècle", "version", "musescore", "tome", "ľudová",
+    "folio", "soundtrack", "available",
+})
+#: только из этих слов и подписей (:data:`AUTHOR_LABELS`, :data:`SPOKEN_SMALL_WORDS`) строка состоит («Old Scotch Air»,
+#: «English Folk Song»),
+NOT_AUTHOR_GENERIC: frozenset = frozenset({
+    "old", "scotch", "scots", "scottish", "irish", "english", "american", "french", "german", "welsh", "russian",
+    "italian", "spanish", "swedish", "air", "carol", "hymn", "spiritual", "dance", "country", "ancient", "gaelic",
+    "authors", "myself", "you", "none", "test", "name", "title", "march", "reel", "jig", "hornpipe", "waltz",
+    "strathspey", "band", "guitar", "violin", "solo", "strings", "score", "n",
+})
+#: или это строка целиком. Категории каталога RTTTL (:data:`CATEGORY_ARTISTS`) — тоже не люди.
+NOT_AUTHORS: frozenset = frozenset(CATEGORY_ARTISTS) | frozenset({
+    "musicals", "ring", "christmas carols", "nokia", "other", "di", "k", "do", "tv theme", "christmas tunes",
+})
 #: Слова, по которым круглые скобки названия партитуры — служебная ремарка, а не часть имени пьесы: «(real audio)»,
 #: «(Piano solo)», «(from Toccata Adagio and Fugue…)», «(SATB with piano)», «(easy)».
 SPOKEN_TITLE_JUNK: frozenset = frozenset({
-    "audio", "arr", "arranged", "arrangement", "version", "score", "easy", "simplified", "simple", "transcribed",
-    "transcription", "from", "for", "with", "solo", "satb", "piano", "violin", "flute", "guitar", "cello", "organ",
-    "clarinet", "duet", "trio", "quartet", "ensemble", "professional", "production", "fragment", "sheet", "part",
-    "parts", "midi", "real", "full", "beginner", "intermediate", "advanced", "lyrics", "numbering", "text",
+    "audio", "arrangement", "version", "score", "easy", "simple", "transcription", "from", "for", "with", "solo",
+    "satb", "piano", "violin", "flute", "guitar", "cello", "clarinet", "duet", "trio", "quartet", "ensemble",
+    "fragment", "part", "midi", "full", "lyrics", "text", "hz", "wip", "setting", "sic", "tune", "arrg", "harm",
+    "unfinished", "incomplete", "incompleted", "image", "voices", "hands", "singers", "updated", "fixed", "draft",
+    "progress", "parte", "band", "brass", "alto", "clef", "octave", "ver", "description", "demo", "live", "cover",
+    "chords", "key", "edition", "edited", "ssa", "ttbb", "traditional", "trad", "anonymous", "snippet", "way",
+    "played", "performed", "unplugged", "arr", "arranged", "acapella",
+})
+#: Служебные слова: на них название не кончается, а после них имя — часть названия («Theme of Paganini»).
+SPOKEN_SMALL_WORDS: frozenset = frozenset({
+    "of", "the", "and", "a", "an", "in", "on", "at", "to", "for", "from", "by", "with", "or", "like", "de", "la", "le",
+    "les", "du", "des", "und", "der", "die", "das", "von", "im", "am", "et", "di", "da", "del", "y", "el", "en", "los",
+    "&", "as",
+})
+#: За именем автора в начале названия эти слова значат, что имя не подпись: «Bach and Rock».
+SPOKEN_TIE_WORDS: frozenset = frozenset({
+    "&", "after", "and", "for", "in", "of", "virus", "with", "x", "e", "y", "et", "und",
+})
+#: Хвост названия — состав и вид нот: «… for trumpet quartet», «… Easy Piano». Множественное на «s» узнаёт код.
+SPOKEN_TAIL_WORDS: frozenset = frozenset({
+    "piano", "keyboard", "organ", "harpsichord", "violin", "viola", "cello", "violoncello", "bass", "contrabass",
+    "doublebass", "guitar", "ukulele", "banjo", "mandolin", "harp", "flute", "piccolo", "recorder", "ocarina",
+    "clarinet", "oboe", "bassoon", "sax", "saxophone", "trumpet", "trombone", "euphonium", "tuba", "horn", "marimba",
+    "vibraphone", "glockenspiel", "percussion", "drum", "timpani", "accordion", "bagpipe", "kalimba", "string",
+    "brass", "woodwind", "wind", "orchestra", "band", "ensemble", "choir", "chorus", "voice", "vocal", "satb", "ssaa",
+    "ttbb", "ssa", "sab", "ssattb", "soprano", "alto", "tenor", "baritone", "solo", "duet", "duo", "trio", "quartet",
+    "quintet", "sextet", "septet", "octet", "cover", "arrangement", "version", "score", "sheet", "music", "lead",
+    "leadsheet", "chords", "tab", "fingering", "transcription", "tutorial", "easy", "simple", "simplified", "beginner",
+    "intermediate", "advanced", "hard", "lyrics", "instrumental", "karaoke", "acoustic", "live", "accompaniment",
+    "parts", "full", "midi", "melody", "notes", "concert", "arranged", "transcribed", "adapted", "tablature",
+    "acapella", "arr", "unplugged",
+})
+#: Слова, которые хвост и в одиночку: «Let it Snow Leadsheet». Остальные режутся вдвоём или после «for», «with»: «Take
+#: It Easy», «The Magic Flute» целы.
+SPOKEN_TAIL_STRONG: frozenset = frozenset({
+    "arrangement", "leadsheet", "satb", "ssaa", "ttbb", "ssa", "sab", "ssattb", "tutorial", "transcription", "tab",
+    "tabs", "chords", "midi", "score", "version", "lyrics", "arranged", "transcribed", "adapted", "acapella",
+})
+#: Связки хвоста.
+SPOKEN_TAIL_LINKS: frozenset = frozenset({
+    "for", "with", "and", "&", "+", "w",
+})
+#: Слова внутри хвоста, которые сами его не начинают: «for 1st violin».
+SPOKEN_TAIL_SKIP: frozenset = frozenset({
+    "short", "jazz", "1st", "2nd", "3rd", "only", "a",
+})
+#: Название только из этих слов, форм (:data:`SPOKEN_FORMS`) и служебных слов без состава пусто: «Adagio for Strings»,
+#: «Six Duets for Two Flutes» остаются целиком.
+SPOKEN_GENERIC: frozenset = frozenset({
+    "my", "adagio", "allegro", "allegretto", "andante", "andantino", "largo", "larghetto", "lento", "presto", "vivace",
+    "moderato", "grave", "gigue", "courante", "allemande", "aria", "air", "song", "songs", "dance", "march", "theme",
+    "piece", "pieces", "scales", "intro", "canon", "mass", "first", "second", "third", "fourth", "fifth", "one", "two",
+    "three", "four", "five", "six", "seven", "eight", "nine", "ten", "twelve", "romance", "pavane", "polka", "hymn",
+    "sinfonia", "tune",
+})
+#: Классическая форма рядом с именем композитора — это его пьеса: «Chopin Nocturne No. 2»; «Beethoven Virus» — нет.
+SPOKEN_FORMS: frozenset = frozenset({
+    "ballade", "bourree", "cantata", "capriccio", "caprice", "caprices", "chorale", "concerto", "etude", "etudes",
+    "exercise", "exercises", "fantasia", "fantasy", "fugue", "gavotte", "impromptu", "intermezzo", "invention",
+    "major", "mazurka", "menuet", "minor", "minuet", "movement", "mvt", "no", "nocturne", "octet", "op", "opus",
+    "overture", "partita", "passacaglia", "polonaise", "prelude", "preludes", "quartet", "quintet", "requiem",
+    "rhapsody", "rondo", "sarabande", "scherzo", "serenade", "sextet", "sonata", "sonatina", "studies", "study",
+    "suite", "symphony", "toccata", "trio", "variations", "waltz", "étude",
+})
+#: Часть названия, которая не название.
+SPOKEN_NOT_TITLES: frozenset = frozenset({
+    "sample tune", "traditional music", "sheet music", "untitled", "untitled score", "new score",
 })
 #: Длина произносимого названия (символов): длиннее — TTS читает каталожную карточку, а не имя пьесы.
 SPOKEN_TITLE_MAX = 60
+#: Длина произносимого автора (символов).
+SPOKEN_AUTHOR_MAX = 40
+#: Название, от которого после чистки ничего не осталось.
+SPOKEN_UNTITLED = "Без названия"
 
-__all__ += ["COMPOSER_RU", "SPOKEN_TITLE_JUNK", "SPOKEN_TITLE_MAX"]
+__all__ += [
+    "AUTHOR_LABELS", "AUTHOR_RU", "COMPOSER_FIRST_NAMES", "COMPOSER_RU", "NAME_PARTICLES", "NOT_AUTHORS",
+    "NOT_AUTHOR_GENERIC", "NOT_AUTHOR_STARTS", "NOT_AUTHOR_STEMS", "NOT_AUTHOR_WORDS", "SPOKEN_AUTHOR_MAX",
+    "SPOKEN_FORMS", "SPOKEN_GENERIC", "SPOKEN_NOT_TITLES", "SPOKEN_SMALL_WORDS", "SPOKEN_TAIL_LINKS",
+    "SPOKEN_TAIL_SKIP", "SPOKEN_TAIL_STRONG", "SPOKEN_TAIL_WORDS", "SPOKEN_TIE_WORDS", "SPOKEN_TITLE_JUNK",
+    "SPOKEN_TITLE_MAX", "SPOKEN_UNTITLED",
+]
 
 
 # ── Инструменты заказа (ADR-0157 §2.4, §3.4): «сыграй Баха на балалайке» ─────────────────────────────────────────
