@@ -5495,7 +5495,8 @@ class SingForm:
     ``tool_values`` — значения полей тула, которые форма оставляет в их перечнях (``((поле, значения), …)``),
     ``perform_closed`` — выступления в этом ходе нет вовсе: поля ``perform`` нет в схеме, присланное моделью разбор
     отбрасывает, ``code_args`` — заказ собирает сам ход, без модели (:mod:`rob_box_dialog.code_order`): аргументы
-    тула ``needs_tool``, слова человека идут рядом полем ``text``; пусто — тул зовёт модель."""
+    тула ``needs_tool`` (``None`` — тул зовёт модель), ``code_text`` — поле этого тула для слов человека (пусто —
+    слова хода тулу подставляет хост)."""
 
     closed_tools: Tuple[str, ...] = ()
     needs_perform: bool = False
@@ -5505,7 +5506,8 @@ class SingForm:
     tool_actions: Tuple[str, ...] = ()
     tool_values: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
     perform_closed: bool = False
-    code_args: Tuple[Tuple[str, str], ...] = ()
+    code_args: Optional[Tuple[Tuple[str, str], ...]] = None
+    code_text: str = "text"
 
 
 #: ``live`` — робот поёт сам: ``perform`` вида из id под синт-подложку (``none`` закрыт), генерация и трек закрыты (бит
@@ -5549,6 +5551,11 @@ SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
     # библиотеках робота, заказывает код. Модель тратила около двух секунд, чтобы переписать название в аргумент
     # (живой ход 23.12 20:18:11Z). Тулов форма не закрывает: рядом с названием просят ещё что-то — ход за моделью.
     "piece": SingForm(needs_tool="request_music", kinds=PERFORM_KINDS, code_args=(("intent", "melody"),)),
+    # «дальше вживую», «верни готовые», «чередуй» (rob_box_project#6949): чем робот играет сет. Вся реплика — эта
+    # просьба, режим хост уже прочёл (``rob_box_music.render_mode``), выбирать модели нечего. Новой музыки и
+    # выступления в таком ходе нет: на «дальше вживую» модель завела бы второй сет.
+    "render": SingForm(closed_tools=("generate_music", "request_music", "dj_set"), needs_tool=EDIT_TOOL,
+                       perform_closed=True, code_args=(), code_text=""),
 })
 #: Голова id пути хода «правка играющего» (``edit:<вид>+…``): музыка играет, а реплика её правит («сделай бит
 #: потяжелее», «ускорь», «добавь баса»; кейс Шифу 27.10 посреди рэпа, марафон n504–n506). Решает хост до модели тем же
@@ -5560,6 +5567,10 @@ EDIT_ROUTE = "edit"
 #: реплика — заказ («сыграй калинку») и пьеса с этим именем есть в библиотеках робота (``request_music`` с
 #: :data:`KNOWN_INTENT`). Не уверен — пути нет, пьесу по словам человека выбирает модель.
 PLAY_ROUTE = "play"
+#: Голова id пути хода «чем играть» (``render:live``, ``render:ready``, ``render:mix``; rob_box_project#6949). Хост
+#: отдаёт его, когда вся реплика — просьба играть дальше живым кодом, готовыми записями или вперемешку
+#: (``rob_box_music.render_mode.render_route``). Исполняет ``edit_music``: идущий сет меняет источник треков.
+RENDER_ROUTE = "render"
 #: Нарушение формы пути пения: подробность — что именно, допустимое — из :class:`SingForm`.
 VIOLATION_SING_ROUTE = "sing_route"
 
@@ -5747,7 +5758,8 @@ def _asked_voice_family(text: str) -> str:
 
 def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     """Путь пения по id кандидата: ``live:*`` — ``live`` (музыка уже играет, ``over_music`` — ``live_over``); правка
-    играющего ``edit:*`` (:data:`EDIT_ROUTE`) — ``edit``; иной непустой (``generate:*``, ``cache:*``) — ``generate``;
+    играющего ``edit:*`` (:data:`EDIT_ROUTE`) — ``edit``; «чем играть» ``render:*`` (:data:`RENDER_ROUTE`) —
+    ``render``; иной непустой (``generate:*``, ``cache:*``) — ``generate``;
     «» — не пение. Живое пение, в реплике которого названа Химера (:func:`chimera_named`), — семья ``chimera``:
     форма требует ``chimera_perform``, а не ``perform`` (#5074). Пустой маршрут с тем же стеблем и глаголом
     «скажи» / «сыграй» (:func:`rob_box_dialog.chimera_offer.verb_action`) — та же семья (#5025): «сыграй» музыкой
@@ -5764,8 +5776,8 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     from rob_box_dialog.choir_ask import choir_asked  # noqa: PLC0415 — choir_ask импортирует knowledge
 
     head = (route or "").split(":", 1)[0]
-    if head == EDIT_ROUTE:
-        return "edit"
+    if head in (EDIT_ROUTE, RENDER_ROUTE):
+        return head
     if head == PLAY_ROUTE:
         return sing_family("", over_music, text) or "piece"
     voice = _asked_voice_family(text) if head in ("", "live") else ""

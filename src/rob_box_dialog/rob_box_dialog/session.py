@@ -70,6 +70,8 @@ class MusicStateRef:
     track_id: Optional[str] = None
     bpm: Optional[float] = None
     title: Optional[str] = None
+    #: Играющий трек — часть сета диджея. Кадр ``DJ`` есть только у Личности, а сет спрашивают и из чата.
+    dj: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,11 @@ class SessionSnapshot:
         """Музыка звучит: играющий трек в снимке плеера или кадр диджея. Единственная проверка «играет» диалога v2:
         срез тулов, путь пения и ворота искажённого вейка (``address.decide_in_session``) читают её отсюда."""
         return self.top("DJ") is not None or self.music.state == "playing"
+
+    @property
+    def set_playing(self) -> bool:
+        """Идёт сет диджея, а не отдельный трек: «играй вживую» меняет его, а без сета - заказывает музыку."""
+        return self.top("DJ") is not None or self.music.dj
 
 
 @dataclass(frozen=True)

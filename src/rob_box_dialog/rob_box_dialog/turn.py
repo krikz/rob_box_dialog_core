@@ -659,9 +659,10 @@ def trips_offered(turn: "_Turn", snapshot: SessionSnapshot) -> bool:
 #: Путь пения хода от хоста: ``(реплика, прошлые реплики человека в окне, играет ли музыка) -> id кандидата``
 #: (``live:song``, ``generate:robot_song:V6``; «» — не пение). Строит ``rob_box_music.source.choose_sing``; не пение, а
 #: правка играющей музыки — ``edit:<вид>+…`` (``rob_box_music.track_edit.edit_route``, ``knowledge.EDIT_ROUTE``),
-#: заказ пьесы, которую робот знает по имени, — ``play:named`` (``knowledge.PLAY_ROUTE``, #3609).
+#: заказ пьесы, которую робот знает по имени, — ``play:named`` (``knowledge.PLAY_ROUTE``, #3609), просьба играть
+#: дальше вживую или готовым — ``render:<режим>`` (``knowledge.RENDER_ROUTE``, #6949).
 #: Хост с параметром ``voiced`` получает и то, назван ли в реплике голос реестра (``tools_view.voice_named``: «спой
-#: голосом Алисы» — только живое).
+#: голосом Алисы» — только живое), с параметром ``in_set`` - идёт ли сет (``SessionSnapshot.set_playing``).
 SingRouter = Callable[..., str]
 #: Голос фразы от хоста: ``(utterance_id, сколько ждать, с) -> SpeakerResult этой фразы`` (словарь
 #: ``rob_box_core.speaker_wire``) или ``None`` - не пришёл за это время. Хост ``dialog_node`` - реестр биометрии по id
@@ -690,6 +691,8 @@ async def sing_route(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     route = functools.partial(engine._sing, turn.text, recent, snap.music_playing)
     if _accepts(engine._sing, "voiced"):  # голос реестра назван — путь только живой
         route = functools.partial(route, voiced=voice_named(turn.text, names))
+    if _accepts(engine._sing, "in_set"):  # «играй вживую» под сетом меняет сет, без него - заказ музыки
+        route = functools.partial(route, in_set=snap.set_playing)
     try:
         return await asyncio.get_running_loop().run_in_executor(None, route)
     except Exception as exc:  # noqa: BLE001 — путь пения не держит ход: без него модель решает как раньше

@@ -7,6 +7,9 @@
 То же с пьесой, которую хост нашёл по имени («сыграй калинку», ``knowledge.PLAY_ROUTE``): живой ход 23.12.2026
 20:18:11Z длился 3,4 с, из них около двух модель переписывала название в аргумент ``request_music``.
 
+То же с просьбой играть дальше вживую или готовыми записями («дальше вживую», «верни готовые»,
+``knowledge.RENDER_ROUTE``, #6949): режим назван в самой реплике.
+
 Какой тул и с чем звать, говорит форма пути пения (``knowledge.SingForm.code_args``). Реплика, где рядом с песней
 просят ещё что-то («спой хором нирвану и включи мигалку»), идёт модели: один тул её не исполнит.
 """
@@ -34,13 +37,16 @@ SECOND_ASK_VERBS: FrozenSet[str] = (
 
 def code_order(form: Form, snapshot: SessionSnapshot) -> Optional[Command]:
     """Команда хода, собранная кодом; ``None`` — ход идёт модели: форма такого заказа не знает, тула у агента нет
-    или в реплике есть и другая просьба (:func:`asks_more`)."""
+    или в реплике есть и другая просьба (:func:`asks_more`). Форма без поля для слов человека (``code_text``)
+    такой просьбы не пропустит сама: хост отдаёт её путь, только когда разобрал реплику целиком («вернись к
+    готовым» - не поездка)."""
     sing = form.sing_form
-    if sing is None or not sing.code_args or asks_more(form.text):
+    if sing is None or sing.code_args is None or (sing.code_text and asks_more(form.text)):
         return None
     if sing.needs_tool not in tools_for(agent_spec(snapshot.agent), snapshot.owners):
         return None
-    return Command(actions=(ToolCall(sing.needs_tool, {**dict(sing.code_args), "text": form.text}),))
+    said = {sing.code_text: form.text} if sing.code_text else {}
+    return Command(actions=(ToolCall(sing.needs_tool, {**dict(sing.code_args), **said}),))
 
 
 def asks_more(text: str) -> bool:

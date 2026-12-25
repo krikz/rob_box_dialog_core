@@ -254,6 +254,12 @@ def _word_hits(entries: Mapping[str, Tuple[str, ...]], words: Sequence[str]) -> 
     return hits
 
 
+def _lead_hits(entries: Mapping[str, Tuple[str, ...]], words: Sequence[str]) -> List[Tuple[int, int]]:
+    """Слова, что называют движок только перед своими («живой» перед «сет», ``MusicEngine.lead_words``): место
+    движка — одно слово, следующее остаётся словом заказа."""
+    return [(i, i + 1) for i, (word, after) in enumerate(zip(words, words[1:])) if after in entries.get(word, ())]
+
+
 def _name_hits(engine: kn.MusicEngine, words: Sequence[str]) -> List[Tuple[int, int]]:
     """Имя движка в речи (основы, ядра, склейка пары слов): ``(первое слово, слово после имени)``. Пары первыми: в «ре
     нардо» второе слово само ядро, но «ре» — часть имени."""
@@ -264,21 +270,27 @@ def _name_hits(engine: kn.MusicEngine, words: Sequence[str]) -> List[Tuple[int, 
 def _engine_spans(engine: kn.MusicEngine, words: Sequence[str], by_meaning: bool) -> List[Tuple[int, int]]:
     """Где движок назван в словах речи: слова по смыслу (при ``by_meaning``), слова движка и имя — без проверки
     отрицания и темы."""
-    return [*(_word_hits(engine.words, words) if by_meaning else []), *_word_hits(engine.name_words, words),
-            *_name_hits(engine, words)]
+    meant = [*_word_hits(engine.words, words), *_lead_hits(engine.lead_words, words)] if by_meaning else []
+    return [*meant, *_word_hits(engine.name_words, words), *_name_hits(engine, words)]
 
 
-def _engine_hits(words: Sequence[str], by_meaning: bool) -> List[Tuple[str, int, int]]:
-    """Движки, названные в словах речи: ``(ключ, первое слово, слово после)``; после отрицания и ввода темы — нет."""
-    hits: List[Tuple[str, int, int]] = []
+def engine_places(words: Sequence[str], by_meaning: bool) -> List[Tuple[str, int, int]]:
+    """Все места, где в словах речи назван движок: ``(ключ, первое слово, слово после)``, без перекрытий; отрицание
+    и ввод темы не проверяет (их читает вызывающий: :func:`_engine_hits`, :mod:`~rob_box_music.render_mode`)."""
+    places: List[Tuple[str, int, int]] = []
     taken: Set[int] = set()
     for key, engine in kn.MUSIC_ENGINES.items():
         for first, end in _engine_spans(engine, words, by_meaning):
             if not taken & set(range(first, end)):
                 taken.update(range(first, end))
-                if not _negated(words, first) and (words[first - 1] if first else "") not in kn.ENGINE_TOPIC_LEADS:
-                    hits.append((key, first, end))
-    return hits
+                places.append((key, first, end))
+    return places
+
+
+def _engine_hits(words: Sequence[str], by_meaning: bool) -> List[Tuple[str, int, int]]:
+    """Движки, названные в словах речи: ``(ключ, первое слово, слово после)``; после отрицания и ввода темы — нет."""
+    return [(key, first, end) for key, first, end in engine_places(words, by_meaning)
+            if not _negated(words, first) and (words[first - 1] if first else "") not in kn.ENGINE_TOPIC_LEADS]
 
 
 def engine_words(text: str, by_meaning: Optional[bool] = None) -> List[Tuple[str, int, int]]:
