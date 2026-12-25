@@ -15,7 +15,7 @@ from rob_box_music import knowledge as kn
 from rob_box_music.arrange.compose import compose
 from rob_box_music.arrange.song import song_track
 from rob_box_music.instruments import (
-    edit_distance, instrument_of, lead_choice, near, neighbors, shifted, split_instrument, within_one,
+    edit_distance, instrument_of, instrument_word, lead_choice, near, neighbors, shifted, split_instrument, within_one,
 )
 from rob_box_music.set_plan import seeded_plan
 from rob_box_music.theme import seeded_profile
@@ -30,9 +30,9 @@ def test_every_synth_of_the_table_is_a_lead_of_the_palette():
 
 
 def test_first_lineup_of_adr_0157():
-    """Состав §3.4 + #3592: ситар, маримба, калимба."""
+    """Состав §3.4 + #3592: ситар, маримба, калимба; rob_box_project#3609: баян."""
     assert set(kn.INSTRUMENTS) == {"balalaika", "harp", "trombone", "xylophone", "piano", "guitar", "flute", "organ",
-                                   "sitar", "marimba", "kalimba"}
+                                   "sitar", "marimba", "kalimba", "accordion"}
     assert kn.INSTRUMENTS["balalaika"].synth is None and kn.INSTRUMENTS["trombone"].synth == "brass"
     assert kn.INSTRUMENTS["xylophone"].synth == "marimba"
 
@@ -44,6 +44,8 @@ def test_first_lineup_of_adr_0157():
     ("арфе", "harp"), ("арфой", "harp"), ("пианино", "piano"), ("рояле", "piano"), ("фортепиано", "piano"),
     ("гитаре", "guitar"), ("флейте", "flute"), ("органе", "organ"),
     ("ситаре", "sitar"), ("ситару", "sitar"), ("маримбе", "marimba"), ("калимбе", "kalimba"),
+    ("баяне", "accordion"), ("баяна", "accordion"), ("аккордеоне", "accordion"), ("аккордионе", "accordion"),
+    ("гармошке", "accordion"),
 ])
 def test_word_forms_and_stt_typos(word, key):
     assert instrument_of(word) == key
@@ -70,11 +72,17 @@ def test_typo_one_edit_from_two_instruments_is_refused_not_guessed(word):
     assert instrument_of(word) is None
 
 
-@pytest.mark.parametrize("word", ["банджо", "мандолине", "скрипке", "баяне", "трубе"])
+@pytest.mark.parametrize("word", ["банджо", "мандолине", "скрипке", "трубе"])
 def test_known_instrument_without_a_timbre_is_not_rewritten_into_a_table_one(word):
     """Инструмент, которого у робота нет, не подменяется ближайшим по правке: слот не выделяется."""
     assert instrument_of(word) is None
     assert split_instrument(["сыграй", "на", word]) == ("", ["сыграй", "на", word])
+
+
+@pytest.mark.parametrize("word", ["гармонь", "гармония", "гармонию", "гормоны", "гармоничный"])
+def test_accordion_does_not_take_the_words_next_to_it(word):
+    """«Одинокая гармонь» — название песни: слово инструмента выпало бы из поиска. «Гармония» — вообще не инструмент."""
+    assert instrument_of(word) is None and not instrument_word(word)
 
 
 def test_unsupported_stems_do_not_overlap_the_table():
@@ -126,6 +134,7 @@ def test_lead_choice_honest_degradation_by_family():
     assert bal.substituted and bal.played == neighbors("balalaika")[0] == "guitar" and bal.synth == "pluck"
     assert neighbors("balalaika") == ("guitar", "harp", "sitar")
     assert lead_choice("organ").played == "piano" and lead_choice("organ").synth == "rhpiano"
+    assert lead_choice("accordion").substituted and lead_choice("accordion").played == "piano"
     flute = lead_choice("flute")
     assert flute.played == "" and flute.synth is None
     assert lead_choice("") is None and lead_choice("kazoo") is None

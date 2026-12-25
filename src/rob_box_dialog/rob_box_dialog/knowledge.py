@@ -286,7 +286,7 @@ MUSIC_GROUP_EXTRA_STEMS: Tuple[str, ...] = (
 #: зависит, поэтому список свой, а сверяет их тест (``test_music_slice_5485.py``).
 MUSIC_INSTRUMENT_STEMS: Tuple[str, ...] = (
     "гитар", "арф", "балалайк", "тромбон", "трамбон", "ксилофон", "кселофон", "пианино", "роял", "фортепиано",
-    "фортепьяно", "орган", "флейт", "ситар", "маримб", "калимб", "синтезатор", "синт")
+    "фортепьяно", "орган", "флейт", "ситар", "маримб", "калимб", "баян", "аккордеон", "гармошк", "синтезатор", "синт")
 MUSIC_INSTRUMENT_ENDINGS: Tuple[str, ...] = ("", "а", "я", "у", "ю", "е", "ы", "и", "ь", "ой", "ей", "ом", "ем")
 MUSIC_INSTRUMENT_FORMS: Tuple[str, ...] = tuple(dict.fromkeys(
     stem + ending for stem in MUSIC_INSTRUMENT_STEMS for ending in MUSIC_INSTRUMENT_ENDINGS))

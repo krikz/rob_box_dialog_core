@@ -75,6 +75,12 @@ def test_new_one_asked_skips_the_cache():
     assert route.id == "generate:cover:V6"
 
 
+@pytest.mark.parametrize("text", ["сыграй новогоднюю песню", "сыграй песню на новый год"])
+def test_new_year_song_plays_the_cover_already_made(text):
+    """«Новогодняя» — о чём песня, а не «новую»: готовый кавер играет, второй раз деньги не тратятся."""
+    assert choose_route(source_ask(text), RICH, DET, piece=True, work=VALKYRIES).id == "cache:v1"
+
+
 @pytest.mark.parametrize("ctx,reason", [
     (SourceContext(cover_ready=True, balance=0.0, day_left=120.0), "no_credits"),
     (SourceContext(cover_ready=True, balance=900.0, day_left=0.0), "budget_exhausted"),

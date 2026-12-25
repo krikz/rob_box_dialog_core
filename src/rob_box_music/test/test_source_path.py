@@ -50,6 +50,26 @@ def test_ask_slots_are_parsed_by_code(text, ask):
     assert source_ask(text) == ask
 
 
+@pytest.mark.parametrize("text", [
+    "включи новую песню", "поставь новый трек", "сыграй что-нибудь новое", "сыграй новинку", "что-нибудь новенькое",
+    "сыграй свежий трек", "сыграй новую песню на новый год", "давай новую новогоднюю", "включи новый годный трек",
+])
+def test_new_one_is_asked_with_the_word_new(text):
+    assert source_ask(text).fresh
+
+
+@pytest.mark.parametrize("text", [
+    "сыграй новогоднюю песню", "спой хором новогоднюю песню", "включи что-нибудь на новый год",
+    "сыграй песню к новому году", "сыграй песню нового года", "спой с новым годом", "сыграй новый 2027 год",
+    "сыграй песню на новоселье", "включи заставку новостей", "сыграй симфонию из нового света",
+    "сыграй новый поворот",
+])
+def test_new_year_song_is_not_a_request_for_something_new(text):
+    """rob_box_project#3609: основа «нов» считала «новогоднюю» просьбой нового — готовая песня не шла, кавер
+    заказывался заново при каждой просьбе."""
+    assert not source_ask(text).fresh
+
+
 def test_style_synth_fit_is_data():
     assert {k for k, st in kn.STYLES.items() if st.synth_fit >= kn.SYNTH_FIT_MIN} == {
         "club", "rave", "synthwave", "chiptune", "breaks", "dnb"}

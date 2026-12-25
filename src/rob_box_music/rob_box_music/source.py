@@ -340,14 +340,22 @@ def settle_engine(ask: SourceAsk, slot: Optional[str], playing: str = "",
     return replace(ask, engine=playing), "; ".join(filter(None, (note, f"движок наследуется от играющего: {playing}")))
 
 
+def _fresh(words: Sequence[str]) -> bool:
+    """Просят новое, а не уже игранное: «новинку», «свежий трек» или само слово «новый», если за ним не стоит слово, с
+    которым оно имя («на Новый год», «Из Нового Света»). «Новогодняя», «новоселье» — о чём играть, а не «новую»."""
+    if _has(words, kn.SOURCE_ASK_STEMS["fresh"]):
+        return True
+    return any(word in kn.FRESH_FORMS and after not in kn.FRESH_NAME_NEXT
+               for word, after in zip(words, [*words[1:], ""]))
+
+
 def _path_ask(text: str, kind: Optional[str] = None) -> SourceAsk:
     """Слоты пути, который просят словами: «сгенерируй», «спой» (:func:`sing_kind`), «своим голосом» — только в просьбе
-    спеть, «новую», «сочини» (жанр, движок и правка играющего — в :func:`source_ask`)."""
+    спеть, «новую» (:func:`_fresh`), «сочини» (жанр, движок и правка играющего — в :func:`source_ask`)."""
     words = _words(text)
     kind = sing_kind(text) if kind is None else kind
     generated, own = _has(words, kn.SOURCE_ASK_STEMS["generated"]), _has(words, kn.SOURCE_ASK_STEMS["own"])
-    return SourceAsk(generated, bool(kind), bool(kind) and _robot_voice(words),
-                     _has(words, kn.SOURCE_ASK_STEMS["fresh"]), own)
+    return SourceAsk(generated, bool(kind), bool(kind) and _robot_voice(words), _fresh(words), own)
 
 
 def source_ask(text: str) -> SourceAsk:
