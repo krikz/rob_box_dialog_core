@@ -189,7 +189,7 @@ def _words(line: str) -> List[_Word]:
 def song_request(said: str, topic: str = "", foot: Foot = TROCHEE) -> Ask:
     """Просьба о песне: фраза человека целиком и тема, если код её расслышал."""
     heard = f"Просьба человека (распознана с голоса, слова могли исказиться): «{said.strip()}»."
-    return Ask(foot.system, heard + (f" Песня про: {topic}." if topic else ""), SONG_SCHEMA, temperature=1.0)
+    return Ask(foot.system, heard + (f" Тема песни: {topic}." if topic else ""), SONG_SCHEMA, temperature=1.0)
 
 
 def read_song(answer: Optional[Mapping[str, Any]]) -> Optional[SongText]:

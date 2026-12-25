@@ -7,6 +7,7 @@
 
 import json
 import random
+from dataclasses import replace
 
 import pytest
 
@@ -15,6 +16,7 @@ from rob_box_music.arrange.choir_form import WORDS_UNDER, Form, Part, bass_line,
 from rob_box_music.arrange.new_song import SongText, new_form
 from rob_box_music.arrange.tune import CHORUS, VERSE, SungLine, notes_of, semitones, tune
 from rob_box_music.arrange.verse import COMMON, STRESS_MARK, Syllable, line_steps, syllables_of
+from rob_box_music.render.chimera import plan_jobs
 
 VOWELS = "аеёиоуыэюя"
 VERSE_ONE = ("На́ша ёлка до небе́с", "К не́й пришёл дрему́чий ле́с", "Ку́рит тру́бку Де́д Моро́з", "Он пода́рки нам принёс")
@@ -209,6 +211,52 @@ def test_the_same_seed_is_the_same_song_and_another_is_another():
     assert len(tunes) == 6
 
 
+# --- срок ---
+
+
+def _length(form):
+    """Сколько звучит песня, секунд: такты кусков и такт последнего аккорда."""
+    return (sum(part.bars for part in form.parts) + 1) * form.per_bar * 60 / form.bpm
+
+
+@pytest.mark.parametrize("pace, low, high", [("slow", 82, 90), ("medium", 94, 104), ("fast", 110, 120)])
+def test_a_song_lasts_as_long_as_asked(pace, low, high):
+    """Живьём 24.12: «на две минуты» — звучала 1:29: запись повторяли целыми проходами. Срок — в самой песне."""
+    for seconds in range(30, 171, 10):
+        form = new_form(replace(SONG, pace=pace), SYLLABLES, 7, seconds)
+        assert abs(_length(form) - seconds) <= 1 and low <= form.bpm <= high, (seconds, form.bpm)
+
+
+def test_a_length_chooses_the_pieces_and_not_the_tune():
+    usual = new_form(SONG, SYLLABLES, 7).parts
+    for seconds in range(30, 171, 10):
+        parts = new_form(SONG, SYLLABLES, 7, seconds).parts
+        known = {usual[1], usual[2], usual[3], usual[4]}
+        whole = [part for part in parts if part.bars == 8 and part.words]
+        halves = [part for part in parts[1:] if part.bars == 4]
+        assert set(whole) <= known, seconds
+        for half in halves:
+            size = len(half.words)
+            assert any(half.words in (part.words[:size], part.words[-size:]) for part in usual[1:]), seconds
+
+
+def test_the_last_chord_is_home_whether_the_refrain_rose_or_not():
+    """Мутация: тоника всегда на тон выше — короткая песня без поднятого припева кончается чужим аккордом."""
+    tonics = {}
+    for seconds in range(25, 171, 5):
+        form = new_form(SONG, SYLLABLES, 7, seconds)
+        tonics.setdefault(form.tonic, seconds)
+        assert form.parts[-1].chords[-1][2][0] == form.tonic % 12, seconds
+    assert len(tonics) == 2
+
+
+def test_a_repeated_piece_is_sung_once():
+    """Счёт голосов — самое долгое на плате: припев, который звучит трижды, поётся один раз."""
+    long_plan, usual_plan = (sing_form(new_form(SONG, SYLLABLES, 7, seconds)) for seconds in (170, None))
+    assert len(long_plan.voices) >= 1.5 * len(usual_plan.voices)
+    assert len(plan_jobs(long_plan)) <= 1.25 * len(plan_jobs(usual_plan))
+
+
 # --- партии ---
 
 
@@ -237,6 +285,15 @@ def test_every_voice_stays_in_its_body(style):
             assert low <= min(notes) and max(notes) <= high, voice.name
 
 
+@pytest.mark.parametrize("seed", range(6))
+def test_the_pad_of_a_quiet_part_stays_out_of_the_way(seed):
+    """Тоника формы — высота, а не ступень: аккорд под куплетом висел у самого верха голоса, на 71–81."""
+    pads = {midi for voice in sing_form(new_form(SONG, SYLLABLES, seed)).voices
+            if voice.name.startswith(("quiet", "build")) and voice.name.endswith("_pad")
+            for midi, *_ in voice.clip.notes}
+    assert pads and max(pads) <= 72
+
+
 def test_the_choir_gives_way_to_the_words():
     """На полном миксе распознаватель речи не слышал ни одной строчки, пока хор не стал тише под солистом."""
     form = new_form(SONG, SYLLABLES, 7)
@@ -260,9 +317,10 @@ def test_a_plan_without_words_has_nothing_to_give_way_to():
 
 
 def test_a_raised_part_moves_notes_and_chords_together():
-    part = Part("loud", 1, ((0.0, 4.0, (0, 4, 7)),), ((60, 0.0, 4.0),))
+    part = Part("loud", 1, ((0.0, 4.0, (0, 4, 7)),), ((60, 0.0, 4.0),), bass=((40, 0.0, 4.0),), tune=((67, 0.0, 1.0),))
     higher = raised(part, 2)
     assert higher.melody == ((62, 0.0, 4.0),) and higher.chords == ((0.0, 4.0, (2, 6, 9)),)
+    assert higher.bass == ((42, 0.0, 4.0),) and higher.tune == ((69, 0.0, 1.0),)
 
 
 def test_the_bass_walks_through_a_long_chord():

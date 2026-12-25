@@ -62,8 +62,9 @@ CHOIR_STOPS: Tuple[str, ...] = (
 CHOIR_NEAR_WORDS = 3
 #: Реплика без глагола просьбы («а теперь хором», «робот, хором инспектор гаджет») — не длиннее.
 CHOIR_BARE_WORDS_MAX = 5
-#: Обращение и слова-связки в начале реплики: в счёт короткой реплики и в название не идут.
-CHOIR_CALL_WORDS: FrozenSet[str] = frozenset((*kn.ADDRESS_FILLER_WORDS, *kn.MUSIC_ADDRESS_WORDS, "и", "ка", "же"))
+#: Обращение и слова-связки по краям реплики: в счёт короткой реплики и в название не идут.
+CHOIR_CALL_WORDS: FrozenSet[str] = frozenset((
+    *kn.ADDRESS_FILLER_WORDS, *kn.MUSIC_ADDRESS_WORDS, "и", "ка", "же", "итак"))
 #: Слова просьбы перед названием: «спой нам, пожалуйста, песню калинка».
 CHOIR_NAME_LEADS: FrozenSet[str] = CHOIR_CALL_WORDS | CHOIR_ASK_VERBS | frozenset((
     "мне", "нам", "всем", "нас", "меня", "ты", "вы", "пожалуйста", "теперь", "сейчас", "можешь", "можете", "можно",
@@ -77,7 +78,7 @@ CHOIR_HYPHEN_TAILS: FrozenSet[str] = frozenset((*kn.CREATURE_INDEFINITE_TAILS, "
 #: Слова просьбы после названия: «калинку хором спой, пожалуйста».
 CHOIR_NAME_TAILS: FrozenSet[str] = (
     frozenset((*CHOIR_SING_VERBS, *kn.MUSIC_ADDRESS_WORDS)) | frozenset((
-        "пожалуйста", "давай", "мне", "нам", "сейчас", "теперь", "а", "ну", "и", "можешь", "сможешь")))
+        "пожалуйста", "давай", "мне", "нам", "сейчас", "теперь", "а", "ну", "и", "же", "можешь", "сможешь")))
 #: Глаголы напоминания — о просьбе или о своей же песне: «я просил тебя спеть … хором», «… песню, которую ты сочинил».
 CHOIR_REMIND_VERBS: FrozenSet[str] = frozenset((
     "просил", "просила", "просили", "прошу", "попросил", "попросила", "попросили", "говорил", "говорила", "сказал",
@@ -132,6 +133,8 @@ _TOPIC_TAILS = CHOIR_NAME_TAILS | CHOIR_SONG_WORDS
 #: С этих слов тема начинается и после названия: «катюшу про наш отряд», «доктор дре стил приглашение на ёлку».
 _TOPIC_HEADS = CHOIR_WORDS_TO_PEOPLE | {"про"}
 _JOIN_TOKENS = tuple(tuple(join.split()) for join in CHOIR_TUNE_JOINS)
+#: Кого зовут вместе с кем-то ещё: «робот и Игорёк, спойте …», «ты и Маша, спойте …».
+_CALLED = frozenset((*kn.MUSIC_ADDRESS_WORDS, "ты"))
 #: Просьба, если дальше не рассказ: «надо было детям петь хором», «напиши в чат, что мы поём хором».
 _ASKED_UNLESS_TOLD = frozenset((*CHOIR_WISH_WORDS, *CHOIR_COMPOSE_VERBS))
 
@@ -168,7 +171,7 @@ def choir_name(text: str) -> str:
         return topic
     words = _plain_words(text)
     asked = next((at for at, word in enumerate(words[:CHOIR_REMIND_WORDS_MAX]) if word in _SUNG_VERBS), None)
-    if asked is not None and set(words[:asked]) <= CHOIR_REMIND_WORDS:
+    if asked is not None and _only_asks(words[:asked], words[asked + 1:]):
         words = words[asked + 1:]
     return _named(_trimmed(words, CHOIR_NAME_LEADS, CHOIR_NAME_TAILS))
 
@@ -179,7 +182,7 @@ def choir_new(text: str) -> Optional[str]:
     words = _plain_words(text)
     for at, word in enumerate(words):
         if word in CHOIR_COMPOSE_VERBS and words[max(at - 1, 0)] != "не":
-            return _topic(words[at + 1:]) or _topic(words[:at])
+            return _topic(words[at + 1:]) or ("" if _called(words[:at]) else _topic(words[:at]))
     rest, new = without_forms(" ".join(words), CHOIR_NEW_FORMS)
     topic = _topic(rest.split())
     return topic if new and (not topic or choir_topic(topic)) else None
@@ -228,6 +231,17 @@ def _trimmed(words: Sequence[str], leads: AbstractSet[str], tails: AbstractSet[s
     while last > first and words[last - 1] in tails:
         last -= 1
     return " ".join(words[first:last])
+
+
+def _called(words: Sequence[str]) -> bool:
+    """Зовут робота и ещё кого-то: «робот и Игорёк, …», «ты и Маша, …». Чужое имя — не название."""
+    return any(word in _CALLED and "и" in words[max(at - 1, 0):at + 2] for at, word in enumerate(words))
+
+
+def _only_asks(before: Sequence[str], after: Sequence[str]) -> bool:
+    """До глагола пения названия нет: одно напоминание («я просил тебя спеть …») или зов, а название — после него."""
+    return set(before) <= CHOIR_REMIND_WORDS or (
+        _called(before) and bool(_trimmed(after, CHOIR_NAME_LEADS, CHOIR_NAME_TAILS)))
 
 
 def _named(name: str) -> str:
@@ -299,10 +313,10 @@ def _asked_bare(before: Sequence[str], form: Sequence[str], after: Sequence[str]
         return False
     if set(after[:CHOIR_NEAR_WORDS]) & CHOIR_ASK_VERBS:
         return True
-    lead = [word for word in before if word not in CHOIR_CALL_WORDS]
+    lead, tail = ([word for word in words if word not in CHOIR_CALL_WORDS] for words in (before, after))
     if tuple(form) in _THING_TOKENS:
         return not after and len(lead) <= 1 and not (lead and lead[-1].endswith(kn.INTRO_ADJECTIVE_ENDINGS))
-    return len(lead) + len(form) + len(after) <= CHOIR_BARE_WORDS_MAX
+    return len(lead) + len(form) + len(tail) <= CHOIR_BARE_WORDS_MAX
 
 
 def _refused_after(after: Sequence[str]) -> bool:

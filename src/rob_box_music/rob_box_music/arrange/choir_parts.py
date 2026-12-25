@@ -203,7 +203,7 @@ def cut_at(song: ChoirSong, lead: Sequence[Note], seconds: float) -> int:
     """
     longest = max(1, int(seconds / song.seconds(1)))
     first = min(8, longest)
-    for start, end in _loud_runs(song, lead):
+    for start, end in loud_runs(song, lead):
         if song.seconds(end) >= SHORTEST_SECONDS and song.seconds(start) <= LONGEST_SECONDS - CHORUS_SECONDS:
             longest = min(end, max(longest, int(start + CHORUS_SECONDS / song.seconds(1))))
             first = start + _unit(song)
@@ -214,7 +214,7 @@ def cut_at(song: ChoirSong, lead: Sequence[Note], seconds: float) -> int:
     return max(borders, default=max(2, longest // 2 * 2))
 
 
-def _loud_runs(song: ChoirSong, lead: Sequence[Note]) -> List[Tuple[int, int]]:
+def loud_runs(song: ChoirSong, lead: Sequence[Note]) -> List[Tuple[int, int]]:
     """Громкие места всей песни длиной от двух окон: (с какого такта, по какой)."""
     windows = _windows(song, song.bars)
     runs: List[Tuple[int, int]] = []
@@ -596,5 +596,5 @@ def arrange_choir(song: ChoirSong, style: str = "band", seconds: float = SCORE_S
 
 
 __all__ = ["ChoirStyle", "SCORE_SECONDS", "STYLES", "Section", "arrange_choir", "choir_style", "common_share",
-           "cut_at", "finished", "harmony", "lead_of", "loud_part", "other_lines", "pickup", "quiet_part",
-           "section_beats", "sections_of", "split_intro", "sung_voice"]
+           "cut_at", "finished", "harmony", "lead_of", "loud_part", "loud_runs", "other_lines", "pickup",
+           "quiet_part", "section_beats", "sections_of", "split_intro", "sung_voice"]
