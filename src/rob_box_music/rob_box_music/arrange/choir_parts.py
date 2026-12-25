@@ -17,8 +17,11 @@ from .choir import (AAH, BODIES, DOO, HEY, LA, OOH, THEME_PASSES, THEME_SECONDS,
                     octave_for, pads, riff_words, scat_words, solo_words, sung_by, within)
 from .choir_beat import beat_bar, has_beat
 
-#: Сколько секунд партитуры поётся, если припева не слышно; с припевом — от SHORTEST до LONGEST, припева — CHORUS.
+#: Песня не длиннее LONGEST секунд поётся целиком; из длинной — SCORE, если припева не слышно, а с припевом — от
+#: SHORTEST до LONGEST, припева — CHORUS.
 SCORE_SECONDS, SHORTEST_SECONDS, LONGEST_SECONDS, CHORUS_SECONDS = 45.0, 25.0, 75.0, 24.0
+#: Такт короче — кусок из двух тактов пролетает за пару секунд, и солисты сменяют друг друга на полуслове.
+SHORT_BAR_SECONDS = 1.25
 #: Громкость куска (:func:`_energies`), с которой он громкий.
 LOUD_ENERGY = 0.62
 #: Медленнее — битбокс только мешает.
@@ -197,10 +200,13 @@ _SECTION_DB = {"intro": (-10, -30), "riff": (-1, -8), "quiet": (-9, -16), "build
 
 
 def cut_at(song: ChoirSong, lead: Sequence[Note], seconds: float) -> int:
-    """Сколько тактов петь: до конца первого припева, а нет его — до границы фразы не дальше ``seconds``.
+    """Сколько тактов петь: песня не длиннее :data:`LONGEST_SECONDS` — целиком; из длинной — до конца первого припева,
+    а нет его — до границы фразы не дальше ``seconds``.
 
     Припев — громкий кусок (:func:`_energies`) от двух окон, который кончается не раньше :data:`SHORTEST_SECONDS`.
     """
+    if song.seconds(song.bars) <= LONGEST_SECONDS:
+        return song.bars
     longest = max(1, int(seconds / song.seconds(1)))
     first = min(8, longest)
     for start, end in loud_runs(song, lead):
@@ -285,8 +291,8 @@ def from_bar(song: ChoirSong, first: int) -> ChoirSong:
 
 
 def _unit(song: ChoirSong) -> int:
-    """Тактов в окне, по которому меряется громкость куска."""
-    return 2 if song.per_bar >= 3 else 4
+    """Тактов в окне, по которому меряется громкость куска: два, а коротких (2/4, быстрый вальс) — четыре."""
+    return 2 if song.per_bar >= 3 and song.seconds(1) >= SHORT_BAR_SECONDS else 4
 
 
 def _windows(song: ChoirSong, bars: int) -> List[Tuple[int, int]]:

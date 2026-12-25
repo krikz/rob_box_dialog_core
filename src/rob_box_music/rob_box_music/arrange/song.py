@@ -45,6 +45,8 @@ class SongMaterial:
 
     ``drums``/``hats`` — рисунки на такт (16 шагов, ``knowledge.SONG_DRUM_SYMBOLS``), пустая строка — без них.
     ``pad_sus`` — длина удара аккорда пэда в долях; ``None`` — аккорд держится всю свою длительность.
+    ``per_bar`` — долей в такте: 3 у песни на три четверти. Такую поёт хор (``arrange.choir.song_of_theme``), а
+    :func:`song_track` откажется: сетка модели — четыре четверти.
     """
 
     melody_id: str
@@ -58,6 +60,7 @@ class SongMaterial:
     pad_sus: Optional[float]
     drums: str
     hats: str
+    per_bar: float = float(BEATS_PER_BAR)
 
     @property
     def beats(self) -> float:
@@ -133,6 +136,8 @@ def song_track(material: SongMaterial, *, seed: int, deck: str = "A", lead_synth
                lead_shift: int = 0) -> Track:
     """Трек-песня по материалу ``harmonize``; ``ValueError``/``TrackError`` — материал не ложится в модель.
     ``lead_synth``/``lead_shift`` — лид инструмента заказа (:func:`_voiced_lead`)."""
+    if material.per_bar != BEATS_PER_BAR:
+        raise ValueError(f"такт {material.per_bar} долей: сетка песни — {BEATS_PER_BAR}")
     beats = material.beats
     theme_bars = int(round(beats / BEATS_PER_BAR))
     for name, line in (("bass", material.bass), ("pad", material.pad)):

@@ -34,6 +34,14 @@ def test_song_form_is_verses_of_the_whole_melody():
     assert [s.bars for s in track.form.sections] == [2, 2, 2] and track.hook.bars == 2
 
 
+def test_theme_in_three_four_is_not_a_song_of_the_four_beat_grid():
+    """12 долей вальса сошли бы за три такта на четыре четверти: сетка песни отказывает, а не играет мимо долей."""
+    waltz = dict(lead=((69, 2.0), (72, 1.0)) * 4, bass=((45, 3.0),) * 4, pad=(((57, 60, 64), 3.0),) * 4)
+    assert song_track(material(**waltz), seed=1).hook.bars == 3
+    with pytest.raises(ValueError, match="такт 3.0 долей"):
+        song_track(material(**waltz, per_bar=3.0), seed=1)
+
+
 def test_song_has_no_club_look_no_sidechain_and_no_sweep():
     """PR-7 × PR-11: у песни нет клубного вида секции — ни сайдчейна (``amplify`` по огибающей), ни LPF-свипа;
     уровень по куплетам меняет только состав ролей. ``trim`` — дефолт: песня вне сета (``Program.master`` пуст)."""

@@ -36,8 +36,8 @@ def tune(*heights, per_bar=4.0, bpm=120.0, **over) -> ch.ChoirSong:
     return ch.ChoirSong(bpm, per_bar, 0, "major", tuple(melody), tuple(bass), (), tuple(chords), **over)
 
 
-#: Вступление, куплет, припев — 40 секунд; дальше ещё куплет, до него хор петь не должен.
-WHOLE = (None,) * 4 + (LOW,) * 8 + (HIGH,) * 8 + (LOW,) * 12
+#: Вступление, куплет, припев — 40 секунд; дальше ещё 40 секунд куплета, до него хор петь не должен.
+WHOLE = (None,) * 4 + (LOW,) * 8 + (HIGH,) * 8 + (LOW,) * 20
 
 
 def named(plan: ch.ChoirPlan, part: str):
@@ -101,6 +101,15 @@ def test_ringtone_theme_keeps_rests_and_chords():
     assert song.melody == ((67, 0.0, 1.0), (70, 2.0, 2.0))
     assert song.chords == ((0.0, 4.0, (7, 10, 2)),)
     assert (song.bpm, song.per_bar, song.tonic, song.mode, song.bars) == (100.0, 4.0, 7, "minor", 1)
+
+
+def test_ringtone_in_three_four_keeps_its_bar():
+    """«Синий платочек», «Школьный вальс»: 12 долей темы — четыре такта вальса, а не три такта на четыре четверти."""
+    waltz = SongMaterial("waltz", "Вальс", 176, 9, "minor", lead=((69, 2.0), (72, 1.0)) * 4, bass=((45, 3.0),) * 4,
+                         pad=(((57, 60, 64), 3.0),) * 4, pad_sus=None, drums="", hats="", per_bar=3.0)
+    song = ch.song_of_theme(waltz)
+    assert (song.per_bar, song.bars, song.phrases) == (3.0, 4, ((0, 4, 1),))
+    assert [at for at, _beats, _tones in song.chords] == [0.0, 3.0, 6.0, 9.0]
 
 
 # ── ноты голосов ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -218,8 +227,27 @@ def test_score_grows_from_the_intro_to_the_chorus_and_stops_after_it():
 
 
 def test_score_is_cut_on_a_phrase_border():
-    song = tune(*WHOLE, phrases=((0, 9, 1), (9, 9, 1), (18, 14, 1)))
+    song = tune(*WHOLE, phrases=((0, 9, 1), (9, 9, 1), (18, 22, 1)))
     assert cp.cut_at(song, cp.lead_of(song), 45.0) == 18
+
+
+@pytest.mark.parametrize("tail", [12, 17])
+def test_song_that_fits_the_limit_is_sung_to_its_last_note(tail):
+    """«День Победы», «Прощание славянки»: громкая середина — ещё не конец песни."""
+    song = tune(*WHOLE[:20], *(LOW,) * tail)  # 64 и 74 секунды: громкий кусок кончается на сороковой
+    plan = cp.arrange_choir(song)
+    assert plan.bars == song.bars == 20 + tail
+    assert plan.voices[-1].at == song.bars * song.per_bar
+
+
+@pytest.mark.parametrize("per_bar, bpm, bars", [(4.0, 120.0, 2), (3.0, 120.0, 2), (3.0, 180.0, 4),
+                                                (2.0, 60.0, 4)])
+def test_soloist_of_a_fast_waltz_keeps_the_line_longer_than_two_bars(per_bar, bpm, bars):
+    """Такт вальса на 180 ударов длится секунду: два такта — солист не успевает допеть и слова."""
+    song = tune(*((LOW,) * 4 + (HIGH,) * 4) * 4, per_bar=per_bar, bpm=bpm)
+    parts = cp.sections_of(song, cp.lead_of(song), song.bars)
+    assert min(part.last - part.first for part in parts) == bars
+    assert all(part.first % bars == 0 for part in parts)
 
 
 def test_quiet_tail_still_ends_with_the_whole_choir():
