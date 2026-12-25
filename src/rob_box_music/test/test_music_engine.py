@@ -14,8 +14,8 @@ import pytest
 from rob_box_music import knowledge as kn
 from rob_box_music.choice import Choice, DeterministicChooser
 from rob_box_music.source import (CacheTrack, SourceAsk, SourceContext, ask_engine, ask_tweak, blank_engine,
-                                  choose_route, decline_text, engine_route, engine_words, route_note, set_candidates,
-                                  settle_engine, source_ask, source_candidates)
+                                  choose_route, decline_text, engine_places, engine_route, engine_words, route_note,
+                                  set_candidates, settle_engine, source_ask, source_candidates)
 
 #: Кэш как на роботе: свежий инструментал, который без имени движка выиграл бы у синтеза.
 CACHE = (CacheTrack("k", "STAR WARS (RoBBox cover)", "cover", "club", True, rating=0, group="g1"),)
@@ -285,12 +285,49 @@ def test_every_entry_of_the_engine_table_names_the_engine():
         assert not set(engine.words) & set(engine.name_words)  # слово — либо как имя, либо по смыслу
         for entry in (*engine.stems, *engine.words, *engine.name_words):
             assert ask_engine(f"сыграй {entry}") == engine.key, entry
+        for entry, afters in engine.lead_words.items():  # только перед своим словом (#6949): «живой» перед «сет»
+            assert not {entry} & {*engine.words, *engine.name_words} and ask_engine(f"сыграй {entry} бит") == "", entry
+            assert afters and all(ask_engine(f"поставь {entry} {after}") == engine.key for after in afters), entry
+            assert all(word == word.lower().replace("ё", "е") for word in (entry, *afters))
         for entry in (*engine.stems, *engine.name_words):  # имя и слова движка — при любом пути (#4090 D)
             assert ask_engine(f"сгенерируй трек {entry}") == engine.key, entry
         for core in engine.cores:  # слово не начинается ни с одной основы — узнано ядром
             assert ask_engine(f"сыграй на во{core}а") == engine.key, core
         assert all(word == word.lower().replace("ё", "е")
                    for word in (*engine.stems, *engine.words, *engine.name_words, *engine.cores))
+
+
+@pytest.mark.parametrize("text", [
+    "поставь живой сет", "поставь лайв-сет", "поставь лайв сет про космос", "давай live set", "живой диджейский сет",
+    "сыграй живым кодом", "включи живой режим", "лайвкодинг давай", "поставь лайф сет", "играй в живую",
+])
+def test_live_coding_and_a_live_set_name_the_synth(text):
+    """#6949: диджей пишет музыку кодом на глазах — «живой сет», «лайв-сет», «живой код» зовут путь синтеза, а не
+    тему «живой» (24.12: из «поставь живой сет» темой сета становилось слово «живой»)."""
+    assert source_ask(text).engine == "synth" and ask_engine(text) == "synth"
+
+
+@pytest.mark.parametrize("text", [
+    "живой звук", "поставь живую музыку", "сыграй живой концерт", "поставь живые цветы", "поставь в живую очередь",
+    "поставь сет живой музыки", "сыграй не вживую", "поставь сет без живого кода", "сыграй песню про живой код",
+])
+def test_live_beside_other_words_is_not_the_engine(text):
+    assert ask_engine(text) == "" and source_ask(text).engine == ""
+
+
+def test_the_live_set_leaves_the_word_set_to_the_order():
+    """Место движка — одно слово: «сет» остаётся словом заказа, и заказ сета не теряется."""
+    assert blank_engine("поставь живой сет про космос").split() == ["поставь", "сет", "про", "космос"]
+    text = "поставь лайв сет"
+    assert [(key, text[start:end]) for key, start, end in engine_words(text)] == [("synth", "лайв")]
+
+
+def test_engine_places_keep_the_refused_and_the_themed_ones():
+    """Способ играть (``render_mode``) читает и отказ: «без живого кода» — тоже место движка; просьба — нет."""
+    refused = "поставь сет без живого кода".split()
+    assert engine_places(refused, by_meaning=True) == [("synth", 3, 5)]
+    assert engine_places("про синтезатор".split(), by_meaning=False) == [("synth", 1, 2)]
+    assert engine_places(refused, by_meaning=False) == []
 
 
 def test_bare_synt_needs_the_preposition_because_it_is_the_first_half_of_a_style():

@@ -137,9 +137,26 @@ LIVE_OFFER_BY_REASON = {
 _WORD_RE = re.compile(r"[^\W\d_]+")
 
 
+#: Слово движка, слитое со словом заказа («лайвсет»: распознавание пишет и так), → где они делятся.
+_GLUED: Dict[str, int] = {lead + after: len(lead) for engine in kn.MUSIC_ENGINES.values()
+                          for lead, afters in engine.lead_words.items() for after in afters}
+
+
+def _unglued(word: str) -> Tuple[str, ...]:
+    """Слово речи; слитное (:data:`_GLUED`) — два: «лайвсет» — «лайв» и «сет», как «лайв сет»."""
+    split = _GLUED.get(word, 0)
+    return (word[:split], word[split:]) if split else (word,)
+
+
 def _spans(text: str) -> List[Tuple[str, int, int]]:
-    """Слова речи в нижнем регистре без «ё» и их позиции ``(слово, начало, конец)`` в исходной строке."""
-    return [(m.group().lower().replace("ё", "е"), m.start(), m.end()) for m in _WORD_RE.finditer(text or "")]
+    """Слова речи в нижнем регистре без «ё» и их позиции ``(слово, начало, конец)`` в исходной строке; слитное
+    «лайвсет» — два слова."""
+    out: List[Tuple[str, int, int]] = []
+    for m in _WORD_RE.finditer(text or ""):
+        first, *rest = _unglued(m.group().lower().replace("ё", "е"))
+        split = m.start() + len(first) if rest else m.end()
+        out += [(first, m.start(), split), *((word, split, m.end()) for word in rest)]
+    return out
 
 
 def _words(text: str) -> List[str]:
@@ -254,6 +271,12 @@ def _word_hits(entries: Mapping[str, Tuple[str, ...]], words: Sequence[str]) -> 
     return hits
 
 
+def _lead_hits(entries: Mapping[str, Tuple[str, ...]], words: Sequence[str]) -> List[Tuple[int, int]]:
+    """Слова, что называют движок только перед своими («живой» перед «сет», ``MusicEngine.lead_words``): место
+    движка — одно слово, следующее остаётся словом заказа."""
+    return [(i, i + 1) for i, (word, after) in enumerate(zip(words, words[1:])) if after in entries.get(word, ())]
+
+
 def _name_hits(engine: kn.MusicEngine, words: Sequence[str]) -> List[Tuple[int, int]]:
     """Имя движка в речи (основы, ядра, склейка пары слов): ``(первое слово, слово после имени)``. Пары первыми: в «ре
     нардо» второе слово само ядро, но «ре» — часть имени."""
@@ -264,21 +287,27 @@ def _name_hits(engine: kn.MusicEngine, words: Sequence[str]) -> List[Tuple[int, 
 def _engine_spans(engine: kn.MusicEngine, words: Sequence[str], by_meaning: bool) -> List[Tuple[int, int]]:
     """Где движок назван в словах речи: слова по смыслу (при ``by_meaning``), слова движка и имя — без проверки
     отрицания и темы."""
-    return [*(_word_hits(engine.words, words) if by_meaning else []), *_word_hits(engine.name_words, words),
-            *_name_hits(engine, words)]
+    meant = [*_word_hits(engine.words, words), *_lead_hits(engine.lead_words, words)] if by_meaning else []
+    return [*meant, *_word_hits(engine.name_words, words), *_name_hits(engine, words)]
 
 
-def _engine_hits(words: Sequence[str], by_meaning: bool) -> List[Tuple[str, int, int]]:
-    """Движки, названные в словах речи: ``(ключ, первое слово, слово после)``; после отрицания и ввода темы — нет."""
-    hits: List[Tuple[str, int, int]] = []
+def engine_places(words: Sequence[str], by_meaning: bool) -> List[Tuple[str, int, int]]:
+    """Все места, где в словах речи назван движок: ``(ключ, первое слово, слово после)``, без перекрытий; отрицание
+    и ввод темы не проверяет (их читает вызывающий: :func:`_engine_hits`, :mod:`~rob_box_music.render_mode`)."""
+    places: List[Tuple[str, int, int]] = []
     taken: Set[int] = set()
     for key, engine in kn.MUSIC_ENGINES.items():
         for first, end in _engine_spans(engine, words, by_meaning):
             if not taken & set(range(first, end)):
                 taken.update(range(first, end))
-                if not _negated(words, first) and (words[first - 1] if first else "") not in kn.ENGINE_TOPIC_LEADS:
-                    hits.append((key, first, end))
-    return hits
+                places.append((key, first, end))
+    return places
+
+
+def _engine_hits(words: Sequence[str], by_meaning: bool) -> List[Tuple[str, int, int]]:
+    """Движки, названные в словах речи: ``(ключ, первое слово, слово после)``; после отрицания и ввода темы — нет."""
+    return [(key, first, end) for key, first, end in engine_places(words, by_meaning)
+            if not _negated(words, first) and (words[first - 1] if first else "") not in kn.ENGINE_TOPIC_LEADS]
 
 
 def engine_words(text: str, by_meaning: Optional[bool] = None) -> List[Tuple[str, int, int]]:
@@ -389,13 +418,32 @@ class _Phrase:
     repeat: bool = False
 
 
+def _token_parts(token: str) -> List[str]:
+    """Слова токена речи: через дефис и слитные («лайвсет») — по отдельности; знак — как есть."""
+    if not _is_word(token):
+        return [token]
+    return [part for piece in token.split("-") for part in _unglued(piece)]
+
+
+def phrase_spans(text: str) -> List[Tuple[int, int]]:
+    """Где в исходной строке стоят токены :func:`_phrase`, по порядку: ``(начало, конец)``."""
+    out: List[Tuple[int, int]] = []
+    for m in _CLAUSE_TOKEN_RE.finditer(text or ""):
+        at = m.start()
+        for part in _token_parts(m.group().lower().replace("ё", "е")):
+            at += text[at] == "-"
+            out.append((at, at + len(part)))
+            at += len(part)
+    return out
+
+
 def _phrase(text: str) -> _Phrase:
     tokens: List[str] = []
     breaks: Set[int] = set()
     for token in _CLAUSE_TOKEN_RE.findall((text or "").lower().replace("ё", "е")):
         if not _is_word(token) or token in kn.SING_CLAUSE_BREAKS:
             breaks.add(len(tokens))
-        tokens.extend(token.split("-") if _is_word(token) else (token,))
+        tokens.extend(_token_parts(token))
     words = [t for t in tokens if _is_word(t)]
     return _Phrase(tuple(tokens), frozenset(breaks), _no_vocal(words), bool(set(words) & set(kn.SING_JOINT_ASKS)),
                    any(_has_exact(words, entry) for entry in kn.SING_REPEAT_PHRASES))
