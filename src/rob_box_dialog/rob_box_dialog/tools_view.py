@@ -584,21 +584,26 @@ def _says(said: Sequence[str], name: Sequence[str]) -> bool:
 def map_item_tools(text: str, nicknames: Sequence[str] = (), moving: bool = False) -> Tuple[str, ...]:
     """Тулы предметов карты (rob_box_project#4369), которые открыла реплика, или ``()``. Предмет человек называет
     словом его класса или кличкой (``nicknames`` - клички реестра, порт хода ``map_items``). С глаголом движения
-    или поправкой идущей поездки (:func:`_drive`) это поездка к предмету - первой, за ней кличка и перечень, если о
-    них тоже говорят («подъедь к дивану и назови его Барсиком»). Без движения - перечень и кличка: названа кличка
-    («как там Барсик?»), предмету дают имя (``knowledge.MAP_ITEM_NAMING_STEMS``) или о нём спрашивают
-    (``MAP_ITEM_ASK_STEMS``: «где диван?»). Голое слово класса («сижу на диване») не открывает ничего: стол и
-    стул называют в любом разговоре. Группа ``knowledge.MAP_ITEMS_GROUP`` открывается этими тулами как группа
-    открытого вопроса (``asked`` у :func:`available_tools`), место в срезе ставит :func:`item_slice`."""
+    или поправкой идущей поездки (:func:`_drive`) это поездка к предмету - первой, за ней кличка, снимок и перечень,
+    если о них тоже говорят («подъедь к дивану и назови его Барсиком»). Без движения - перечень, снимок и кличка:
+    названа кличка («как там Барсик?»), предмету дают имя (``knowledge.MAP_ITEM_NAMING_STEMS``), о нём спрашивают
+    (``MAP_ITEM_ASK_STEMS``: «где диван?») или просят его снимок (``MAP_ITEM_SHOW_STEMS``: «пришли фото дивана»).
+    Голое слово класса («сижу на диване») не открывает ничего: стол и стул называют в любом разговоре. Группа
+    ``knowledge.MAP_ITEMS_GROUP`` открывается этими тулами как группа открытого вопроса (``asked`` у
+    :func:`available_tools`), место в срезе ставит :func:`item_slice`; снимок видит только чат - голосу его
+    каталог не даёт."""
     words = waypoint_names.tokens(text or "")
     by_nickname = _item_nickname_named(words, nicknames)
     if not by_nickname and not any(map(_item_word, words)):
         return ()
     naming, asking = has_word(text, kn.MAP_ITEM_NAMING_STEMS), has_word(text, kn.MAP_ITEM_ASK_STEMS)
+    showing = has_word(text, kn.MAP_ITEM_SHOW_STEMS)
     if _drive(text, moving):
         return ((kn.MAP_ITEM_TRIP_TOOL,) + ((kn.MAP_ITEM_NAME_TOOL,) if naming else ())
-                + ((kn.MAP_ITEMS_TOOL,) if asking else ()))
-    return (kn.MAP_ITEMS_TOOL, kn.MAP_ITEM_NAME_TOOL) if by_nickname or naming or asking else ()
+                + ((kn.MAP_ITEM_PHOTO_TOOL,) if showing else ()) + ((kn.MAP_ITEMS_TOOL,) if asking else ()))
+    if by_nickname or naming or asking or showing:
+        return (kn.MAP_ITEMS_TOOL, kn.MAP_ITEM_PHOTO_TOOL, kn.MAP_ITEM_NAME_TOOL)
+    return ()
 
 
 def item_slice(offered: Sequence[ToolCatalogEntry], items: Sequence[str], snapshot: SessionSnapshot,

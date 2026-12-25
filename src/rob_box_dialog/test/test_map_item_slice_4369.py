@@ -1,12 +1,13 @@
 """Предметы карты в срезе тулов хода (rob_box_project#4369, ADR-0169 §2.7): «где диван?», «поезжай к Барсику».
 
 Робот запоминает крупную неживую обстановку, мимо которой ездил, и даёт предметам клички. Тулы робота - ``map_items``
-(что и где стоит), ``go_to_map_item`` (поездка к предмету), ``rename_map_item`` (кличка со слов человека). Открывает их
-слово класса или кличка рядом с глаголом движения, вопросом или именем: голые «стол» и «стул» звучат в любом
-разговоре. На «поезжай к дивану» группа навигации занимает срез целиком - поездка к предмету встаёт первой.
+(что и где стоит), ``go_to_map_item`` (поездка к предмету), ``rename_map_item`` (кличка со слов человека),
+``map_item_photo`` (снимок предмета в чат Telegram; голосу он не даётся). Открывает их слово класса или кличка рядом с
+глаголом движения, вопросом, именем или просьбой показать: голые «стол» и «стул» звучат в любом разговоре. На «поезжай
+к дивану» группа навигации занимает срез целиком - поездка к предмету встаёт первой.
 
-В каталоге пакета тулы скрыты (видимость - данные робота, ``ROB_BOX_TOOL_CATALOG``); здесь они видны, как и поиск
-знакомого (#6157).
+В каталоге пакета тулы голоса скрыты (видимость - данные робота, ``ROB_BOX_TOOL_CATALOG``); здесь они видны, как и поиск
+знакомого (#6157). Снимок виден чату и в каталоге пакета (``telegram_visible``).
 """
 
 from types import SimpleNamespace
@@ -17,14 +18,18 @@ from rob_box_core.object_classes import STATIC_CLASS_WORDS
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import tools_view
 from rob_box_dialog import turn as turn_module
-from rob_box_dialog.address import VOICE
+from rob_box_dialog.address import SOURCE_TELEGRAM, VOICE
+from rob_box_dialog.chats import ChatPorts
 from rob_box_dialog.deadline import TurnDeadline
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.session import Session
 from rob_box_dialog.tools_view import available_tools, item_slice, map_item_tools
-from rob_box_dialog.turn import _Turn, offered_tools, proposed_trips, stop_tools
+from rob_box_dialog.turn import _Turn, known_map_items, offered_tools, proposed_trips, stop_tools
 
 ITEMS, GO, NAME, LOOK = kn.MAP_ITEMS_TOOL, kn.MAP_ITEM_TRIP_TOOL, kn.MAP_ITEM_NAME_TOOL, kn.MAP_ITEM_LOOK_TOOL
+PHOTO = kn.MAP_ITEM_PHOTO_TOOL
+#: Тулы предметов, что робот даёт и голосу: снимок - только чату.
+SPOKEN = tuple(tool for tool in kn.MAP_ITEM_TOOLS if tool != PHOTO)
 TRIP = "navigate_to_waypoint"
 NICKNAMES = ("Барсик", "Рыжик", "Огонёк", "Старый Друг", "Мойдодыр", "Тёмный Рыцарь", "Соня")
 #: Робот едет к дивану.
@@ -37,7 +42,7 @@ def visible(monkeypatch):
     for module in (tools_view, turn_module):
         tools_for = module.tools_for
         monkeypatch.setattr(module, "tools_for", lambda spec, owners=None, known=tools_for:
-                            (*known(spec, owners), *kn.MAP_ITEM_TOOLS, kn.FIND_TOOL))
+                            (*known(spec, owners), *SPOKEN, kn.FIND_TOOL))
 
 
 class Host:
@@ -61,6 +66,11 @@ def slice_of(text, nicknames=NICKNAMES, trips=(), source=VOICE, session=None):
     names = [tool.name for tool in offered]
     assert len(names) <= kn.TOOLS_VISIBLE_MAX and len(set(names)) == len(names)
     return [name for name in names if name not in kn.TOOLS_ALWAYS]
+
+
+def chat_slice(text, nicknames=NICKNAMES):
+    """Те же тулы в ходе чата Telegram (агент ``telegram``)."""
+    return slice_of(text, nicknames, source=SOURCE_TELEGRAM, session=Session(kn.TEXT_CHANNEL_AGENT, owners=OWNERS))
 
 
 # --- глагол движения: поездка к предмету первой ---------------------------------------------------
@@ -146,7 +156,7 @@ def test_the_name_of_a_place_is_not_an_item(visible, text):
 ])
 def test_a_nickname_is_known_in_any_case_and_only_whole(text, opened):
     """Слова клички - подряд, каждое в своём падеже; «сон» короче «Сони» на окончание - другое слово."""
-    assert map_item_tools(text, NICKNAMES) == ((ITEMS, NAME) if opened else ())
+    assert map_item_tools(text, NICKNAMES) == ((ITEMS, PHOTO, NAME) if opened else ())
     assert map_item_tools(text) == (), "без реестра кличку не узнать"
 
 
@@ -154,6 +164,51 @@ def test_every_class_of_the_layer_has_a_word_that_opens_it():
     """Слова классов - те же, что у тула робота (сверяет тест робота); имя места («туалет») - не единственное."""
     for class_name, said in STATIC_CLASS_WORDS.items():
         assert any(map_item_tools(f"где {word}?") for word in said), class_name
+
+
+# --- снимок предмета: только в чат ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", [
+    "покажи Барсика", "покажи диван", "пришли фото дивана", "как выглядит стол на кухне?", "скинь снимок холодильника",
+    "есть картинка Барсика?", "пришли снимок предмета", "покажи фотку мебели",
+])
+def test_the_chat_can_be_shown_an_item(visible, text):
+    """Перечень рядом: «покажи Барсика» - и снимок, и где он стоит. Голосу показывать нечем - снимка у него нет."""
+    names = chat_slice(text)
+    assert PHOTO in names and ITEMS in names
+    assert PHOTO not in slice_of(f"Робот, {text}")
+
+
+def test_a_trip_and_a_photo_in_one_request(visible):
+    names = chat_slice("поезжай к дивану и пришли его фото")
+    assert names[0] == GO and PHOTO in names
+
+
+@pytest.mark.parametrize("text", [
+    "гости пришли, стульев не хватило", "вышли на улицу, а там стол", "пришли мне прогноз погоды", "я сижу на диване",
+    "пришли фото Маши",
+])
+def test_other_talk_opens_no_photo_of_an_item(visible, text):
+    """«Пришли» и «вышли» - ещё и прошедшее время: снимок открывают слова о снимке, а не о том, кто пришёл."""
+    assert map_item_tools(text, NICKNAMES) == () and PHOTO not in chat_slice(text)
+
+
+def test_the_chat_knows_the_nicknames_of_the_host(visible):
+    """Клички у чата те же, что у Личности: реестр хоста доходит до хода через порты чата. Хост без реестра - предмет
+    узнаётся словом класса, как раньше."""
+    session = Session(kn.TEXT_CHANNEL_AGENT, owners=OWNERS)
+
+    def offered(host, text):
+        engine = SimpleNamespace(session=session, _ports=ChatPorts(host, 1, send=None))
+        turn = _Turn("t1", 0, text, SOURCE_TELEGRAM, TurnDeadline(60.0))
+        return [tool.name for tool in offered_tools(engine, turn, session.snapshot, ())]
+
+    assert known_map_items(ChatPorts(Host(NICKNAMES), 1, send=None)) == NICKNAMES
+    assert PHOTO in offered(Host(NICKNAMES), "покажи Барсика")
+    for silent in (Host(), SimpleNamespace()):
+        assert known_map_items(ChatPorts(silent, 1, send=None)) == ()
+        assert PHOTO not in offered(silent, "покажи Барсика") and PHOTO in offered(silent, "покажи диван")
 
 
 # --- где предметов нет, срез прежний --------------------------------------------------------------

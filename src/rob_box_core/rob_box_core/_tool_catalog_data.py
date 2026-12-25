@@ -990,10 +990,12 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                                                         'description': 'Рядом с чем он '
                                                                        'стоит, если '
                                                                        'это сказали: '
-                                                                       'имя точки или '
-                                                                       'предмет, '
-                                                                       '«кухня», '
-                                                                       '«диван».',
+                                                                       'имя точки, '
+                                                                       'предмет или '
+                                                                       'стена '
+                                                                       '(«кухня», '
+                                                                       '«диван», '
+                                                                       '«стена»).',
                                                         'default': ''},
                                             'nearest': {   'type': 'boolean',
                                                            'description': 'Просят '
@@ -1212,6 +1214,51 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
         'destructive': True,
         'idempotent': False,
         'starts_music': False,
+        'execution_type': 'medium',
+        'event_source': '',
+        'telegram_visible': True,
+        'name': 'map_item_photo',
+        'description': 'Прислать в чат снимок предмета с карты: каким робот увидел '
+                       'его, когда запоминал. Звать на «покажи Барсика», «пришли фото '
+                       'дивана», «как выглядит стол на кухне». Снимок в чат отправляет '
+                       'код после вызова, ты его не описываешь и не обещаешь без '
+                       'вызова. Предметов с таким словом несколько - тул ответит '
+                       'вопросом, какой показать: передай его человеку. Снимка ещё нет '
+                       '- скажет и это. Это память карты, а не камера: что видно '
+                       'сейчас, говорит get_perception_context.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'target': {   'type': 'string',
+                                                          'description': 'Какой '
+                                                                         'предмет '
+                                                                         'показать: '
+                                                                         'слово '
+                                                                         'человека или '
+                                                                         'кличка, '
+                                                                         '«диван», '
+                                                                         '«Барсик».'},
+                                            'near': {   'type': 'string',
+                                                        'description': 'Рядом с чем он '
+                                                                       'стоит, если '
+                                                                       'это сказали: '
+                                                                       'имя точки, '
+                                                                       'предмет или '
+                                                                       'стена '
+                                                                       '(«кухня», '
+                                                                       '«диван», '
+                                                                       '«стена»).',
+                                                        'default': ''}},
+                          'required': ['target'],
+                          'additionalProperties': False},
+        'signature': {   'params': ['target', 'near'],
+                         'required': ['target'],
+                         'accepts_kwargs': False},
+        'skill': ()},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': True,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
         'execution_type': 'fast',
         'event_source': '',
         'name': 'map_items',
@@ -1237,11 +1284,13 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                                             'near': {   'type': 'string',
                                                         'description': 'Рядом с чем '
                                                                        'искать: имя '
-                                                                       'точки или '
-                                                                       'предмет, '
-                                                                       '«кухня», '
-                                                                       '«диван». Рядом '
-                                                                       'с роботом - '
+                                                                       'точки, предмет '
+                                                                       'или стена '
+                                                                       '(«кухня», '
+                                                                       '«диван», '
+                                                                       '«стена»). '
+                                                                       'Рядом с '
+                                                                       'роботом - '
                                                                        'пусто: '
                                                                        'расстояние до '
                                                                        'него есть у '
@@ -2600,10 +2649,12 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                                                         'description': 'Рядом с чем он '
                                                                        'стоит, если '
                                                                        'это сказали: '
-                                                                       'имя точки или '
-                                                                       'предмет, '
-                                                                       '«кухня», '
-                                                                       '«диван».',
+                                                                       'имя точки, '
+                                                                       'предмет или '
+                                                                       'стена '
+                                                                       '(«кухня», '
+                                                                       '«диван», '
+                                                                       '«стена»).',
                                                         'default': ''}},
                           'required': ['new_name'],
                           'additionalProperties': False},

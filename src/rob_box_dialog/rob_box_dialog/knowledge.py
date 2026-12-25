@@ -786,14 +786,16 @@ FOLLOW_TOOLS: Tuple[str, ...] = (FOLLOW_TOOL, FOLLOW_OBJECT_TOOL)
 #: подъезд, как у подъезда к человеку. Поиск - до 480 с плюс подъезд: итог через минуты, как у поездки.
 FIND_TOOL = "find_person"
 #: Предметы карты (rob_box_project#4369): робот запоминает крупную неживую обстановку, мимо которой ездил, и знает
-#: предмет по слову («диван») и по кличке («Барсик»). Три тула: что стоит на карте и где (:data:`MAP_ITEMS_TOOL`),
-#: поездка к предмету (:data:`MAP_ITEM_TRIP_TOOL`), кличка со слов человека (:data:`MAP_ITEM_NAME_TOOL`). Предмет у
-#: всех трёх - словом человека в аргументе :data:`MAP_ITEM_ARG`, в любом падеже: класс и кличку находит тул. Поездка
-#: к предмету - цель Nav2, итог через минуты, как у поездки к точке.
+#: предмет по слову («диван») и по кличке («Барсик»). Четыре тула: что стоит на карте и где (:data:`MAP_ITEMS_TOOL`),
+#: снимок предмета в чат (:data:`MAP_ITEM_PHOTO_TOOL`, видит его только чат Telegram), поездка к предмету
+#: (:data:`MAP_ITEM_TRIP_TOOL`), кличка со слов человека (:data:`MAP_ITEM_NAME_TOOL`). Предмет у всех - словом
+#: человека в аргументе :data:`MAP_ITEM_ARG`, в любом падеже: класс и кличку находит тул. Поездка к предмету - цель
+#: Nav2, итог через минуты, как у поездки к точке.
 MAP_ITEMS_TOOL = "map_items"
+MAP_ITEM_PHOTO_TOOL = "map_item_photo"
 MAP_ITEM_TRIP_TOOL = "go_to_map_item"
 MAP_ITEM_NAME_TOOL = "rename_map_item"
-MAP_ITEM_TOOLS: Tuple[str, ...] = (MAP_ITEMS_TOOL, MAP_ITEM_NAME_TOOL, MAP_ITEM_TRIP_TOOL)
+MAP_ITEM_TOOLS: Tuple[str, ...] = (MAP_ITEMS_TOOL, MAP_ITEM_PHOTO_TOOL, MAP_ITEM_NAME_TOOL, MAP_ITEM_TRIP_TOOL)
 MAP_ITEM_ARG = "target"
 #: Взгляд робота рядом с перечнем предметов (``tools_view.item_slice``): «где диван?» - и память карты, и кадр сейчас.
 MAP_ITEM_LOOK_TOOL = "get_perception_context"
@@ -857,9 +859,9 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
     **{t: "query" for t in (
         "container_status", "estimate_tts_duration", "faq_search", "get_battery_level", "get_current_pose",
         "get_current_time", "get_music_state", "get_perception_context", "get_robot_status", "get_sound_info",
-        "list_maps", "list_tts_voices", "list_waypoints", "listen_for_response", "lookup_melody", "map_items",
-        "memory_context", "memory_search", "observe", "people_list", "person_photo", "read_logs", "ros2_node_status",
-        "ros_list", "search_melody",
+        "list_maps", "list_tts_voices", "list_waypoints", "listen_for_response", "lookup_melody", "map_item_photo",
+        "map_items", "memory_context", "memory_search", "observe", "people_list", "person_photo", "read_logs",
+        "ros2_node_status", "ros_list", "search_melody",
         "search_web", "show_metrics", "topic_echo", "topic_stats", "vesc_telemetry",
     )},
     **{t: "action.local" for t in (
@@ -1634,6 +1636,10 @@ MAP_ITEM_ASK_STEMS: Tuple[str, ...] = (
     "какое", "какие", "сколько", "далек", "далёк", "ближайш", "видел", "помнишь", "стоит", "стоят", "есть ли",
     "найди", "найти", "поищи",
 )
+#: Просят снимок предмета: «пришли фото дивана», «как выглядит Барсик?», «есть картинка стола?». Здесь слова о самом
+#: снимке: «покажи» уже стоит в :data:`MAP_ITEM_ASK_STEMS`, а «пришли» и «вышли» - ещё и прошедшее время («гости
+#: пришли, стульев не хватило»).
+MAP_ITEM_SHOW_STEMS: Tuple[str, ...] = ("фот", "снимок", "снимк", "картинк", "выгляд")
 #: Слова, что по падежам сходятся со словом предмета, а значат другое: «какого цвета …» - не «цветы».
 MAP_ITEM_OTHER_WORDS: Tuple[str, ...] = ("цвет", "цвета", "цвету", "цветом", "цвете")
 #: Слово класса, которым зовут место: «где туалет?», «поезжай в туалет» - о точке карты, а не об унитазе.
@@ -1743,7 +1749,7 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
     # перечню предметов, а не началу картографирования
     MAP_ITEMS_GROUP: ToolGroup(("мебел",), MAP_ITEM_TOOLS,
                                verbs=("что", "какие", "какой", "какая", "покаж", "расскаж", "перечисл", "знаешь",
-                                      "видел", "запомнил", "помнишь", "сколько"),
+                                      "видел", "запомнил", "помнишь", "сколько", *MAP_ITEM_SHOW_STEMS),
                                objects=("на карте", "предмет")),
     "mapping": ToolGroup(("карт",),
                          ("start_mapping", "continue_mapping", "finish_mapping", "optimize_map", "load_map")),
@@ -2389,13 +2395,15 @@ FIND_TOOL_PHRASES: Mapping[str, Any] = MappingProxyType({
 #: Предмет карты (rob_box_project#4369): фразу об исходе строит тул из данных слоя (``summary``: «Подъехал к предмету
 #: «диван Барсик».», «Знаю несколько таких предметов: …. К какому ехать?», «Теперь диван — Барсик, раньше — Рыжик») -
 #: падежи, клички и число предметов знает он. Нет ``summary`` (замок руля, поза, отказ Nav2) - фраза класса. Обещание
-#: поездки - по предмету из аргумента вызова.
+#: поездки - по предмету из аргумента вызова. Удавшийся снимок кодом не говорится: он уходит в чат картинкой
+#: (:data:`PHOTO_TOOLS`), «отправил» скажет бот; отказ («снимка ещё нет») - словами тула.
 MAP_ITEM_SAID = ByData(("summary",), {(True,): "map_item.said"}, present=("summary",))
 MAP_ITEM_STARTED = ByData((MAP_ITEM_ARG,), {(True,): "map_item.trip_started"}, present=(MAP_ITEM_ARG,))
 MAP_ITEM_TRIP_PHRASES: Mapping[str, Any] = MappingProxyType({
     "done": MAP_ITEM_SAID, "rejected": MAP_ITEM_SAID, "pending": MAP_ITEM_STARTED,
 })
 MAP_ITEM_NAME_PHRASES: Mapping[str, Any] = MappingProxyType({"done": MAP_ITEM_SAID, "rejected": MAP_ITEM_SAID})
+MAP_ITEM_PHOTO_PHRASES: Mapping[str, Any] = MappingProxyType({"rejected": MAP_ITEM_SAID})
 #: Исходы поездки, которую кончил стоп (rob_box_project#5524): поздний итог поездки или слежения после стопа того же
 #: агента не звучит (``execute.Executor``) - о стопе сказал стоп. Отменённая поездка - :data:`NAV_CANCELED`,
 #: слежение - :data:`FOLLOW_STOPPED` (успех: «стой» и есть его конец).
@@ -2506,9 +2514,10 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     FOLLOW_OBJECT_TOOL: FOLLOW_OBJECT_TOOL_PHRASES,
     # поиск знакомого (rob_box_project#6151): «Ищу: Максим.», «Нашёл: Максим.», «Не нашёл: … Последний раз видел …»
     FIND_TOOL: FIND_TOOL_PHRASES,
-    # предмет карты (rob_box_project#4369): поездка к нему и его кличка - готовой фразой тула
+    # предмет карты (rob_box_project#4369): поездка к нему, его кличка и отказ снимка - готовой фразой тула
     MAP_ITEM_TRIP_TOOL: MAP_ITEM_TRIP_PHRASES,
     MAP_ITEM_NAME_TOOL: MAP_ITEM_NAME_PHRASES,
+    MAP_ITEM_PHOTO_TOOL: MAP_ITEM_PHOTO_PHRASES,
     # стоп (#3789): «Останавливаюсь.» / «Я и так стою.» по виду отмены, а не «Приехал.» класса
     STOP_TOOL: STOP_TOOL_PHRASES,
     # поворот на месте (rob_box_project#6137): «Повернулся.» по данным исхода (``kind=turn``, тул #6138), а не
@@ -2663,6 +2672,7 @@ MAP_ITEM_SEVERAL = "several"
 CHOICE_QUESTIONS: Mapping[Tuple[str, str], str] = MappingProxyType({
     (MAP_ITEM_TRIP_TOOL, MAP_ITEM_SEVERAL): "neutral",
     (MAP_ITEM_NAME_TOOL, MAP_ITEM_SEVERAL): "neutral",
+    (MAP_ITEM_PHOTO_TOOL, MAP_ITEM_SEVERAL): "neutral",
 })
 #: Ответ на вопрос тула (``tool_ask.answer``): реплика ЦЕЛИКОМ из этих слов, глагола и предмета вопроса
 #: (:class:`ToolQuestion`) и служебных :data:`TOOL_ANSWER_FILLER`. Есть слово «нет» - отказ (необратимое не делаем по
@@ -2709,20 +2719,24 @@ OUTCOME_OWNER_TEXT: Mapping[str, OwnerText] = MappingProxyType({
     # Химера: фраза уже выбрана таблицей по sang — whole её не подменяет. note — примечание пути, если есть.
     "chimera_perform": OwnerText(note="source_note"),
 })
-#: Тулы пульта Telegram, чей успех уносит в чат картинку (#4469): ``photo_id`` - id лица, ``caption`` - подпись; чат шлёт
-#: ``DialogOutput(kind=photo)`` с id, картинку бот забирает у владельца лиц (``/perception/people``) байтами. У
-#: ``find_similar`` в данных ещё ``photo_kind=collage``: это коллаж кандидатов, а не снимок лица.
+#: Тулы пульта Telegram, чей успех уносит в чат картинку (#4469): ``photo_id`` - чей снимок, ``caption`` - подпись; чат
+#: шлёт ``DialogOutput(kind=photo)`` с id, картинку бот забирает у владельца байтами. Чья она, говорит ``photo_kind`` в
+#: данных (:data:`PHOTO_KINDS`): нет его - лицо, у ``find_similar`` - коллаж кандидатов (обе у владельца лиц,
+#: ``/perception/people``), у ``map_item_photo`` - снимок предмета у слоя карты (rob_box_project#4369).
 PHOTO_TOOL = "person_photo"
 COLLAGE_TOOL = "find_similar"
-PHOTO_TOOLS: Tuple[str, ...] = (PHOTO_TOOL, COLLAGE_TOOL)
+PHOTO_TOOLS: Tuple[str, ...] = (PHOTO_TOOL, COLLAGE_TOOL, MAP_ITEM_PHOTO_TOOL)
 #: Снимок в чат ещё не ушёл: тул только подтвердил id у владельца. Фразу «отправил» строит бот из результата
 #: ``send_photo`` (``person_photo.sent_phrase``), а не message тула и не query_fallback (ADR-0148, #4694 Л).
 PHOTO_SEND_PHRASE = "chat.photo.sent"
 PHOTO_SEND_FAIL_PHRASE = "chat.photo.not_sent"
 #: «Пришли их» без id и без группы: не обещать отправку (#4505).
 PHOTO_GROUP_MISSING_PHRASE = "chat.photo.no_group"
-#: Значение ``photo_kind`` у коллажа (и поле ``op`` в тексте ``DialogOutput(kind=photo)``).
+#: Значения ``photo_kind`` у коллажа и у снимка предмета карты: они же - поле ``kind`` в тексте
+#: ``DialogOutput(kind=photo)``, у снимка лица этого поля нет.
 COLLAGE_KIND = "collage"
+ITEM_PHOTO_KIND = "map_item"
+PHOTO_KINDS: Tuple[str, ...] = (COLLAGE_KIND, ITEM_PHOTO_KIND)
 #: Действия, чей успех - сам себе доказательство: фразы об исходе done нет (§4.1; Шифу 21.10: «включил щелчок и ещё
 #: сказал, что он заиграл, бред же»). Неудача (rejected/timeout) говорится одной фразой кода. Исключение - звукоподражание
 #: (:data:`SOUND_IMITATIONS`).
@@ -4420,12 +4434,12 @@ DONE_CLAIMS: Mapping[str, MusicPromise] = MappingProxyType({
         near=("личност", "задани"),
         tools=HANDOFF_TOOLS,
         unless_before=DONE_CLAIM_UNLESS_BEFORE),
-    # отправка снимков (#4505): «Сейчас пришлю снимки…» без person_photo - то же слово без действия; say_aloud лишь
+    # отправка снимков (#4505): «Сейчас пришлю снимки…» без тула снимка - то же слово без действия; say_aloud лишь
     # озвучивает обещание и не делает его правдой. Другие отправки (ссылки, сообщения) словами фото/снимка не ловятся.
     "photo_send": MusicPromise(
         with_near=("пришлю", "пришлем", "отправлю", "отправим"),
         near=("сним", "фот", "изображ"),
-        tools=(PHOTO_TOOL,),
+        tools=(PHOTO_TOOL, MAP_ITEM_PHOTO_TOOL),
         unless_before=DONE_CLAIM_UNLESS_BEFORE),
     # громкость (#4480, М14 n511: «Сделал звук глуше и тише.» без единого тула, музыка играла дальше): прошедшее об
     # уровне - тоже утверждение о сделанном; исполняет его тул громкости (оба канала, как у ``MUSIC_PROMISES["volume"]``)

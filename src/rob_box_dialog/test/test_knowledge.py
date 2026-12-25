@@ -169,9 +169,11 @@ def test_prompt_fragment_of_a_sung_turn_has_no_roles_4084():
 
 
 def test_outcome_tables_name_action_tools_of_the_catalog():
-    """Фразу об исходе этих тулов говорит не исполнитель (PR-7 ч.7c): тулы — действия из таблицы классов."""
+    """Фразу об исходе этих тулов говорит не исполнитель (PR-7 ч.7c): тулы — действия из таблицы классов. У запроса
+    код говорит словами тула только отказ (rob_box_project#4369): удачный запрос пересказывает модель."""
     for tool in (*kn.OUTCOME_SPOKEN_ELSEWHERE, *kn.SILENT_DONE_TOOLS, *kn.TOOL_PHRASES):
-        assert kn.TOOL_CLASSES[tool].startswith("action."), tool
+        refusal_only = set(kn.TOOL_PHRASES.get(tool, ())) == {"rejected"}
+        assert kn.TOOL_CLASSES[tool].startswith("action.") or refusal_only, tool
     # голос больше не в таблице: тулы голоса молчат, фраза - по их результату (VOICE_DONE), как у темпа и тона
     assert set(kn.OUTCOME_SPOKEN_ELSEWHERE.values()) == {"music_turn"}
     assert {"set_voice", "set_tts_provider"} <= set(kn.TOOL_PHRASES)

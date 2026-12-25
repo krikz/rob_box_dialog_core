@@ -53,7 +53,8 @@ _LOG = logging.getLogger(__name__)
 LOG_MARK = "💬 [tg-agent]"
 #: ``DialogOutput.kind`` подписи шага хода (пустой ``kind`` — реплика).
 PROGRESS_KIND = "progress"
-#: ``DialogOutput.kind`` снимка лица для чата (#4469): ``text`` - JSON ``{"path", "caption"}``, файл читает бот Telegram.
+#: ``DialogOutput.kind`` картинки для чата (#4469): ``text`` - JSON ``{"id", "caption"[, "kind"]}``. Байты бот берёт
+#: по ``id`` у владельца: без ``kind`` - снимок лица, иначе вид из ``knowledge.PHOTO_KINDS``.
 PHOTO_KIND = "photo"
 #: ``DialogOutput.kind`` ролика наблюдения для чата (rob_box_project#6158, бот - #6168 ``vector2``): ``text`` - JSON
 #: ``{"id", "caption"}``; ролик (mp4, нет - мозаику) бот берёт по ``id`` сервисом ``/perception/observe/clip``.
@@ -218,6 +219,13 @@ class ChatPorts:
     def ask(self, messages: Sequence[Any], tools: Sequence[Any], timeout_s: float) -> Any:
         return self._base.ask(messages, tools, timeout_s)
 
+    def map_items(self) -> Optional[Sequence[str]]:
+        """Клички предметов карты у чата те же, что у Личности (порт хоста, ``turn.known_map_items``,
+        rob_box_project#4369): «покажи Барсика» открывает тулы предметов. Хост клички не дал - ``None``: предмет
+        узнаётся только словом класса («диван»)."""
+        ask = getattr(self._base, "map_items", None)
+        return ask() if callable(ask) else None
+
     def _step(self, label: str) -> None:
         if self._progress is not None:
             self._progress(self._ref, label)
@@ -243,17 +251,18 @@ class ChatPorts:
         return results
 
     def _send_photos(self, results: Any) -> None:
-        """Снимок лица (#4469, ``person_photo`` исполнен) уходит в чат отдельным выводом ``kind=photo``: id и подпись
-        (байты по zenoh не гоняем), снимок бот берёт у владельца лиц по id. Отказ тула (``rejected``) снимка не шлёт - фразу об отказе говорит код."""
+        """Картинка исполненного тула (``knowledge.PHOTO_TOOLS``, #4469) уходит в чат отдельным выводом ``kind=photo``:
+        id и подпись (байты по zenoh не гоняем). Снимок лица, коллаж или снимок предмета карты бот берёт у владельца
+        по id; чей он, говорит ``kind``. Отказ тула (``rejected``) снимка не шлёт - фразу об отказе говорит код."""
         for result in results if isinstance(results, (list, tuple)) else ():
             photo_id = result.data.get("photo_id") if isinstance(result, ActionResult) else None
             if photo_id and result.tool in kn.PHOTO_TOOLS and result.status == "done":
                 body = {"id": photo_id, "caption": str(result.data.get("caption") or "")}
-                if result.data.get("photo_kind") == kn.COLLAGE_KIND:  # коллаж «найди похожих», не снимок лица
-                    body["kind"] = kn.COLLAGE_KIND
+                if result.data.get("photo_kind") in kn.PHOTO_KINDS:  # не снимок лица: коллаж, предмет карты
+                    body["kind"] = result.data["photo_kind"]
                 payload = json.dumps(body, ensure_ascii=False)
                 self._send(self._ref, payload, uuid.uuid4().hex, kind=PHOTO_KIND)
-                self._log(f"{LOG_MARK} → {self._ref} снимок лица {result.data.get('id') or '-'}")
+                self._log(f"{LOG_MARK} → {self._ref} снимок {body.get('kind') or 'лица'} {result.data.get('id') or '-'}")
 
     async def _execute(self, actions: Sequence[Any], snapshot: Any, turn_id: str) -> Any:
         """Действия владельцам. ``say_aloud`` (§9.2.3) и движение (#3868) при ``OperatorHold`` —
