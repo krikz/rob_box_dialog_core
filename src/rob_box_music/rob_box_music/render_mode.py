@@ -6,13 +6,14 @@
 Реплика читается по шагам:
 
 * :func:`_marks` — слова реплики видами таблиц (длинная запись побеждает);
-* :func:`_islands` — куски между чужими словами: «ты диджей, сегодня всё вживую» — способ во втором;
+* :func:`_pieces` — куски между чужими словами: «ты диджей, сегодня всё вживую» — способ во втором;
 * :func:`_counted` — слабому слову способа нужна опора: «живой режим», «дальше готовые», но не «ты живой»;
 * :func:`_refused` — от чего в части куска отказались: «без готовых», «вживую не надо»;
 * :func:`_settled` — способ куска: названный, оставшийся после отказа, оба сразу — вперемешку.
 
-:func:`render_ask` читает способ в любой реплике (для тулов музыки), :func:`render_route` — путь хода, когда реплика
-вся о способе играть: заказ собирает код, модель не нужна.
+:func:`render_ask` читает способ в любой реплике (для тулов музыки), :func:`blank_render` — та же реплика без слов о
+способе (они не тема сета), :func:`render_route` — путь хода, когда реплика вся о способе играть: заказ собирает код,
+модель не нужна.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from itertools import groupby
 from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 from . import knowledge as kn
-from .source import SYNTH, _is_word, _phrase, engine_places, engine_route
+from .source import SYNTH, _is_word, _phrase, engine_places, engine_route, phrase_spans
 from .track_edit import asks
 
 #: Голова id пути хода «способ играть»: ``render:live``, ``render:ready``, ``render:mix``.
@@ -42,6 +43,11 @@ _PROP_ONE = _VERBS | {"music", "set", "regime"}
 _PROP_MANY = _PROP_ONE | {"come", "next", "now", "enough", "tired", "please", "turn", "without"}
 #: Способ надолго, а не на один заказ.
 _LASTING = frozenset({"next", "now", "back", "regime", "total", "enough", "tired"})
+#: Слова, что стоят при способе и уходят из заказа вместе с ним (:func:`blank_render`): «весь вечер вживую», «без
+#: готовых», «один живой, один готовый». «Поставь», «сет», «треков» — сам заказ.
+_ABOUT_THE_WAY = _LASTING | {SIDE, SPARE, "evening", "and", "either", "not", "without", "turn"}
+#: Что стоит за словом способа, когда фраза о нём кончилась: «верни готовые и добавь баса».
+_AFTER_THE_WAY = frozenset({SIGN, "and", "turn", "come"})
 #: «Всё» перед ними — междометие: «всё, хватит готовых».
 _AFTER_THAT_IS_ALL = frozenset({SIGN, "enough", "come", "tired"})
 
@@ -172,24 +178,38 @@ def _question(text: str, marks: Sequence[_Mark]) -> bool:
 
 # ── Метки → способ ────────────────────────────────────────────────────────────────────────────────────────────
 
-def _islands(marks: Sequence[_Mark]) -> List[List[_Mark]]:
-    """Куски реплики между чужими словами."""
-    return [list(run) for foreign, run in groupby(marks, lambda mark: mark.kind == OTHER) if not foreign]
+def _pieces(marks: Sequence[_Mark], alone: bool) -> List[List[_Mark]]:
+    """Реплика по порядку: чужие слова и куски между ними (:func:`_counted`)."""
+    out: List[List[_Mark]] = []
+    left = len(marks)
+    for foreign, run in groupby(marks, lambda mark: mark.kind == OTHER):
+        piece = list(run)
+        left -= len(piece)
+        out.append(piece if foreign else _counted(piece, alone, ends=not left))
+    return out
 
 
 def _sides(marks: Sequence[_Mark]) -> FrozenSet[str]:
     return frozenset(mark.side for mark in marks if mark.kind == SIDE)
 
 
-def _propped(island: Sequence[_Mark], at: int, alone: bool) -> bool:
+def _goes_on(island: Sequence[_Mark], at: int, ends: bool) -> bool:
+    """«Добавь баса и дальше готовые»: рядом «дальше», «верни» или «теперь», а за словом способа — знак, «и» или конец
+    реплики: оно не определение к чужому слову («дальше живые цветы», «теперь готовые к бою роботы»)."""
+    closed = island[at + 1].kind in _AFTER_THE_WAY if at + 1 < len(island) else ends
+    return island[at].many and closed and any(mark.kind in ("next", "back", "now") for mark in island)
+
+
+def _propped(island: Sequence[_Mark], at: int, alone: bool, ends: bool) -> bool:
     """Слабое слово способа на месте ``at`` и правда о способе играть. Рядом с чужими словами — только «готовые
-    треки» и «из готовых»: «поставь живые песни Цоя» — о песнях; «ты сегодня живой» — о роботе."""
+    треки», «из готовых» и «дальше готовые» (:func:`_goes_on`): «поставь живые песни Цоя» — о песнях; «ты сегодня
+    живой» — о роботе."""
     mark = island[at]
     before = island[at - 1] if at else None
     after = island[at + 1] if at + 1 < len(island) else None
     if not alone:
         named = (after is not None and after.kind == "music") or (before is not None and before.words == ("из",))
-        return mark.side == kn.RENDER_READY and named
+        return (mark.side == kn.RENDER_READY and named) or _goes_on(island, at, ends)
     kinds = {other.kind for other in island}
     if mark.side == kn.RENDER_MIX:
         return True
@@ -198,11 +218,11 @@ def _propped(island: Sequence[_Mark], at: int, alone: bool) -> bool:
     return bool(kinds & (_PROP_MANY if mark.many else _PROP_ONE))
 
 
-def _counted(island: Sequence[_Mark], alone: bool) -> List[_Mark]:
-    """Кусок, где слово способа без опоры — служебное."""
+def _counted(island: Sequence[_Mark], alone: bool, ends: bool) -> List[_Mark]:
+    """Кусок, где слово способа без опоры — служебное; ``ends`` — им реплика кончается."""
     both = _BOTH <= _sides(island)
     return [replace(mark, kind=SPARE)
-            if mark.kind == SIDE and not (both or mark.firm or _propped(island, at, alone)) else mark
+            if mark.kind == SIDE and not (both or mark.firm or _propped(island, at, alone, ends)) else mark
             for at, mark in enumerate(island)]
 
 
@@ -310,11 +330,10 @@ def _read(text: str) -> Optional[_Reading]:
     if _question(text, marks):
         return None
     alone = all(mark.kind != OTHER for mark in marks)
-    for island in _islands(marks):
-        counted = _counted(island, alone)
-        mode = _mode(counted)
+    for piece in _pieces(marks, alone):
+        mode = _mode(piece)
         if mode:
-            return _reading(mode, counted, alone)
+            return _reading(mode, piece, alone)
     return None
 
 
@@ -336,6 +355,8 @@ def _from_now_on(reading: _Reading) -> bool:
         return False
     if "play" in kinds and not kinds & {"regime", "total"}:
         return False
+    if reading.many and "next" in kinds:  # «дальше готовые»: надолго, а пьесы с таким названием нет
+        return True
     return reading.sure or bool(kinds & {"switch", "play", "together", "back", "music", "enough", "tired"})
 
 
@@ -344,6 +365,23 @@ def render_ask(text: str) -> Optional[RenderAsk]:
     ``None``."""
     reading = _read(text)
     return reading.ask if reading is not None else None
+
+
+def blank_render(text: str) -> str:
+    """Текст без слов о способе играть (на их месте пробелы той же длины): в «поставь сет про космос, чередуй живые и
+    готовые» тема — космос. Способ не назван — текст как есть."""
+    if _read(text) is None:
+        return text or ""
+    marks = _marks(text)
+    said = [mark for piece in _pieces(marks, all(mark.kind != OTHER for mark in marks)) for mark in piece]
+    out, spans = text, iter(phrase_spans(text))
+    for about, run in groupby(said, lambda mark: mark.kind in _ABOUT_THE_WAY):
+        words = list(run)
+        places = [next(spans) for mark in words for _word in mark.words]
+        if about and _sides(words):
+            start, end = places[0][0], places[-1][1]
+            out = out[:start] + " " * (end - start) + out[end:]
+    return out
 
 
 def render_route(text: str, in_set: bool) -> str:
@@ -357,4 +395,4 @@ def render_route(text: str, in_set: bool) -> str:
     return f"{RENDER_ROUTE}:{reading.ask.mode}"
 
 
-__all__ = ["RENDER_ROUTE", "RenderAsk", "render_ask", "render_route"]
+__all__ = ["RENDER_ROUTE", "RenderAsk", "blank_render", "render_ask", "render_route"]

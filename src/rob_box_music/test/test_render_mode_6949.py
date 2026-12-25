@@ -10,7 +10,8 @@ from __future__ import annotations
 import pytest
 
 from rob_box_music import knowledge as kn
-from rob_box_music.render_mode import RenderAsk, render_ask, render_route
+from rob_box_music.render_mode import RenderAsk, blank_render, render_ask, render_route
+from rob_box_music.source import ask_engine, blank_engine
 
 LIVE, READY, MIX = kn.RENDER_LIVE, kn.RENDER_READY, kn.RENDER_MIX
 
@@ -20,7 +21,7 @@ FROM_NOW_ON = [
     ("сегодня играй всё вживую", LIVE), ("робот, сегодня всё вживую", LIVE), ("дальше вживую", LIVE),
     ("теперь вживую", LIVE), ("живой режим", LIVE), ("включи режим живого кода", LIVE), ("хватит готовых", LIVE),
     ("верни готовые", READY), ("Робот, верни готовые треки.", READY), ("больше не надо вживую", READY),
-    ("чередуй живые и готовые", MIX),
+    ("дальше готовые", READY), ("дальше живые", LIVE), ("чередуй живые и готовые", MIX),
 ]
 #: Сета нет: просьба заиграть сейчас — заказ, его читает модель.
 PLAY_NOW = [
@@ -93,6 +94,9 @@ def test_words_about_something_else_have_no_way_of_playing(text, in_set):
     ("ты диджей, играй всё вживую", RenderAsk(LIVE, lasting=True)),
     ("добавь баса и дальше вживую", RenderAsk(LIVE, lasting=True)),
     ("дальше вживую и добавь баса", RenderAsk(LIVE, lasting=True)),
+    ("добавь баса и дальше готовые", RenderAsk(READY, lasting=True)),
+    ("верни готовые и добавь баса", RenderAsk(READY, lasting=True)),
+    ("ускорь, дальше живые", RenderAsk(LIVE, lasting=True)),
     ("поставь сет про космос, чередуй живые и готовые", RenderAsk(MIX, lasting=True)),
     ("поставь сет из готовых треков про космос", RenderAsk(READY)),
     ("сегодня у нас вечеринка поставь сет вживую", RenderAsk(LIVE)),
@@ -108,6 +112,7 @@ def test_the_way_is_read_beside_other_words_and_says_how_long_it_holds(text, ask
 
 @pytest.mark.parametrize("text", [
     "поставь живые песни Цоя", "сыграй готовое к танцам", "поставь трек про живых", "поставь готовый к танцам сет",
+    "покажи дальше живые цветы", "а теперь готовые к бою роботы", "расскажи сейчас про готовые обеды",
 ])
 def test_weak_words_beside_foreign_ones_are_about_the_song(text):
     assert render_ask(text) is None
@@ -116,6 +121,44 @@ def test_weak_words_beside_foreign_ones_are_about_the_song(text):
 def test_ready_records_need_the_word_track_or_from_beside_foreign_words():
     assert render_ask("поставь сет про космос из готовых").mode == READY
     assert render_ask("поставь готовые песни Цоя").mode == READY
+
+
+@pytest.mark.parametrize("text,left", [
+    ("поставь сет про космос, чередуй живые и готовые", "поставь сет про космос,"),
+    ("поставь сет про космос из готовых", "поставь сет про космос"),
+    ("весь вечер вживую поставь сет про море", "поставь сет про море"),
+    ("поставь сет один вживую один готовый", "поставь сет"),
+    ("поставь сет без готовых треков", "поставь сет треков"),
+    ("поставь сет вживую про космос", "поставь сет про космос"),
+    ("поставь живой сет про море на пять треков", "поставь сет про море на пять треков"),
+    ("поставь сет из пяти готовых треков про космос", "поставь сет из пяти треков про космос"),
+    ("ты диджей, сегодня всё вживую", "ты диджей,"),
+    ("поставь лайвсет про море", "поставь сет про море"),
+    ("поставь лайв-сет про море", "поставь -сет про море"),
+])
+def test_words_about_the_way_are_cut_out_of_the_order(text, left):
+    """Слова о способе — не тема сета: «космос, чередуй живые и готовые» искало бы треки про «живые». Заказ, его
+    длина и тема остаются на своих местах."""
+    out = blank_render(text)
+    assert len(out) == len(text) and " ".join(out.split()) == left
+    assert render_ask(out) is None  # второй раз способ в заказе не прочтётся
+
+
+@pytest.mark.parametrize("text", [
+    "поставь сет про живую природу", "поставь сет про космос", "это вживую?", "",
+    "поставь сет про космос вперемешку",  # «вперемешку» рядом с темой — и порядок треков, не только способ
+])
+def test_an_order_that_names_no_way_stays_as_it_is(text):
+    assert blank_render(text) == text
+
+
+@pytest.mark.parametrize("glued", ["лайвсет", "лайвсэт", "лайфсет", "Лайвсета"])
+def test_a_live_set_written_as_one_word_is_the_same_two_words(glued):
+    """Распознавание пишет и «лайв сет», и «лайвсет»: слитное было чужим словом — «пьеса «лайвсет»»."""
+    text = f"поставь {glued} про море"
+    assert ask_engine(text) == ask_engine("поставь лайв сет") != ""
+    assert blank_engine(text) == f"поставь     {glued[4:]} про море"
+    assert render_ask(text).mode == LIVE
 
 
 @pytest.mark.parametrize("side", kn.RENDER_SIDES)
@@ -138,9 +181,11 @@ def test_tables_are_plain_words_and_an_entry_has_one_meaning():
 
 
 def test_every_phrase_of_the_change_is_there_for_every_way():
-    """Что робот ответит, решает код: фраза есть у каждого места и способа (``no_ready`` — только где нужны готовые)."""
-    assert set(kn.RENDER_PHRASES) == {"all", "set", "queued", "both", "same", "no_ready"}
+    """Что робот ответит, решает код: фраза есть у каждого места и способа (``no_ready`` — только где нужны готовые,
+    ``start`` — только у чередования: живой и готовый сет человек слышит сам)."""
+    some = {"no_ready": {READY, MIX}, "start": {MIX}}
+    assert set(kn.RENDER_PHRASES) == {"all", "set", "queued", "both", "same", *some}
     for place, phrases in kn.RENDER_PHRASES.items():
-        assert set(phrases) == ({READY, MIX} if place == "no_ready" else {LIVE, READY, MIX}), place
+        assert set(phrases) == some.get(place, {LIVE, READY, MIX}), place
         assert all(text.endswith(".") for text in phrases.values())
     assert kn.RENDER_LASTS_S > 3600

@@ -137,9 +137,26 @@ LIVE_OFFER_BY_REASON = {
 _WORD_RE = re.compile(r"[^\W\d_]+")
 
 
+#: Слово движка, слитое со словом заказа («лайвсет»: распознавание пишет и так), → где они делятся.
+_GLUED: Dict[str, int] = {lead + after: len(lead) for engine in kn.MUSIC_ENGINES.values()
+                          for lead, afters in engine.lead_words.items() for after in afters}
+
+
+def _unglued(word: str) -> Tuple[str, ...]:
+    """Слово речи; слитное (:data:`_GLUED`) — два: «лайвсет» — «лайв» и «сет», как «лайв сет»."""
+    split = _GLUED.get(word, 0)
+    return (word[:split], word[split:]) if split else (word,)
+
+
 def _spans(text: str) -> List[Tuple[str, int, int]]:
-    """Слова речи в нижнем регистре без «ё» и их позиции ``(слово, начало, конец)`` в исходной строке."""
-    return [(m.group().lower().replace("ё", "е"), m.start(), m.end()) for m in _WORD_RE.finditer(text or "")]
+    """Слова речи в нижнем регистре без «ё» и их позиции ``(слово, начало, конец)`` в исходной строке; слитное
+    «лайвсет» — два слова."""
+    out: List[Tuple[str, int, int]] = []
+    for m in _WORD_RE.finditer(text or ""):
+        first, *rest = _unglued(m.group().lower().replace("ё", "е"))
+        split = m.start() + len(first) if rest else m.end()
+        out += [(first, m.start(), split), *((word, split, m.end()) for word in rest)]
+    return out
 
 
 def _words(text: str) -> List[str]:
@@ -401,13 +418,32 @@ class _Phrase:
     repeat: bool = False
 
 
+def _token_parts(token: str) -> List[str]:
+    """Слова токена речи: через дефис и слитные («лайвсет») — по отдельности; знак — как есть."""
+    if not _is_word(token):
+        return [token]
+    return [part for piece in token.split("-") for part in _unglued(piece)]
+
+
+def phrase_spans(text: str) -> List[Tuple[int, int]]:
+    """Где в исходной строке стоят токены :func:`_phrase`, по порядку: ``(начало, конец)``."""
+    out: List[Tuple[int, int]] = []
+    for m in _CLAUSE_TOKEN_RE.finditer(text or ""):
+        at = m.start()
+        for part in _token_parts(m.group().lower().replace("ё", "е")):
+            at += text[at] == "-"
+            out.append((at, at + len(part)))
+            at += len(part)
+    return out
+
+
 def _phrase(text: str) -> _Phrase:
     tokens: List[str] = []
     breaks: Set[int] = set()
     for token in _CLAUSE_TOKEN_RE.findall((text or "").lower().replace("ё", "е")):
         if not _is_word(token) or token in kn.SING_CLAUSE_BREAKS:
             breaks.add(len(tokens))
-        tokens.extend(token.split("-") if _is_word(token) else (token,))
+        tokens.extend(_token_parts(token))
     words = [t for t in tokens if _is_word(t)]
     return _Phrase(tuple(tokens), frozenset(breaks), _no_vocal(words), bool(set(words) & set(kn.SING_JOINT_ASKS)),
                    any(_has_exact(words, entry) for entry in kn.SING_REPEAT_PHRASES))
