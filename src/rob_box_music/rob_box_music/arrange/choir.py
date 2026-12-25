@@ -203,8 +203,9 @@ def song_of_theme(material: SongMaterial) -> ChoirSong:
         return tuple(out)
 
     chords = tuple((at, beats, tuple(int(midi) % 12 for midi in notes)) for notes, at, beats in line(material.pad))
-    return ChoirSong(float(material.bpm), 4.0, material.root, material.mode, line(material.lead), line(material.bass),
-                     (), chords, ((0, round(material.beats / 4.0), 1),))
+    per_bar = float(material.per_bar)
+    return ChoirSong(float(material.bpm), per_bar, material.root, material.mode, line(material.lead),
+                     line(material.bass), (), chords, ((0, round(material.beats / per_bar), 1),))
 
 
 # ── Ноты голосов ────────────────────────────────────────────────────────────────────────────────────────────────
