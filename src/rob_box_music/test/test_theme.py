@@ -21,7 +21,8 @@ from rob_box_music.theme import HOOK_POOL, POOL_HOOKS, WIDE_POOL, WIDE_POOL_HOOK
 THEMES = {
     "космос": "space", "космическая дискотека": "space", "киберпанк": "cyber", "роботы будущего": "cyber",
     "детский праздник": "kids", "славянская вечеринка": "slavic", "русская народная": "slavic",
-    "новый год": "winter", "зимняя сказка": "winter",
+    "новый год": "winter", "зимняя сказка": "winter", "к новому году": "winter",
+    "новогодний праздник": "winter", "детский новогодний утренник": "winter",
 }
 
 
@@ -32,6 +33,12 @@ def test_theme_words_pick_the_row(text, row):
     assert prof.row == row and prof.source == "theme" and prof.hook_ids == kn.THEMES[row].hooks
     lo, hi = kn.THEMES[row].bpm
     assert lo <= prof.bpm <= hi and 0 <= prof.root <= 11 and prof.mode == kn.THEMES[row].mode
+
+
+@pytest.mark.parametrize("text", ["новый сет", "новая программа", "что-нибудь новое", "новый годный трек"])
+def test_the_word_new_alone_is_not_winter(text):
+    """«Новый сет» просят, чтобы было новое: Jingle Bells в нём — не ответ."""
+    assert match_row(text) is None
 
 
 def test_unknown_theme_is_pool_not_a_fake_theme():

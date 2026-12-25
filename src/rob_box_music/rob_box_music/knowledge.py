@@ -188,7 +188,9 @@ class ThemeRow:
     style: Optional[str] = None
 
 
-#: Темы сета → материал. Порядок строк решает ничью по числу совпавших основ.
+#: Темы сета → материал. Порядок строк решает ничью по числу совпавших основ: «новогодний праздник» — зима, а не
+#: «Happy Birthday», поэтому ``winter`` стоит до ``kids``. Одно «новый» — не зима («новый сет» играл Jingle Bells);
+#: «новый год» двумя словами узнаёт ``theme.new_year_spans``.
 THEMES: Mapping[str, ThemeRow] = {
     "space": ThemeRow(
         ("косм", "звёзд", "звезд", "галакт", "планет", "ракет", "луна", "марс", "space", "star"), (128, 132), "minor",
@@ -197,6 +199,9 @@ THEMES: Mapping[str, ThemeRow] = {
     "cyber": ThemeRow(
         ("кибер", "робот", "матриц", "неон", "техно", "будущ", "cyber", "robot"), (134, 138), "phrygian",
         ("axelf_3", "axel_f", "robotroc", "robot", "popcorn", "popcorn_6", "aroundth"), style="synthwave"),
+    "winter": ThemeRow(
+        ("новогод", "зим", "рождеств", "ёлк", "елк", "снег", "мороз"), (128, 132), "major",
+        ("jinglebe_6", "jinglebe_3", "lastchri_5", "haveyour"), pooled=False),
     "kids": ThemeRow(
         ("детск", "дети", "детей", "праздн", "рожден", "мульт", "игрушк", "kids"), (128, 132), "major",
         ("happybir", "chickend", "macarena", "yellowsu", "teletubb", "bobthebu", "spongebo", "flintsto_2",
@@ -204,9 +209,6 @@ THEMES: Mapping[str, ThemeRow] = {
     "slavic": ThemeRow(
         ("славян", "русск", "народн", "калинк", "балалайк", "деревен", "казач"), (130, 136), "minor",
         ("kalinkav", "kalinkav_2", "tetris", "tetris_2")),
-    "winter": ThemeRow(
-        ("новогод", "новый", "зим", "рождеств", "ёлк", "елк", "снег", "мороз"), (128, 132), "major",
-        ("jinglebe_6", "jinglebe_3", "lastchri_5", "haveyour"), pooled=False),
 }
 #: Хуки без темы (тема не из таблицы): узнаваемые мелодии, тоже из локальной библиотеки. #6884: «Around the World» —
 #: запись ``aroundth`` (риф вступления, 125 bpm, дефект хука 0), а не ``aroundth_3`` (200 bpm, половина нот короче
@@ -3084,12 +3086,16 @@ INSTRUMENTS: Mapping[str, Instrument] = {
     "sitar": Instrument(("ситар",), "pluck", "sitar", 0, "pluck", "ситара", "ситаре"),
     "marimba": Instrument(("маримб",), "mallet", "marimba", 0, "staccato", "маримбы", "маримбе"),
     "kalimba": Instrument(("калимб",), "mallet", "kalimba", 0, "pluck", "калимбы", "калимбе"),
+    # «Сыграй на баяне голубой вагон»: синта нет, играет сосед-пианино с честной фразой. Основы «гармон» здесь нет: в
+    # одной правке от «гармони» — «гармония» и «гормоны», а «Одинокая гармонь» и «Играй, гармонь» — названия песен,
+    # из которых слово инструмента выпало бы.
+    "accordion": Instrument(("баян", "аккордеон", "гармошк"), "keys", None, 0, "legato", "баяна", "баяне"),
 }
-#: Основы известных инструментов БЕЗ тембра в палитре (#3592): точное слово «банджо» — это не «баян»-опечатка соседа,
-#: а инструмент, которого у робота нет; код не подменяет его чужим по расстоянию правки. Не пересекается с INSTRUMENTS.
+#: Основы известных инструментов БЕЗ тембра в палитре (#3592): точное слово «скрипка» — не опечатка соседа, а
+#: инструмент, которого у робота нет; код не подменяет его чужим по расстоянию правки. Не пересекается с INSTRUMENTS.
 UNSUPPORTED_INSTRUMENT_STEMS: Tuple[str, ...] = (
     "банджо", "укулеле", "мандолин", "лютн", "домр", "гусл", "скрипк", "виолончел", "контрабас", "саксофон",
-    "кларнет", "гобо", "фагот", "труб", "волынк", "аккордеон", "баян", "гармо", "бубн", "барабан",
+    "кларнет", "гобо", "фагот", "труб", "волынк", "бубн", "барабан",
 )
 #: Падежные окончания основ :data:`INSTRUMENTS` (закрытый список: «организуй» — не «орган»).
 INSTRUMENT_ENDINGS: Tuple[str, ...] = ("", "а", "я", "у", "ю", "е", "ы", "и", "ь", "ой", "ей", "ом", "ем", "ою", "ью",
@@ -3116,6 +3122,7 @@ COVER_STYLES: Mapping[str, str] = {
     "sitar": "indian sitar, tabla, tanpura drone, raga flavour",
     "marimba": "marimba ensemble, mallet percussion",
     "kalimba": "kalimba, thumb piano, soft hand percussion",
+    "accordion": "russian bayan, button accordion, folk dance ensemble",
 }
 COVER_DEFAULT_STYLE = "orchestral"
 #: Чего в кавере не надо (проба 13.10): рингтон и голос — всегда; электроника — когда стиль заказа не электронный.
@@ -3316,13 +3323,24 @@ SING_VERBS: Tuple[str, ...] = ("спой", "спойте", "споешь", "сп
                                "пропеть", "напой", "напойте", "напеть", "пой", "пойте")
 #: Основы слов просьбы о пути (ADR-0158 §2.2, слоты ``asked_*``): «сгенерируй», «новую», «сочини». ``vocal`` — точные
 #: глаголы пения :data:`SING_VERBS` — точные слова и в грамматике v1 (первое слово команды), и в пути v2
-#: (``source.sing_kind``): «спойлер», «пойдём» — не пение.
+#: (``source.sing_kind``): «спойлер», «пойдём» — не пение. «Новый» — не основа, а слова целиком (:data:`FRESH_FORMS`).
 SOURCE_ASK_STEMS: Mapping[str, Tuple[str, ...]] = {
     "generated": ("сгенер", "сгенир", "генерир", "нагенер", "генерац"),
     "vocal": SING_VERBS,
-    "fresh": ("нов", "свеж"),
+    "fresh": ("новеньк", "новинк", "новейш", "свеж"),
     "own": ("сочин", "придума"),
 }
+#: «Новую песню» — слово «новый» целиком, во всех формах. Основа «нов» брала и «новогоднюю», «новоселье», «новости»:
+#: готовая песня считалась ненужной, и кавер каждый раз заказывался заново, за деньги (rob_box_project#3609).
+FRESH_FORMS: Tuple[str, ...] = (
+    "новый", "новая", "новое", "новые", "нового", "новой", "новому", "новую", "новым", "новых", "новыми", "новом",
+    "новою")
+#: «Новый год» — праздник, а не просьба нового. Слова целиком: «новый годный трек» — просьба.
+NEW_YEAR_FORMS: Tuple[str, ...] = ("год", "года", "году", "годом", "годе")
+#: Каким словом «новый год» идёт в таблицу тем (:data:`THEMES`).
+NEW_YEAR_WORD = "новогодний"
+#: После какого слова «новый» — часть имени: «Новый год», симфония «Из Нового Света», «Новый поворот».
+FRESH_NAME_NEXT: Tuple[str, ...] = (*NEW_YEAR_FORMS, "света", "поворот")
 #: «Песня» — основы слова (грамматика v1 и признаки темы); просьба петь узнаётся не по ним, а по прямому дополнению
 #: глагола (:data:`SING_OBJECTS`): «поставь песню Калинка» — мелодия, «запиши название песни» — не песня.
 SONG_STEMS: Tuple[str, ...] = ("песн", "песен")
@@ -4127,7 +4145,8 @@ __all__ += ["DEFAULT_GEN_MODEL", "GEN_FRESH_HOURS", "GEN_GENRE_WORDS", "GEN_MODE
             "SING_NEGATIONS", "SING_OBJECTS", "SING_OBJECT_ADJ_ENDINGS", "SING_OBJECT_FILLERS",
             "SING_OBJECT_PREPOSITIONS", "SING_OBJECT_REACH", "SING_PERFORM_VERBS", "SING_PLAY_VERBS",
             "SING_RAP_VERBS", "SING_ROBOT_AGENT_WORDS", "SING_SELF_WORDS", "SING_VERB_RULES", "SingVerbRule",
-            "SING_ROUTE_MARKERS", "SING_VERBS", "SONG_STEMS", "SOURCE_ASK_STEMS", "SOURCE_MODES", "VOCAL_NEGATIONS",
+            "SING_ROUTE_MARKERS", "SING_VERBS", "SONG_STEMS", "SOURCE_ASK_STEMS", "FRESH_FORMS", "FRESH_NAME_NEXT",
+            "NEW_YEAR_FORMS", "NEW_YEAR_WORD", "SOURCE_MODES", "VOCAL_NEGATIONS",
             "VOCAL_PHRASES", "VOCAL_STEMS", "NO_VOCAL_STEMS", "INSTRUMENTAL_STEMS",
             "SOURCE_CACHE_ASKED", "SOURCE_CACHE_SONG_PENALTY", "SOURCE_WEIGHTS", "SYNTH_FIT_MIN"]
 __all__ += ["ForkCell", "MUSIC_FORK", "SING_COMPARATIVE_ENDINGS", "SING_COMPARATIVE_MIN_LEN", "SING_DEGREE_WORDS",

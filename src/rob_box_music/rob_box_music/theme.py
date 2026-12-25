@@ -77,10 +77,19 @@ def _digest(text: str) -> int:
     return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:12], 16)
 
 
+def new_year_spans(words: Sequence[str]) -> List[int]:
+    """Где в словах (строчных, без «ё») стоит «новый год» — номера слова «новый» каждой пары, в любом падеже: «на новый
+    год», «к новому году». Одно «новый» сюда не входит: «новый сет» просят, чтобы было новое, а не зимнее."""
+    return [i for i, pair in enumerate(zip(words, words[1:]))
+            if pair[0] in kn.FRESH_FORMS and pair[1] in kn.NEW_YEAR_FORMS]
+
+
 def match_row(theme_text: str) -> Optional[str]:
     """Строка таблицы с наибольшим числом слов темы, начинающихся с её основ или относящихся к ней через понятие
-    (семена-начала реестра, ``works.concept_queries``: «интерстеллар» → ``space``); ничья — порядок таблицы."""
+    (семена-начала реестра, ``works.concept_queries``: «интерстеллар» → ``space``); «новый год» — слово
+    «новогодний» (:func:`new_year_spans`); ничья — порядок таблицы."""
     words = re.findall(r"\w+", theme_text.lower().replace("ё", "е"))
+    words += [kn.NEW_YEAR_WORD] * len(new_year_spans(words))
     best: Tuple[int, Optional[str]] = (0, None)
     for name, row in kn.THEMES.items():
         hits = sum(1 for w in words if any(w.startswith(stem) for stem in row.stems) or name in concept_queries(w))
