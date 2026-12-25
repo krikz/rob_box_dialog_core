@@ -25,6 +25,8 @@ THEM = ("их",)
 SEND = ("пришли", "пришлите", "отправь", "отправьте", "скинь", "скиньте", "вышли", "вышлите", "покажи", "покажите")
 #: «Снимки» рядом с «их»: «их снимки», «фото их» - та же просьба, даже без глагола отправки.
 PHOTO = ("сним", "фот", "фото", "изображ")
+#: Модель сама шлёт снимки: лиц или предметов карты («покажи их» - о двух диванах, rob_box_project#4369).
+SENDING_TOOLS = (kn.PHOTO_TOOL, kn.MAP_ITEM_PHOTO_TOOL)
 #: Тулы, чей успешный исход называет id группы лиц (владелец, не модель).
 GROUP_TOOLS = kn.TOOL_GROUPS[kn.FACES_GROUP].tools
 _ID_KEYS = ("id", "photo_id", "person_id")
@@ -70,9 +72,9 @@ def with_their_photos(
 
     ``"sent"`` - добавил ``person_photo`` по сохранённым id, слова модели не звучат (обещание «пришлю» без тула
     иначе уходит в чат или в голос). ``"missing"`` - «их» попросили, а группы нет: честная фраза, тулов нет.
-    ``""`` - не про «их», либо модель уже позвала ``person_photo`` (её id не подменяем).
+    ``""`` - не про «их», либо модель уже шлёт снимки сама (:data:`SENDING_TOOLS`): их не подменяем.
     """
-    if not asks_for_them(text) or any(call.tool == kn.PHOTO_TOOL for call in (*cmd.actions, *acted)):
+    if not asks_for_them(text) or any(call.tool in SENDING_TOOLS for call in (*cmd.actions, *acted)):
         return cmd, ""
     if not ids:
         said = phrases.text(kn.PHOTO_GROUP_MISSING_PHRASE)

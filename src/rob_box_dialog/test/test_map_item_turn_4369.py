@@ -3,21 +3,24 @@
 Фразу об исходе строит тул робота из данных слоя (``summary``) - ядро говорит её как есть; без неё - фраза класса.
 Поездка к предмету - цель Nav2: итог через минуты, как у поездки к точке (rob_box_project#5632). Несколько предметов с
 одним словом - вопрос «К какому ехать?»: не беда и не конец просьбы, ответ «к тому, что у окна» - ход и без «робот».
+Снимок предмета («покажи Барсика») уходит в чат Telegram отдельным выводом, как снимок лица (#4469).
 
-LLM нет: ответы модели - заготовки, владельцы тулов - заглушки. В каталоге пакета тулы скрыты (видимость - данные
+LLM нет: ответы модели - заготовки, владельцы тулов - заглушки. В каталоге пакета тулы голоса скрыты (видимость - данные
 робота), здесь они видны.
 """
 
 import asyncio
+import json
 
 import pytest
 
-from rob_box_core.tool_catalog import get_tool
+from rob_box_core.tool_catalog import get_tool, telegram_visible_tools
 from rob_box_dialog import action_chain, ask_reply, phrases, respond, tools_view, trip_ask
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import turn as turn_module
-from rob_box_dialog.address import ASK_REPLY, VOICE, Addressed, decide_in_session
+from rob_box_dialog.address import ASK_REPLY, SOURCE_TELEGRAM, VOICE, Addressed, decide_in_session
 from rob_box_dialog.backlog import Backlog, Heard
+from rob_box_dialog.chats import PHOTO_KIND, ChatPorts
 from rob_box_dialog.command import HINTS, ToolCall, parse
 from rob_box_dialog.execute import ActionRequest, wait_s
 from rob_box_dialog.owners import OWNERS, owner_of
@@ -30,9 +33,16 @@ from test_issue_5632_long_trips import Ports as TripPorts  # noqa: E402
 from test_issue_5632_long_trips import _answer, _engine, _settled, _texts, short_window  # noqa: E402,F401
 
 ITEMS, GO, NAME = kn.MAP_ITEMS_TOOL, kn.MAP_ITEM_TRIP_TOOL, kn.MAP_ITEM_NAME_TOOL
+PHOTO = kn.MAP_ITEM_PHOTO_TOOL
+#: Тулы предметов, что робот даёт и голосу: снимок - только чату.
+SPOKEN = tuple(tool for tool in kn.MAP_ITEM_TOOLS if tool != PHOTO)
 ARRIVED = "Подъехал к предмету «диван Барсик»."
 WHICH = "Знаю несколько таких предметов: диван Барсик, диван Пушок. К какому ехать?"
 WHICH_TO_NAME = "Знаю несколько таких предметов: диван Барсик, диван Пушок. Какой назвать?"
+WHICH_TO_SHOW = "Знаю несколько таких предметов: диван Барсик, диван Пушок. Какой показать?"
+#: Предмет карты: id слоя, под ним и снимок.
+SOFA = "3f1c8a52-7d0e-4b6a-9c11-52d0e8a7f3b4"
+SNAPSHOT = {"id": SOFA, "photo_id": SOFA, "photo_kind": "map_item", "caption": "диван Барсик: рыжая обивка"}
 
 
 @pytest.fixture
@@ -41,7 +51,7 @@ def visible(monkeypatch):
     for module in (tools_view, turn_module):
         tools_for = module.tools_for
         monkeypatch.setattr(module, "tools_for", lambda spec, owners=None, known=tools_for:
-                            (*known(spec, owners), *kn.MAP_ITEM_TOOLS))
+                            (*known(spec, owners), *SPOKEN))
 
 
 def told(tool, status, reason=None, **data):
@@ -58,13 +68,23 @@ def phrase(result):
 
 def test_the_tools_and_the_reason_are_what_the_robot_calls_them():
     """Имена и причина - контракт с ``rob_box_mcp_tools`` робота: его тест сверяет их со своей стороны."""
-    assert (ITEMS, GO, NAME) == ("map_items", "go_to_map_item", "rename_map_item")
+    assert (ITEMS, GO, NAME, PHOTO) == ("map_items", "go_to_map_item", "rename_map_item", "map_item_photo")
     assert kn.MAP_ITEM_SEVERAL == "several" and kn.MAP_ITEM_ARG == "target"
-    assert [kn.TOOL_CLASSES[tool] for tool in (ITEMS, NAME, GO)] == ["query", "action.local", "action.motion"]
+    assert [kn.TOOL_CLASSES[tool] for tool in (ITEMS, PHOTO, NAME, GO)] == [
+        "query", "query", "action.local", "action.motion"]
     assert {owner_of(tool) for tool in kn.MAP_ITEM_TOOLS} == {"navigation"}
     assert get_tool(GO).parameters["required"] == ["target"] and "near" in get_tool(GO).parameters["properties"]
     assert get_tool(NAME).parameters["required"] == ["new_name"]
     assert not any(get_tool(tool).llm_visible for tool in kn.MAP_ITEM_TOOLS), "открывает их каталог робота"
+
+
+def test_the_photo_of_an_item_is_a_tool_of_the_chat_only():
+    """Голосу и ТАРС снимок не даётся: картинку несёт только чат Telegram."""
+    schema = get_tool(PHOTO)
+    assert schema.parameters["required"] == ["target"] and set(schema.parameters["properties"]) == {"target", "near"}
+    assert schema.telegram_visible and not schema.llm_visible and not schema.operator_visible and schema.read_only
+    assert [tool.name for tool in telegram_visible_tools() if tool.name in kn.MAP_ITEM_TOOLS] == [PHOTO]
+    assert PHOTO in kn.PHOTO_TOOLS and kn.ITEM_PHOTO_KIND == "map_item" and kn.ITEM_PHOTO_KIND in kn.PHOTO_KINDS
 
 
 def test_the_trip_to_an_item_is_a_trip_everywhere(monkeypatch):
@@ -91,6 +111,9 @@ def test_the_trip_to_an_item_is_a_trip_everywhere(monkeypatch):
     (told(NAME, "done", new_name="Барсик", summary="Теперь диван — Барсик."), "Теперь диван — Барсик."),
     (told(NAME, "rejected", kn.MAP_ITEM_SEVERAL, summary=WHICH_TO_NAME), WHICH_TO_NAME),
     (told(NAME, "rejected", "service_unavailable", new_name="Барсик"), "Не вышло."),
+    (told(PHOTO, "rejected", kn.MAP_ITEM_SEVERAL, summary=WHICH_TO_SHOW), WHICH_TO_SHOW),
+    (told(PHOTO, "rejected", "refused", summary="Снимка этого предмета ещё нет."), "Снимка этого предмета ещё нет."),
+    (told(PHOTO, "done", **SNAPSHOT), None),  # снимок ушёл картинкой, «отправил» скажет бот
 ])
 def test_what_is_said_about_the_outcome(result, said):
     assert phrase(result) == said
@@ -106,6 +129,7 @@ def test_which_one_is_a_question_and_not_a_failure():
     which, lost = told(GO, "rejected", kn.MAP_ITEM_SEVERAL, summary=WHICH), told(GO, "rejected", "no_path", summary="…")
     assert respond.chooses(which) and respond.failed(which) and not respond.asks(which)
     assert not respond.chooses(lost) and not respond.chooses(told(ITEMS, "done"))
+    assert respond.chooses(told(PHOTO, "rejected", kn.MAP_ITEM_SEVERAL, summary=WHICH_TO_SHOW))
     assert respond.outcome_emotion((which,), "happy") == "neutral"
     assert respond.outcome_emotion((which, lost)) == respond.outcome_emotion((lost,)) == "sad"
     assert respond.outcome_emotion((told(GO, "done", summary=ARRIVED),), "happy") == "happy"
@@ -141,7 +165,7 @@ def test_a_point_that_is_not_on_the_map_may_be_an_item():
 
 class ItemPorts(Ports):
     """Стенд с реестром кличек. Тулы предметов отвечают исходами ``outcomes`` по порядку: (статус, причина, фраза
-    тула). ``said`` - реплики с эмоцией."""
+    тула[, прочие данные]). ``said`` - реплики с эмоцией."""
 
     def __init__(self, answers, outcomes=(), nicknames=("Барсик", "Пушок")):
         super().__init__(answers)
@@ -157,9 +181,9 @@ class ItemPorts(Ports):
 
     def _item(self, call, result):
         self.calls.append((call.tool, dict(call.args)))
-        status, reason, summary = self.outcomes.pop(0)
+        status, reason, summary, *data = self.outcomes.pop(0)
         return ActionResult(result.turn_id, result.epoch, result.agent, result.tool, result.cls, status, reason,
-                            {**call.args, "summary": summary})
+                            {**call.args, "summary": summary, **(data[0] if data else {})})
 
     def say(self, turn_id, epoch, text, voice=None, emotion=None):
         self.said.append((text, emotion))
@@ -249,6 +273,60 @@ def test_no_reply_id_no_window():
     session = Session("personality")
     ask_reply.offer(session, None)
     assert session.snapshot.top(kn.ASK_REPLY_SCENE) is None
+
+
+# --- снимок предмета в чат ------------------------------------------------------------------------
+
+
+def _chat(ports, *lines):
+    """Реплики чата Telegram по порядку в одном движке. Возвращает, что ушло в чат: ``(вид, текст)``."""
+    sent = []
+
+    def send(ref, message, speech_id, **extra):
+        sent.append((extra.get("kind", ""), message))
+
+    async def main():
+        chat = ChatPorts(ports, 7, send, log=lambda line: None)
+        engine = engine_for(chat, Session(kn.TEXT_CHANNEL_AGENT, owners=OWNERS))
+        for line in lines:
+            await engine.run(Addressed(line, SOURCE_TELEGRAM))
+            await settle(engine)
+
+    asyncio.run(main())
+    return sent
+
+
+def test_show_barsik_sends_his_photo_to_the_chat(visible):
+    """Кличку чат узнаёт по реестру хоста, снимок уходит картинкой предмета карты, а не лица."""
+    ports = ItemPorts([_calls((PHOTO, {"target": "Барсик"})), words("Вот он, рыжий.")], [("done", None, "", SNAPSHOT)])
+    sent = _chat(ports, "покажи Барсика")
+    assert PHOTO in ports.asked[0][1] and ports.calls == [(PHOTO, {"target": "Барсик"})]
+    [photo] = [json.loads(message) for kind, message in sent if kind == PHOTO_KIND]
+    assert photo == {"id": SOFA, "caption": SNAPSHOT["caption"], "kind": "map_item"}
+    assert [message for kind, message in sent if kind == ""] == ["Вот он, рыжий."]
+
+
+def test_which_one_to_show_and_the_answer_shows_it(visible):
+    """Два дивана: вопрос задаёт модель словами тула. В ответе «тот, что у стены» нет ни предмета, ни просьбы - тул
+    снимка в срезе держат слова просьбы."""
+    near_wall = {"target": "диван", "near": "стена"}
+    ports = ItemPorts([_calls((PHOTO, {"target": "диван"})), words(WHICH_TO_SHOW), _calls((PHOTO, near_wall)),
+                       words("Держи.")],
+                      [("rejected", kn.MAP_ITEM_SEVERAL, WHICH_TO_SHOW), ("done", None, "", SNAPSHOT)])
+    sent = _chat(ports, "пришли фото дивана", "тот, что у стены")
+    assert ports.calls == [(PHOTO, {"target": "диван"}), (PHOTO, near_wall)]
+    assert PHOTO in ports.asked[2][1], "ответ без единого слова о снимке"
+    assert [kind for kind, _ in sent if kind in ("", PHOTO_KIND)] == ["", PHOTO_KIND, ""]
+    assert ("", WHICH_TO_SHOW) in sent
+
+
+def test_a_refused_photo_sends_words_and_no_picture(visible):
+    refusal = "Снимка предмета «диван Барсик» ещё нет."
+    ports = ItemPorts([_calls((PHOTO, {"target": "Барсик"})), words(refusal)], [("rejected", "refused", refusal)])
+    sent = _chat(ports, "покажи Барсика")
+    assert [row for row in sent if row[0] in ("", PHOTO_KIND)] == [("", refusal)]
+    asked = json.loads(ports.asked[1][0][-1]["content"].splitlines()[-1])
+    assert asked[kn.QUERY_RESULTS_FIELD][0]["data"]["summary"] == refusal, "отказ читает модель - словами тула"
 
 
 # --- долгая поездка: обещание, потом итог ---------------------------------------------------------

@@ -318,10 +318,11 @@ def test_a_promise_without_a_send_is_not_success():
     assert query_answer([queued]) is None
 
 
-def test_person_photo_backs_the_send_promise_but_say_aloud_does_not():
-    photo = Command(speech=PHOTO_SEND_PROMISE, actions=(ToolCall(kn.PHOTO_TOOL, {"id": "71cda108"}),))
+def test_a_photo_tool_backs_the_send_promise_but_say_aloud_does_not():
+    """Снимок лица или предмета карты (rob_box_project#4369) - дело, стоящее за словом «пришлю»."""
+    for call in (ToolCall(kn.PHOTO_TOOL, {"id": "71cda108"}), ToolCall(kn.MAP_ITEM_PHOTO_TOOL, {"target": "диван"})):
+        assert unkept_done_claims(Command(speech=PHOTO_SEND_PROMISE, actions=(call,))) == ()
     aloud = Command(speech=PHOTO_SEND_PROMISE, actions=_aloud().actions)
-    assert unkept_done_claims(photo) == ()
     assert unkept_done_claims(aloud) == ("photo_send",)
 
 

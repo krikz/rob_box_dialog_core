@@ -1,5 +1,7 @@
 """«Пришли их» без id - снимки последней группы лиц зовёт код (issue #4505, ADR-0148)."""
 
+import pytest
+
 from rob_box_dialog import face_group
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import Command, ToolCall
@@ -42,7 +44,17 @@ def test_missing_group_is_an_honest_refusal_not_a_send_promise():
     assert done == "missing" and cmd.actions == () and "пришлю" not in (cmd.speech or "").lower()
 
 
-def test_model_photo_call_is_left_alone():
-    own = Command(actions=(ToolCall(kn.PHOTO_TOOL, {"id": "71cda108"}),))
-    cmd, done = face_group.with_their_photos("ну пришли их", own, ("d7f642fc",))
-    assert done == "" and cmd is own
+@pytest.mark.parametrize("call", [
+    ToolCall(kn.PHOTO_TOOL, {"id": "71cda108"}),
+    ToolCall(kn.MAP_ITEM_PHOTO_TOOL, {"target": "диван"}),  # «покажи их» - о диванах (rob_box_project#4369)
+])
+def test_model_photo_call_is_left_alone(call):
+    own = Command(actions=(call,))
+    for ids in (("d7f642fc",), ()):
+        cmd, done = face_group.with_their_photos("ну пришли их", own, ids)
+        assert done == "" and cmd is own
+
+
+def test_a_photo_of_a_map_item_is_not_a_face_of_the_group():
+    call, result = _done(kn.MAP_ITEM_PHOTO_TOOL, {"id": "3f1c8a52", "photo_id": "3f1c8a52"})
+    assert face_group.ids_of((call,), (result,)) == ()

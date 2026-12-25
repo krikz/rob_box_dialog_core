@@ -68,7 +68,7 @@ TOOL_OWNERS: Mapping[str, Tuple[str, ...]] = MappingProxyType(
         # движение базы и точки маршрута - Nav2; подъезд к человеку в кадре (rob_box_project#6035), слежение за ним
         # (rob_box_project#6036) и за предметом (rob_box_project#6074), поиск знакомого по журналу встреч
         # (rob_box_project#6151) - тоже цели Nav2; разворот к людям рядом (rob_box_project#6270) - поворот Nav2;
-        # предметы карты (rob_box_project#4369): поездка к предмету - цель Nav2, перечень и клички - слой карты
+        # предметы карты (rob_box_project#4369): поездка к предмету - цель Nav2, перечень, снимок и клички - слой карты
         "navigation": (
             "navigate_to_waypoint",
             "navigate_to_coordinates",
@@ -79,6 +79,7 @@ TOOL_OWNERS: Mapping[str, Tuple[str, ...]] = MappingProxyType(
             "follow_object",
             "follow_person",
             "go_to_map_item",
+            "map_item_photo",
             "map_items",
             "rename_map_item",
             "stop_navigation",

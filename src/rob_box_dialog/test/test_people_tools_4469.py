@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -124,6 +125,20 @@ def test_executed_person_photo_goes_to_the_chat_as_a_photo_output():
     assert '"id": "fff371fe"' in photos[0][1] and "path" not in photos[0][1] and "fff371fe - без имени" in photos[0][1]
 
 
+def test_the_photo_of_a_map_item_says_whose_it_is_and_the_photo_of_a_face_does_not():
+    """Снимок предмета карты бот берёт у слоя карты, а не у владельца лиц (rob_box_project#4369)."""
+    item = {"id": "3f1c8a52", "photo_id": "3f1c8a52", "photo_kind": "map_item", "caption": "диван Барсик"}
+    face = {"id": "fff371fe", "photo_id": "fff371fe", "photo_kind": "", "caption": "без имени"}
+    ports, sent = _ports([_res(kn.MAP_ITEM_PHOTO_TOOL, "done", item), _res("person_photo", "done", face)])
+
+    _run(ports.execute([ToolCall(kn.MAP_ITEM_PHOTO_TOOL, {}), ToolCall("person_photo", {})], SNAP, "t"))
+
+    assert [json.loads(text) for _ref, text, extra in sent if extra.get("kind") == PHOTO_KIND] == [
+        {"id": "3f1c8a52", "caption": "диван Барсик", "kind": "map_item"},
+        {"id": "fff371fe", "caption": "без имени"},
+    ]
+
+
 def test_ten_executed_person_photos_go_to_the_chat_as_ten_photo_outputs():
     calls = [ToolCall("person_photo", {"id": f"{n:08x}"}) for n in range(10)]
     results = [_res("person_photo", "done", {"photo_id": call.args["id"], "caption": call.args["id"]})
@@ -141,6 +156,7 @@ def test_ten_executed_person_photos_go_to_the_chat_as_ten_photo_outputs():
     _res("person_photo", "rejected", {"reason": "exhibition_mode"}, "exhibition_mode"),
     _res("person_photo", "done", {"id": "fff371fe"}),  # владелец пути не дал
     _res("people_list", "done", {"photo_id": "fff371fe"}),  # чужой тул путь не уносит
+    _res("map_item_photo", "rejected", {"summary": "Снимка ещё нет."}, "refused"),
 ])
 def test_no_photo_without_an_executed_person_photo_with_a_path(result):
     ports, sent = _ports([result])
