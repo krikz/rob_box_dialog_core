@@ -56,7 +56,6 @@ from rob_box_llm.tts_provider_base import (
     DEFAULT_MAX_CONTENT_SIZE,
     DEFAULT_MAX_KEEPALIVE_CONNECTIONS,
     TTSCapabilities,
-    TTSHealth,
     TTSVoice,
 )
 
@@ -472,58 +471,6 @@ class _RedactGroupIdFilter(logging.Filter):
 _HTTPX_GROUP_ID_FILTER = _RedactGroupIdFilter()
 
 
-# Built-in voice catalogue for ``list_voices()``.
-#
-# MiniMax T2A v2 does NOT expose a public ``/v1/voices`` endpoint as of
-# 2026-07-22 (ADR-0003 §4). Until that endpoint lands we serve a static
-# catalogue extracted from MiniMax's documented voice list. When the
-# endpoint becomes public this constant is replaced by an HTTP call.
-_BUILTIN_VOICES: tuple[TTSVoice, ...] = (
-    TTSVoice(
-        id="male-qn-qingse",
-        name="Qingse (male, Chinese-leaning)",
-        language="zh",
-        gender="male",
-        supports_cloning=True,
-    ),
-    TTSVoice(
-        id="female-shaonv",
-        name="Shaonv (female, youthful)",
-        language="zh",
-        gender="female",
-        supports_cloning=True,
-    ),
-    TTSVoice(
-        id="Calm_Woman",
-        name="Calm Woman (female, English)",
-        language="en",
-        gender="female",
-        supports_cloning=True,
-    ),
-    TTSVoice(
-        id="English_PassionateWarrior",
-        name="English Passionate Warrior",
-        language="en",
-        gender="male",
-        supports_cloning=True,
-    ),
-    TTSVoice(
-        id="Russian_Husky_Man",
-        name="Russian Husky Man",
-        language="ru",
-        gender="male",
-        supports_cloning=True,
-    ),
-    TTSVoice(
-        id="Russian_Calm_Woman",
-        name="Russian Calm Woman",
-        language="ru",
-        gender="female",
-        supports_cloning=True,
-    ),
-)
-
-
 def _coerce_tts_timeout(value: "float | httpx.Timeout | None") -> "httpx.Timeout":
     """Normalise the ``timeout`` constructor argument.
 
@@ -540,36 +487,13 @@ def _coerce_tts_timeout(value: "float | httpx.Timeout | None") -> "httpx.Timeout
     return httpx.Timeout(timeout=float(value))
 
 
-# architecture audit 2026-09-29, ADR-0145: дублирующая заглушка класса удалена,
-# docstring (5 extension points) перенесён сюда.
 class MiniMaxTTSProvider(BaseTTSProvider):
     """MiniMax TTS via the T2A v2 HTTP endpoint.
 
-    Subclasses :class:`rob_box_llm.tts_provider_base.BaseTTSProvider`,
-    which itself IS-A :class:`rob_box_llm.tts.TTSProvider`. The 5
-    extension points are filled in as follows:
-
-    1. ``capabilities()``              → streaming=True (SSE), voice_cloning=True
-                                         (via ``timbre_weights``), audio_format_pcm=True,
-                                         audio_format_mp3=True; ssml=False,
-                                         pronunciation_dict=False (available via
-                                         ``settings.extra``, not first-class),
-                                         audio_format_ogg=False (API doesn't support
-                                         — falls back to MP3 in ``synthesize``),
-                                         custom_endpoint=False.
-    2. ``list_voices()``               → returns a static catalogue from
-                                         :data:`_BUILTIN_VOICES`. MiniMax's T2A v2
-                                         has no public ``/v1/voices`` endpoint as of
-                                         2026-07-22 (ADR-0003 §4).
-    3. ``healthcheck()``               → cheap pre-flight: validates auth
-                                         credentials are configured (no upstream call).
-                                         Heavy health is reserved for explicit
-                                         ``ping_minimax.py`` script.
-    4. ``_build_request_payload``      → pure mapping (TTSSettings → T2A v2 body);
-                                         override-friendly.
-    5. ``_http_client_factory``        → ``httpx.AsyncClient(timeout=self._timeout)``;
-                                         default is sufficient (no custom headers,
-                                         no proxy, no OAuth).
+    Fills in :class:`rob_box_llm.tts_provider_base.BaseTTSProvider`:
+    ``capabilities()`` says what the service does itself,
+    ``_build_request_payload`` maps ``TTSSettings`` to the T2A v2 body,
+    ``_http_client_factory`` opens the connection pool.
 
     Parameters
     ----------
@@ -594,13 +518,6 @@ class MiniMaxTTSProvider(BaseTTSProvider):
         Inject a pre-built :class:`httpx.AsyncClient` (handy for tests with a
         ``MockTransport``). The provider does NOT close an injected client on
         ``aclose()`` — caller owns it.
-
-    Migration note (ADR-0008):
-        Before t_25b8e221 this class inherited :class:`TTSProvider` directly.
-        Migrating to :class:`BaseTTSProvider` is a single-line change to the
-        class declaration and adds 3 small override methods. The public
-        contract (synthesize / stream / aclose) is unchanged, so existing
-        ROS callers in ``tts_node`` keep working without modification.
     """
 
     DEFAULT_BASE_URL = "https://api.minimax.io"
@@ -720,116 +637,6 @@ class MiniMaxTTSProvider(BaseTTSProvider):
             audio_format_ogg=False,
             custom_endpoint=False,
         )
-
-    async def list_voices(self) -> list[TTSVoice]:
-        """Return the built-in voice catalogue.
-
-        Current Russian system voices from MiniMax's official System
-        Voice ID List (https://platform.minimax.io/docs/faq/
-        system-voice-id, 20.08.2026) are returned without an upstream
-        call — they're stable catalogue entries, not per-account
-        customisations. ``male-qn-qingse`` / ``female-shaonv`` are
-        legacy ids that still work on ``speech-02-hd`` but are absent
-        from the current list. If the product later needs
-        account-specific voice lists, this is the override point: add
-        an HTTP call, keep the return type.
-        """
-        return [
-            TTSVoice(
-                id="Russian_ReliableMan",
-                name="Reliable Man",
-                language="ru",
-                gender="male",
-                supports_cloning=False,
-            ),
-            TTSVoice(
-                id="Russian_HandsomeChildhoodFriend",
-                name="Handsome Childhood Friend",
-                language="ru",
-                gender="male",
-                supports_cloning=False,
-            ),
-            TTSVoice(
-                id="Russian_AttractiveGuy",
-                name="Attractive Guy",
-                language="ru",
-                gender="male",
-                supports_cloning=False,
-            ),
-            TTSVoice(
-                id="Russian_Bad-temperedBoy",
-                name="Bad-tempered Boy",
-                language="ru",
-                gender="male",
-                supports_cloning=False,
-            ),
-            TTSVoice(
-                id="Russian_BrightHeroine",
-                name="Bright Queen",
-                language="ru",
-                gender="female",
-                supports_cloning=False,
-            ),
-            TTSVoice(
-                id="Russian_AmbitiousWoman",
-                name="Ambitious Woman",
-                language="ru",
-                gender="female",
-                supports_cloning=False,
-            ),
-            TTSVoice(
-                id="Russian_CrazyQueen",
-                name="Crazy Girl",
-                language="ru",
-                gender="female",
-                supports_cloning=False,
-            ),
-            TTSVoice(
-                id="Russian_PessimisticGirl",
-                name="Pessimistic Girl",
-                language="ru",
-                gender="female",
-                supports_cloning=False,
-            ),
-            TTSVoice(
-                id="male-qn-qingse",
-                name="Qn Qingse (legacy)",
-                language="zh",
-                gender="male",
-                supports_cloning=False,
-            ),
-            TTSVoice(
-                id="female-shaonv",
-                name="Shaonv (legacy)",
-                language="zh",
-                gender="female",
-                supports_cloning=False,
-            ),
-        ]
-
-    async def healthcheck(self) -> TTSHealth:
-        """Cheap pre-flight: verify both credentials are configured.
-
-        Does NOT call upstream — that would defeat the point of a
-        pre-flight (and would burn quota). If credentials are missing
-        we return ``ok=False`` with a short reason; otherwise the
-        snapshot says ``ok=True`` and ``latency_ms=0.0`` because we
-        haven't actually done a network round-trip.
-
-        ``time.perf_counter`` is unused here because the check is
-        pure-validation; if a future implementation adds an HTTP probe,
-        it should wrap the call with ``perf_counter()`` and populate
-        ``latency_ms``.
-        """
-        if not self._api_key:
-            return TTSHealth(
-                ok=False, provider=self.name, reason="MINIMAX_API_KEY missing"
-            )
-        if not self._group_id:
-            # GroupId опционален (api.minimax.io international) — не считаем
-            # отсутствие group_id ошибкой готовности.
-            pass
-        return TTSHealth(ok=True, provider=self.name)
 
     def _http_client_factory(self) -> httpx.AsyncClient:
         """Build the default ``httpx.AsyncClient`` for MiniMax.

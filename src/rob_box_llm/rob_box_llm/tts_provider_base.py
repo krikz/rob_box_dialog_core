@@ -1,40 +1,13 @@
-"""TTS Provider extension ports and capability metadata.
+"""Порт адаптера голоса: что сервис умеет и что адаптер делает с текстом (ADR-0160 §2.5).
 
-Landed in P0.5 / ADR-0008 (commit t_25b8e221 on the ``wt/t_25b8e221``
-branch, mirrored here as part of t_8cbf9995). Provides:
+* :class:`BaseTTSProvider` — :class:`rob_box_llm.tts.TTSProvider` с четырьмя крючками: ``capabilities``, ``prepare``,
+  ``_build_request_payload`` (обязателен) и ``_http_client_factory``;
+* :class:`TTSCapabilities` — флаги возможностей, по умолчанию все ``False``;
+* :class:`TTSVoice` — запись о голосе для ``_build_request_payload``.
 
-* :class:`BaseTTSProvider` — abstract port
-* :class:`TTSCapabilities` — frozen dataclass of 11 boolean flags
-* :class:`TTSVoice`        — normalized voice catalogue entry
-* :class:`TTSHealth`       — frozen pre-flight health snapshot
-* :class:`ProviderBuilder` — factory callback type
-
-Subclassing rules:
-
-* :class:`BaseTTSProvider` IS-A :class:`rob_box_llm.tts.TTSProvider` —
-  every existing call site that type-annotates ``TTSProvider`` keeps
-  working unchanged.
-* Override :meth:`BaseTTSProvider._build_request_payload` (mandatory) —
-  pure mapping ``(text, settings, voice_meta) -> dict``.
-* Override :meth:`BaseTTSProvider._http_client_factory` (mandatory unless
-  the default ``httpx`` works) to customise transport / TLS / proxy /
-  OAuth.
-* Override :meth:`capabilities`, :meth:`list_voices`, :meth:`healthcheck`
-  only if the provider supports them; default impls are honest no-ops.
-
-Backward-compat with PR #907:
-
-* The public contract :meth:`synthesize` / :meth:`stream` / :meth:`aclose`
-  on :class:`TTSProvider` is unchanged — existing call sites and tests
-  continue to work.
-* Code that type-annotates ``TTSProvider`` keeps resolving to the same
-  runtime instance; only providers that opt-in to
-  :class:`BaseTTSProvider` get the extension surface.
-
-See also:
-
-* ``docs/architecture/tts-extension-points.md`` — full design doc
-* ``docs/adr/0008-tts-provider-extension-points-landed.md`` — Accepted ADR
+Какой адаптер взять, решает тот, кто говорит (у робота — ``tts_node``), какие есть голоса —
+``rob_box_dialog_host.tts_voice_registry``. Реестр с фабрикой, ``list_voices`` и ``healthcheck`` сняты в 0.7.293:
+их звали только тесты.
 """
 
 from __future__ import annotations
@@ -42,7 +15,7 @@ from __future__ import annotations
 import abc
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
 if TYPE_CHECKING:
     import httpx
@@ -135,43 +108,6 @@ class TTSVoice:
 
 
 # ---------------------------------------------------------------------------
-# Pre-flight health snapshot
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class TTSHealth:
-    """Snapshot returned by :meth:`BaseTTSProvider.healthcheck`.
-
-    Default impl returns ``(ok=True, provider=self.name, latency_ms=0.0)`` —
-    no upstream call. Production providers override this to do a cheap
-    pre-flight (e.g. list-voices with TTL cache, OAuth-token check,
-    subprocess ``--version``). Logging secrets is forbidden — only
-    ``provider / ok / latency_ms / reason`` are exposed.
-    """
-
-    ok: bool
-    provider: str
-    latency_ms: float = 0.0
-    reason: str | None = None  # short human-readable string when ok=False
-
-
-# ---------------------------------------------------------------------------
-# Factory callback type — registry input
-# ---------------------------------------------------------------------------
-
-
-ProviderBuilder = Callable[[Mapping[str, Any]], "BaseTTSProvider"]
-"""Factory callback used by :class:`TTSProviderRegistry`.
-
-Takes a config dict (already validated by pydantic-settings in CLI path,
-or ROS-params dict in ROS path) and returns a fully constructed
-:class:`BaseTTSProvider`. Builders SHOULD be idempotent — calling twice
-with the same config returns equivalent instances.
-"""
-
-
-# ---------------------------------------------------------------------------
 # Extension port
 # ---------------------------------------------------------------------------
 
@@ -181,12 +117,10 @@ class BaseTTSProvider(TTSProvider):
 
     Inherits all behaviour from :class:`rob_box_llm.tts.TTSProvider`
     (``synthesize`` / ``stream`` / ``aclose`` contract — frozen at P0.5,
-    see ``tts.py``) and adds 6 override hooks:
+    see ``tts.py``) and adds 4 override hooks:
 
     * :meth:`capabilities`            — optional, default empty
     * :meth:`prepare`                 — optional, default text as is (ADR-0160)
-    * :meth:`list_voices`             — optional, default empty list
-    * :meth:`healthcheck`             — optional, default always-ok
     * :meth:`_build_request_payload`  — mandatory, pure mapping
     * :meth:`_http_client_factory`    — mandatory unless default httpx works
 
@@ -228,19 +162,6 @@ class BaseTTSProvider(TTSProvider):
         SSML / specific audio formats. Default: all flags ``False``.
         """
         return TTSCapabilities()
-
-    async def list_voices(self) -> list[TTSVoice]:
-        """Return normalized voice catalogue. Default: empty list."""
-        return []
-
-    async def healthcheck(self) -> TTSHealth:
-        """Pre-flight health check. Default: always ok.
-
-        The default implementation does NOT call upstream — providers
-        that need a real probe (OAuth check, ``/version`` endpoint) must
-        override and cache the result.
-        """
-        return TTSHealth(ok=True, provider=self.name)
 
     def prepare(self, text: str, beat_s: float = 0.0) -> str:
         """Голый текст реплики → текст для API этого сервиса (ADR-0160 §2.5).
@@ -309,6 +230,4 @@ __all__ = [
     "BaseTTSProvider",
     "TTSCapabilities",
     "TTSVoice",
-    "TTSHealth",
-    "ProviderBuilder",
 ]

@@ -63,15 +63,8 @@ from rob_box_llm.tts import (
 )
 from rob_box_llm.tts_provider_base import (
     BaseTTSProvider,
-    ProviderBuilder,
     TTSCapabilities,
-    TTSHealth,
     TTSVoice,
-)
-from rob_box_llm.tts_provider_registry import (
-    TTSProviderFactory,
-    TTSProviderRegistry,
-    register_builtin_tts_providers,
 )
 from rob_box_llm import errors
 from rob_box_llm.providers.deepseek import DeepSeekProvider
@@ -111,11 +104,6 @@ __all__ = [
     "BaseTTSProvider",
     "TTSCapabilities",
     "TTSVoice",
-    "TTSHealth",
-    "ProviderBuilder",
-    "TTSProviderRegistry",
-    "TTSProviderFactory",
-    "register_builtin_tts_providers",
     # Errors module (re-export for convenience)
     "errors",
 ]
