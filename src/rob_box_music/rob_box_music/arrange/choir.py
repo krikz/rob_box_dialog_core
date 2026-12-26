@@ -187,17 +187,24 @@ def _whole(material: ScoreMaterial) -> Dict[str, Line]:
 
 def _theme_in(lines: Sequence[Line], references: Sequence[str]) -> Optional[Tuple[Line, float]]:
     """Где звучит тема рингтонов ``references``: линия, которая похожа больше всех (почти так же — первая из них), и
-    доля, с которой она поёт тему; None — темы нет ни в одной."""
+    доля, с которой она поёт тему в первый раз; None — темы нет ни в одной."""
     themes = [pitches(contour) for contour in reference_contours(references)]
-    found = []
-    for line in lines:
-        match = best_match({"": [event.midi for event in line]}, themes)
-        if match is not None:
-            found.append((match[0], line, line[match[2]].beat))
-    best = max((fit for fit, _line, _beat in found), default=0.0)
+
+    def heard(notes: Line) -> Tuple[float, int]:
+        """Похожесть и номер ноты, с которой звучит тема."""
+        match = best_match({"": [event.midi for event in notes]}, themes)
+        return (match[0], match[2]) if match else (0.0, 0)
+
+    found = [(line, *heard(line)) for line in lines]
+    best = max(fit for _line, fit, _first in found)
     if best < kn.CLASSIC_REF_MATCH_MIN:
         return None
-    return next((line, beat) for fit, line, beat in found if fit > best - THEME_TIE)
+    line, _fit, first = next(row for row in found if row[1] > best - THEME_TIE)
+    fit, earlier = heard(line[:first])
+    while fit > best - THEME_TIE:
+        first = earlier
+        fit, earlier = heard(line[:first])
+    return line, line[first].beat
 
 
 def lead_voice(material: ScoreMaterial, references: Sequence[str] = ()) -> Tuple[Line, int]:

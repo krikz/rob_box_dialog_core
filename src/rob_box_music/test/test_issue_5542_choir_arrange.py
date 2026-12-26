@@ -349,16 +349,29 @@ def test_the_line_with_a_singer_leads_whatever_the_first_part_plays():
     assert led(duet(LOWER, UPPER, sung=(singer,)))[0] == [67, *(event.midi for event in voice)]
 
 
+NAMES = ("c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b")
+
+
+def rung(tones) -> str:
+    """Рингтон с этими нотами."""
+    return "T:d=4,o=5,b=120:" + ",".join(f"{NAMES[tone % 12]}{5 + tone // 12}" for tone in tones)
+
+
 def test_the_ringtone_of_the_song_names_the_voice_and_the_bar_of_the_theme():
-    names = ("c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b")
-    ringtone = "T:d=4,o=5,b=120:" + ",".join(f"{names[tone % 12]}{5 + tone // 12}" for tone in THEME)
-    strange = "T:d=4,o=5,b=120:" + ",".join(f"{name}5" for name in names + names[::-1])
+    ringtone, strange = rung(THEME), rung([*range(12), *range(11, -1, -1)])
     theme = played([72 + tone for tone in THEME], 8.0)
     high = (*played([79, 81] * 4), *theme)  # два такта вступления, дальше тема
     material = duet(played([60, 55] * 12), high)
     assert led(material, ringtone) == ([event.midi for event in high], 2)
     assert led(material) == led(material, strange) == ([60, 55] * 12, 0)
     assert ch.lead_voice(replace(material, voices=material.voices[:1]), [ringtone]) == ((), 2)  # тема — в мелодии
+
+
+def test_the_theme_starts_where_it_is_heard_for_the_first_time():
+    """«Silent Night» на 86 тактов: точнее всего рингтон лёг на третий куплет, а петь надо с первого."""
+    rough = [72 + tone for tone in (*THEME[:9], THEME[9] + 1, *THEME[10:])]  # одна нота другая
+    high = played([79, 81] * 4 + rough + [79, 81] * 4 + [72 + tone for tone in THEME])
+    assert ch.lead_voice(score(melody=high), [rung(THEME)]) == ((), 2)
 
 
 @pytest.mark.parametrize("bpm, bars", [(240.0, 8), (120.0, 4), (96.0, 4), (80.0, 2), (30.0, 1)])
