@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from rob_box_music.arrange.creatures import CREATURES, with_call
 from rob_box_music.arrange.rap_crew import CREW, LEADERS, catch, crew_rap
 
 
@@ -90,3 +91,17 @@ def test_catch_takes_a_word_before_a_short_one(plan):
 def test_no_verses_no_rap():
     with pytest.raises(ValueError):
         crew_rap(())
+
+
+@pytest.mark.parametrize("creature", CREATURES)
+def test_a_beast_calls_only_while_nobody_reads(plan, creature):
+    guest = with_call(plan, creature)
+    calls = [voice for voice in guest.voices if voice.clip.body == creature]
+    read = [(voice.at + at, voice.at + at + beats) for voice in plan.voices if voice.name.startswith(("mc", "crew"))
+            for _midi, at, beats, _sound in voice.clip.notes]
+    assert len(calls) >= 2 and calls[0].at < min(read)[0] and calls[-1].at > max(end for _start, end in read)
+    for call in calls:
+        for midi, at, beats, _sound in call.clip.notes:
+            assert CREATURES[creature].low <= midi <= CREATURES[creature].high
+            assert not any(start < call.at + at + beats and call.at + at < end for start, end in read)
+    assert guest.voices[:len(plan.voices)] == plan.voices and guest.beats == plan.beats

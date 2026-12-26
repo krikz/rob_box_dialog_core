@@ -1,9 +1,10 @@
 """Зверь в песне хора (rob_box_project#5542): солирует он или зайдёт гостем на вступление и проигрыш.
 
-Кроме людей, у движка голоса есть птица, тюлень, аллигатор и слон — каждый со своей гортанью и своим диапазоном. Слов они
-не знают, поют мелодию. Кого просят солистом («спой калинку аллигатором»), ставит :func:`led_by`; ``ZOO`` — хор зверей:
-мелодию ведёт птица, вторит ей тюлень, бас у аллигатора. Слово Шифу 26.12.2026: «надо, чтобы он их использовал по желанию,
-но не всегда одни и те же» — в обычной песне зверь поёт там, где нет слов (:func:`with_guest`), кто из них — решает робот.
+Кроме людей, у движка голоса есть птица, тюлень, аллигатор и слон — каждый со своей гортанью и своим диапазоном. Слов
+они не знают, поют мелодию. Кого просят солистом («спой калинку аллигатором»), ставит :func:`led_by`; ``ZOO`` — хор
+зверей: мелодию ведёт птица, вторит ей тюлень, бас у аллигатора. Слово Шифу 26.12.2026: «надо, чтобы он их использовал
+по желанию, но не всегда одни и те же» — в обычной песне зверь поёт там, где нет слов (:func:`with_guest`), в рэпе
+подаёт голос между куплетами (:func:`with_call`); кто из них — решает робот.
 Как зверь тянет ноту и чем её украшает — задание движку, :mod:`..render.creatures`.
 """
 
@@ -13,7 +14,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import FrozenSet, List, Mapping, Sequence, Tuple
 
-from .choir import ChoirPlan, Clip, Voice, folded, moved
+from .choir import AAH, ChoirPlan, Clip, Voice, folded, moved
 
 #: Хор зверей — не один зверь, а все.
 ZOO = "zoo"
@@ -24,6 +25,9 @@ SAME_RHYTHM = 0.7
 SOLO_DB = 5.0
 #: Гостю отдают место, где мелодии хотя бы столько нот; вступление он ведёт громче голосов на столько дБ.
 GUEST_NOTES, GUEST_DB = 4, 3.0
+#: Выкрик зверя в рэпе: полутонов от тоники, доля, длина — «та-даа»; сколько долей он занимает с отступами и громкость.
+CALL: Tuple[Tuple[float, float, float], ...] = ((0.0, 0.0, 0.5), (7.0, 0.5, 1.25))
+CALL_ROOM, CALL_LEAD, CALL_DB = 2.25, 0.25, 7.0
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,28 @@ def with_guest(plan: ChoirPlan, creature: str) -> ChoirPlan:
                if voice.name not in taken and not _opening(voice) and _role(voice, spots) == "second"}
     return replace(plan, voices=tuple(_guest(voice, creature) if voice.name in taken else voice
                                       for voice in plan.voices if voice.name not in doubles))
+
+
+def with_call(plan: ChoirPlan, creature: str) -> ChoirPlan:
+    """Рэп хором (:func:`.rap_crew.crew_rap`), где ``creature`` подаёт голос, пока никто не читает."""
+    call = tuple((60.0 + plan.song.tonic + up, at, beats, AAH) for up, at, beats in CALL)
+    calls = [Voice(f"call{number}", Clip("male", call), spot, "voices", CALL_DB)
+             for number, spot in enumerate(_silences(plan))]
+    return replace(plan, voices=(*plan.voices, *(sung_by_creature(one, creature) for one in calls)))
+
+
+def _silences(plan: ChoirPlan) -> List[float]:
+    """Доли, с которых есть место выкрику: вплотную перед первой строкой, между кусками и сразу после последней."""
+    read = sorted((voice.at + at, voice.at + at + beats) for voice in plan.voices if voice.group in ("lead", "voices")
+                  for _midi, at, beats, sound in voice.clip.notes if sound.raw)
+    if not read:
+        return []
+    spots, ends = [read[0][0] - CALL_ROOM], read[0][1]
+    for start, end in read:
+        if start - ends >= CALL_ROOM + CALL_LEAD:
+            spots.append(ends + CALL_LEAD)
+        ends = max(ends, end)
+    return [spot for spot in (*spots, ends + CALL_LEAD) if spot >= 0]
 
 
 def _wordless_tune(voice: Voice) -> bool:
@@ -132,4 +158,4 @@ def _octave(notes: Sequence[Tuple[float, float, float]], creature: Creature) -> 
     return min(range(-48, 61, 12), key=cost)
 
 
-__all__ = ["CREATURES", "Creature", "ZOO", "led_by", "sung_by_creature", "with_guest"]
+__all__ = ["CREATURES", "Creature", "ZOO", "led_by", "sung_by_creature", "with_call", "with_guest"]
