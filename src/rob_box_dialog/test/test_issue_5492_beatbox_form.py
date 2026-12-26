@@ -215,10 +215,10 @@ def test_other_forms_keep_their_performance_field():
     формы поле не потеряли и перечень существ вне формы прежний."""
     live = _form("Робот, спой песню", "live:song")
     assert "perform" in form_schema(kn.command_schema("json"), live)["properties"]
-    # без выступления — формы клипа Химеры (битбокс, голос существа), хор по нотам (rob_box_project#5542) и просьба
-    # играть дальше вживую или готовым (rob_box_project#6949)
+    # без выступления — формы клипа Химеры (битбокс, голос существа), хор по нотам (rob_box_project#5542) и просьбы об
+    # идущем сете: играть дальше вживую или готовым, следующий трек (rob_box_project#6949)
     assert {name for name, form in kn.SING_FORMS.items() if form.perform_closed} == {
-        "beatbox", "creature", "choir", "render"}
+        "beatbox", "creature", "choir", "render", "next"}
     free = tool_schema(kn.CHIMERA_TOOL, _form("Робот, покажи химеру"))
     assert len(free["properties"]["creature"]["enum"]) > 1
 
