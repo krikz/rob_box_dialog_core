@@ -7,6 +7,8 @@
   * ``d`` — длительность по умолчанию (4 = четверть, 8 = восьмая…);
   * ``o`` — октава по умолчанию (4-7);
   * ``b`` — темп;
+  * ``m`` — размер (``m=4/4``), наше дополнение: такты записи считаются от её начала, и пауза перед первой нотой
+    говорит, на какой доле она стоит. У рингтонов архива его нет (:func:`rtttl_meter`);
   * нота — ``[длительность][a-g/p][#|_][октава][.]``; ``p`` — пауза, ``.`` —
     точка (увеличивает длительность в полтора раза).
 
@@ -23,7 +25,7 @@ import re
 from collections import Counter
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-__all__ = ["CONTOUR_NOTES", "THEME_HOOKS", "consensus_order", "contour", "fix_octaves", "parse_rtttl"]
+__all__ = ["CONTOUR_NOTES", "THEME_HOOKS", "consensus_order", "contour", "fix_octaves", "parse_rtttl", "rtttl_meter"]
 
 _LOG = logging.getLogger(__name__)
 
@@ -111,6 +113,16 @@ def _parse_cached(rtttl: str) -> Tuple[str, int, Tuple[Tuple[Optional[int], floa
         midi = None if note == "p" else _to_midi(note, acc, octave)
         notes.append((midi, beats))
     return name, bpm, tuple(notes)
+
+
+#: Размер в заголовке: ``…,m=4/4:``.
+_METER_RE = re.compile(r"^[^:]*:(?:[^:]*,)?\s*m\s*=\s*(\d+)/(\d+)\s*[,:]", re.I)
+
+
+def rtttl_meter(rtttl: str) -> Optional[Tuple[int, int]]:
+    """Размер записи, если он сказан в заголовке (``m=3/4``): её такты считаются от начала. Не сказан — ``None``."""
+    found = _METER_RE.match(rtttl)
+    return (int(found.group(1)), int(found.group(2))) if found else None
 
 
 #: Доля нот с явной октавой, с которой мелодия «с явными октавами» (#3580): остальные 30 % — вероятно, пропуск автора.

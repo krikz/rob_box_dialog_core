@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import bisect
 import functools
+import itertools
 import logging
 import math
 import re
@@ -29,9 +30,11 @@ from dataclasses import replace
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .. import knowledge as kn
-from ..material import MaterialError, MeterMap, Phrase, ScoreMaterial, meter_map, meter_pending, validate_material
+from ..material import (
+    MaterialError, MeterMap, Phrase, ScoreMaterial, bar_beats, meter_map, meter_pending, validate_material,
+)
 from ..model import BEATS_PER_BAR, STEPS_PER_BAR, Hook, Key, PitchEvent
-from ..rtttl import OCTAVE_LEAP, contour, fix_octaves, parse_rtttl
+from ..rtttl import OCTAVE_LEAP, contour, fix_octaves, parse_rtttl, rtttl_meter
 from ..tonality import detect_key, key_fit
 from .theme_align import best_match, contour_fit, pitches
 
@@ -86,11 +89,25 @@ def time_scale(melody_bpm: float, track_bpm: float, notes: Optional["Notes"] = N
     return scale
 
 
+def _from_first_bar(rtttl: str, notes: "Notes") -> "Notes":
+    """Ноты записи RTTTL с её первого такта. Запись, где размер сказан (``m=4/4``), считает такты от своего начала: её
+    первая нота в последней половине такта — затакт, и первый такт за ним, иначе это такт самой ноты, с паузой перед
+    ней. Затакт отброшен: хук ходит по кругу, и на этом месте звучит затакт следующей фразы; нота, что тянется через
+    черту, начинается с черты. У рингтона тактов нет, пауза в его начале ничего не значит — он с первой ноты."""
+    meter = rtttl_meter(rtttl)
+    start = rest = sum(beats for _midi, beats in itertools.takewhile(lambda note: note[0] is None, notes))
+    if meter is not None:
+        start = math.floor(rest / bar_beats(meter) + 0.5 + 1e-9) * bar_beats(meter)
+    ends = itertools.accumulate(beats for _midi, beats in notes)
+    return [(midi, min(beats, end - start)) for (midi, beats), end in zip(notes, ends) if end - start > 1e-9]
+
+
 def _onsets(notes: Sequence[Tuple[Optional[int], float]], scale: float,
             bars: bool = False) -> List[Tuple[float, float, int]]:
-    """Звучащие ноты ``(доля, длительность, MIDI)`` на сетке 16-х. Начальная пауза срезана у источника без тактов
-    (RTTTL); у материала (``bars``) она остаётся — доли отсчитываются от начала такта автора, и затакт честно
-    стоит перед сильной долей (#3531). Гармония и бас идут от того же начала такта (``harmony.material_beat``)."""
+    """Звучащие ноты ``(доля, длительность, MIDI)`` на сетке 16-х. Начальная пауза срезана у источника без тактов; у
+    материала и записи с первого такта (``bars``) она остаётся — доли отсчитываются от начала такта автора, и затакт
+    честно стоит перед сильной долей (#3531). Гармония и бас идут от того же начала такта
+    (``harmony.material_beat``)."""
     out: List[Tuple[float, float, int]] = []
     t = 0.0
     start: Optional[float] = 0.0 if bars else None
@@ -255,14 +272,18 @@ def from_rtttl(rtttl: str, melody_id: str, bpm: int, root: int, mode: str,
     except ValueError as exc:
         _LOG.info("🎵 [music] hook melody=%s отказ: RTTTL не разбирается: %s", melody_id, exc)
         raise HookError(f"RTTTL не разбирается: {exc}") from exc
+    notes = _from_first_bar(rtttl, notes)
     theme = None
     if theme_max > 0 and theme_rtttl and theme_rtttl != rtttl:
-        _n, theme_bpm, theme_notes = parse_rtttl(fix_octaves(theme_rtttl, melody_id))  # разбирается: theme_version
+        code = fix_octaves(theme_rtttl, melody_id)
+        _n, theme_bpm, theme_notes = parse_rtttl(code)  # разбирается: theme_version
+        theme_notes = _from_first_bar(code, theme_notes)
         ratio = time_scale(theme_bpm, bpm, theme_notes) / time_scale(melody_bpm, bpm, notes)
         first = next(m for m, _d in notes if m is not None)
         offset = (first - next(m for m, _d in theme_notes if m is not None) + 6) % 12 - 6
         theme = ([(None if m is None else m + offset, d * ratio) for m, d in theme_notes], ())
-    return from_notes(notes, melody_bpm, melody_id, bpm, root, mode, register, theme_max=theme_max, theme=theme)
+    return from_notes(notes, melody_bpm, melody_id, bpm, root, mode, register, theme_max=theme_max, theme=theme,
+                      placed=True)
 
 
 def _returning_leaps(pitches: Sequence[int]) -> int:
@@ -316,9 +337,11 @@ def theme_version(melody_id: str, melodies: Mapping[str, str], bpm: int) -> str:
 def from_notes(notes: Notes, melody_bpm: float, melody_id: str, bpm: int, root: int, mode: str,
                register: Tuple[int, int] = kn.REGISTERS["lead"], known_key: Optional[Key] = None,
                theme_max: int = 0, theme: Optional[Tuple[Notes, Sequence[float]]] = None,
-               bars: bool = False) -> Tuple[Hook, Key]:
+               bars: bool = False, placed: bool = False) -> Tuple[Hook, Key]:
     """Хук и тональность трека из нот ``(MIDI | None для паузы, длительность в четвертях)`` мелодии в темпе
-    ``melody_bpm`` — единственный путь получения хука из нот для любого источника (RTTTL, партитура).
+    ``melody_bpm`` — единственный путь получения хука из нот для любого источника (RTTTL, партитура). ``placed`` —
+    ноты уже идут с первого такта (:func:`_from_first_bar`), и паузу перед первой из них резать нельзя; у материала
+    (``bars``) — тоже.
 
     ``known_key`` — тональность источника, если она известна (партитура, ADR-0154 Н2); иначе ``detect_key`` по
     нотам окна. Исход в логе (I12): принятый хук — с ``key_fit``, отказ — с причиной.
@@ -329,7 +352,8 @@ def from_notes(notes: Notes, melody_bpm: float, melody_id: str, bpm: int, root: 
     причина в логе.
     """
     try:
-        hook, key, shift, answered = _hook(notes, melody_bpm, melody_id, bpm, root, mode, register, known_key, bars)
+        hook, key, shift, answered = _hook(notes, melody_bpm, melody_id, bpm, root, mode, register, known_key, bars,
+                                           placed)
     except HookError as exc:
         _LOG.info("🎵 [music] hook melody=%s отказ: %s", melody_id, exc)
         raise
@@ -337,7 +361,8 @@ def from_notes(notes: Notes, melody_bpm: float, melody_id: str, bpm: int, root: 
               hook.key_fit, hook.bars)
     if theme_max <= 0 or (answered and theme is None):
         return hook, key  # короткая мелодия RTTTL с ответом — тема и есть хук
-    onsets = _onsets(theme[0] if theme else notes, time_scale(melody_bpm, bpm, None if bars else notes), bars)
+    onsets = _onsets(theme[0] if theme else notes, time_scale(melody_bpm, bpm, None if bars else notes),
+                     bars or placed)
     cuts = (theme[1] if theme else ()) or _even_cuts(onsets, hook.bars)
     return with_theme(hook, key, onsets, cuts, theme_max, shift, register), key
 
@@ -396,9 +421,9 @@ def _theme_events(notes: List[Tuple[float, float, int]], ends: Sequence[float], 
 
 def _hook(notes: Notes, melody_bpm: float, melody_id: str, bpm: int, root: int, mode: str,
           register: Tuple[int, int], known_key: Optional[Key] = None,
-          material: bool = False) -> Tuple[Hook, Key, int, bool]:
+          material: bool = False, placed: bool = False) -> Tuple[Hook, Key, int, bool]:
     scale = time_scale(melody_bpm, bpm, None if material else notes)
-    bars, cut, answered = _window(_onsets(notes, scale, material))
+    bars, cut, answered = _window(_onsets(notes, scale, material or placed))
     _check_musical(cut)
     pitches = [m for _b, _d, m in cut]
     tonic, hook_mode = ((kn.ROOTS[known_key.root], known_key.mode) if known_key
