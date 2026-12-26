@@ -10,6 +10,8 @@
 
 Список точных форм всегда отстаёт от живой речи, поэтому просьбу узнаёт ещё и повелительная форма незнакомого слова
 вплотную к «битбокс», а требование обещанного («будет битбокс или нет», «где битбокс») — слова рядом с ним.
+
+С ядра 0.7.276 узнанную просьбу исполняет код (rob_box_project#5542): модель тут больше не спрашивают.
 """
 
 import asyncio
@@ -18,22 +20,19 @@ import pytest
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import VOICE, Addressed
-from rob_box_dialog.command import Command, ToolCall, current_form, parse, validate
+from rob_box_dialog.command import Command, parse, validate
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session, SessionSnapshot
 from rob_box_dialog.tools_view import available_tools
-from rob_box_dialog.turn import Answer, TurnEngine, command_form, form_tools
+from rob_box_dialog.turn import TurnEngine, command_form, form_tools
 
 #: Реплики Шифу, как их отдал STT (журнал ``voice-assistant``, 12.12.2026).
 FIRST = "робот сделай офигенный битбокс про себя"  # 14:15:43Z
 DEMAND = "робот так что будет битбокс или нет"  # 14:18:40Z
 SLANG = "робот забомби кайфовый битбокс про себя"  # 14:19:08Z
-CALL = {"tool": kn.CHIMERA_TOOL, "args": {"action": "call", "creature": "битбокс", "call": "качающий"}}
 #: Ответы модели из тех же ходов: на требование и на незнакомый глагол.
 JAMMED = {"speech": "Битбокс был, но, похоже, зажевало: сейчас ничего не играет. Скажи, и запущу заново."}
-ORDERED = {"speech": "Будет, только губами не получится, я же робот. Сейчас сыграю битбокс колонками.",
-           "actions": [{"tool": "request_music", "args": {"intent": "track", "text": "битбокс про себя"}}]}
 PROMISED = {"speech": "Забомблю ртом, без всякой музыки: бит, бас и ритм про себя любимого.",
             "actions": [{"tool": "play_animation", "args": {"animation": "happy", "duration": 10}}]}
 
@@ -59,28 +58,12 @@ def test_the_three_live_phrases_are_requests_for_beatbox(text):
     assert _form(text).sing_form is kn.SING_FORMS["beatbox"], text
 
 
-@pytest.mark.parametrize("text", [DEMAND, SLANG])
-def test_the_model_gets_the_clip_tool_and_no_music_orders(text):
-    """В живых ходах срез был занят музыкой (двенадцать тулов), ``chimera_perform`` в нём не было — играть нечем."""
-    plain = [tool.name for tool in available_tools(_snap(), text=text)]
-    assert kn.CHIMERA_TOOL not in plain and "request_music" in plain  # срез без формы — как в живом ходе
-    offered = _offered(text)
-    assert kn.CHIMERA_TOOL in offered
-    assert not {"generate_music", "request_music", "dj_set"} & set(offered)
-
-
-def test_the_live_answers_are_bounced_and_the_clip_is_taken():
-    """Слова вместо клипа («зажевало», «забомблю ртом») и заказ трека — нарушение формы; клип — команда."""
+def test_the_live_answers_are_bounced():
+    """Слова вместо битбокса («зажевало», «забомблю ртом») — нарушение формы, даже если ход дошёл до модели."""
     for text, answer in ((DEMAND, JAMMED), (SLANG, PROMISED)):
         bounced = validate(parse(answer), _offered(text), form=_form(text))
         assert not isinstance(bounced, Command), (text, bounced)
-        assert bounced.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in bounced.detail, (text, bounced)
-    ordered = validate(parse(ORDERED), _offered(DEMAND), form=_form(DEMAND))
-    assert not isinstance(ordered, Command), ordered
-    for text in (DEMAND, SLANG):
-        clip = validate(parse({"actions": [CALL]}), _offered(text), form=_form(text))
-        assert isinstance(clip, Command), (text, clip)
-        assert [(a.tool, dict(a.args)) for a in clip.actions] == [(kn.CHIMERA_TOOL, CALL["args"])]
+        assert bounced.reason == kn.VIOLATION_SING_ROUTE and "request_music" in bounced.detail, (text, bounced)
 
 
 UNKNOWN_VERBS = [
@@ -170,13 +153,11 @@ def test_a_question_word_is_talk_outside_a_demand():
 
 
 class _Ports:
-    def __init__(self, answers):
-        self.answers, self.asked, self.forms, self.done = list(answers), [], [], []
+    def __init__(self):
+        self.done = []
 
     async def ask(self, messages, tools, timeout_s):
-        self.asked.append([t.name for t in tools])
-        self.forms.append(current_form())
-        return self.answers.pop(0)
+        raise AssertionError("модель на эту просьбу не нужна")
 
     async def execute(self, actions, snapshot, turn_id):
         self.done += [(a.tool, dict(a.args)) for a in actions]
@@ -202,14 +183,11 @@ class _Ports:
         return {"status": "pending"}
 
 
-@pytest.mark.parametrize("text", [DEMAND, SLANG])
-def test_the_whole_turn_plays_the_clip(text):
-    """Ход целиком: хост пути пения отвечает пустым путём, как на роботе; модель видит тул и клип исполняется."""
-    ports = _Ports([Answer(Command(actions=(ToolCall(kn.CHIMERA_TOOL, CALL["args"]),)))])
+@pytest.mark.parametrize("text", [FIRST, DEMAND, SLANG])
+def test_the_whole_turn_orders_the_beatbox(text):
+    """Ход целиком: хост пути пения отвечает пустым путём, как на роботе; заказ собирает код."""
+    ports = _Ports()
     engine = TurnEngine(Session("personality", owners=OWNERS), ports, system_prompt="Ты робот.",
                         sing=lambda text, recent, playing: "")
     asyncio.run(engine.run(Addressed(text, VOICE)))
-    assert ports.forms[-1].sing_form is kn.SING_FORMS["beatbox"]
-    assert kn.CHIMERA_TOOL in ports.asked[-1]
-    assert not {"generate_music", "request_music", "dj_set"} & set(ports.asked[-1])
-    assert ports.done == [(kn.CHIMERA_TOOL, CALL["args"])]
+    assert ports.done == [("request_music", {"intent": "melody", "text": text})]

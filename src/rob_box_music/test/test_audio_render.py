@@ -72,6 +72,19 @@ def test_a_short_file_sounds_again_and_again_and_then_stops(passes, xfade_s, lea
     assert starts(program, forms=1.0 + 0.9 / passes) == starts(program)
 
 
+def test_a_loop_file_repeats_without_a_dip():
+    """Петля битбокса (rob_box_project#5542): 16 тактов на 90 ударах, конец ведёт в начало. Проходы стоят встык и без
+    спада в секунду, а форма — ровно такты петли: округление длины файла лишнего такта тишины не добавляет."""
+    seconds = 16 * 4 * 60 / 90
+    for length in (seconds, round(seconds * 16000) / 16000):  # длина из wav — целые отсчёты
+        program = render_audio(AudioTrack("beat", WAV, round(length, 3), bpm_nominal=90, loop=True), "A", once=False)
+        assert program.form_beats == 64.0
+        assert "atk=0.003, rel=0.003, amp=1, " in program.code
+        assert starts(program, forms=3) == [0.0, 64.0, 128.0]
+    song = render_audio(AudioTrack("song", WAV, 40.0, bpm_nominal=90), "A", once=False)
+    assert "rel=1, " in song.code  # у обычного файла спад прежний
+
+
 def test_unknown_deck_is_a_loud_error():
     with pytest.raises(RenderError, match="деки"):
         render_audio(AudioTrack("gen_3", WAV, 5.0), "Z")

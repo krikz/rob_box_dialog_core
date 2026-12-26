@@ -1,4 +1,4 @@
-"""Битбокс клипом: слова модели рядом с клипом не стоят второго вызова (rob_box_project#5492).
+"""Клип Химеры: слова модели рядом с клипом не стоят второго вызова (rob_box_project#5492).
 
 Живые ходы на роботе 12.12.2026, ядро 0.7.51. На «зачитай битбокс» модель дважды из двух ответила словами вместе с
 клипом — мост отбил команду как ``speech_with_actions`` и спросил модель ещё раз::
@@ -10,7 +10,8 @@
 
 До звука 4,1 и 3,2 с; у «давай быстрый битбокс» и «сделай качающий битбокс» (модель слов не добавила) — 1,3–1,6 с.
 
-Фейковый провайдер стоит за НАСТОЯЩИМ мостом (схема запроса, разбор, проверка, повтор) и отвечает как модель того хода.
+С ядра 0.7.276 битбокс заказывает код, без модели; клип она зовёт для голоса существа («порычи аллигатором») — путь
+и правило те же. Фейковый провайдер стоит за НАСТОЯЩИМ мостом (схема запроса, разбор, проверка, повтор).
 """
 
 import asyncio
@@ -28,10 +29,10 @@ from rob_box_dialog_host.command_bridge import CommandModeLLM
 from rob_box_llm.provider import LLMMessage, LLMResponse, ProviderCapabilities, ToolCall
 from rob_box_llm.providers.fake import FakeLLMProvider
 
-HEARD = "робот зачитай битбокс"
-CLIP = {"tool": kn.CHIMERA_TOOL, "args": {"action": "call", "creature": "битбокс", "call": "быстрый"}}
-#: Первый ответ модели в обоих живых ходах: слова рядом с клипом.
-ANNOUNCED = {"speech": "Сейчас будет битбокс, держись!", "actions": [CLIP]}
+HEARD = "робот порычи аллигатором"
+CLIP = {"tool": kn.CHIMERA_TOOL, "args": {"action": "call", "creature": "аллигатор", "call": "рык"}}
+#: Ответ модели, как в обоих живых ходах: слова рядом с клипом.
+ANNOUNCED = {"speech": "Сейчас будет рык, держись!", "actions": [CLIP]}
 
 
 def _snap() -> SessionSnapshot:
@@ -51,10 +52,10 @@ class _Model:
 
 
 def _ask(model: _Model):
-    """Один запрос хода через мост в форме хода «зачитай битбокс»: ответ и строки лога моста."""
+    """Один запрос хода через мост в форме хода «порычи аллигатором»: ответ и строки лога моста."""
     log: list = []
     form = command_form(_Turn("t1", 0, HEARD, VOICE, deadline=None), _snap(), sing="")
-    assert form.sing_form is kn.SING_FORMS["beatbox"]
+    assert form.sing_form.needs_tool == kn.CHIMERA_TOOL and form.sing_form.perform_closed
     offered = [tool.name for tool in form_tools(available_tools(_snap(), text=HEARD), form, "personality", OWNERS)]
     inner = FakeLLMProvider(on_complete=model, name="deepseek",
                             capabilities=ProviderCapabilities(tools=True, tool_choice=True))

@@ -229,7 +229,7 @@ def _clip_then(question, end):
     engine = _engine(ports)
 
     async def scenario():
-        await engine.run(Addressed("Робот, битбокс", VOICE))
+        await engine.run(Addressed("Робот, покажи химеру", VOICE))
         end(engine)
         await engine.run(Addressed(question, VOICE))
 
@@ -256,7 +256,7 @@ def test_clip_cut_by_stop_is_closed_though_the_epoch_has_changed():
     engine = _engine(ports)
 
     async def scenario():
-        await engine.run(Addressed("Робот, битбокс", VOICE))
+        await engine.run(Addressed("Робот, покажи химеру", VOICE))
         before = engine.session.snapshot.epoch
         await engine.run(Addressed("Робот, стоп", VOICE))
         return before

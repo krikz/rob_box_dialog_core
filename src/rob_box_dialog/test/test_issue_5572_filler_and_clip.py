@@ -30,6 +30,8 @@ from rob_box_dialog.turn import Answer, TurnEngine, cancel_filler
 from rob_box_dialog.turn_log import ASSISTANT, TurnLog, note_started, pending_fillers
 
 HEARD = "робот сделай офигенный битбокс про себя"  # реплика Шифу, как её отдал STT
+#: Битбокс с ядра 0.7.276 заказывает код (rob_box_project#5542); клип модель зовёт на такую просьбу.
+ASKED = "робот покажи химеру"
 CLIP = {"action": "call", "creature": "битбокс", "call": "качающий"}
 FILLER = "Секунду, думаю."
 ASK_DELAY_S = 0.15  # модель отвечает позже срока промежуточной фразы
@@ -100,7 +102,7 @@ def test_a_filler_that_has_not_started_is_cancelled_before_the_clip():
     """Живой случай: фраза отдана, но ещё синтезируется — ответ готов, она устарела и снимается по своему id."""
     ports = _Ports([ToolCall(kn.CHIMERA_TOOL, CLIP)])
     engine = _engine(ports)
-    asyncio.run(engine.run(Addressed(HEARD, VOICE)))
+    asyncio.run(engine.run(Addressed(ASKED, VOICE)))
     assert _kinds(ports) == ["say", "answer", "cancel", "execute"], ports.tape
     said = ports.tape[0]
     assert said[1] == "sp1"
@@ -122,7 +124,7 @@ def test_a_sounding_filler_is_waited_for_and_not_cut():
 
     ports = _Ports([ToolCall(kn.CHIMERA_TOOL, CLIP)], on_say=owner_speaks)
     engine = _engine(ports)
-    asyncio.run(engine.run(Addressed(HEARD, VOICE)))
+    asyncio.run(engine.run(Addressed(ASKED, VOICE)))
     assert _kinds(ports) == ["say", "answer", "execute"], ports.tape
     assert ports.cancelled == []
     assert _moment(ports, "answer") < ended["at"] <= _moment(ports, "execute")
@@ -134,7 +136,7 @@ def test_a_filler_that_never_ends_does_not_hold_the_clip(monkeypatch):
     ports = _Ports([ToolCall(kn.CHIMERA_TOOL, CLIP)])
     ports.on_say = lambda speech_id, text: asyncio.get_event_loop().call_later(0.02, engine.speech_started, speech_id)
     engine = _engine(ports)
-    asyncio.run(engine.run(Addressed(HEARD, VOICE)))
+    asyncio.run(engine.run(Addressed(ASKED, VOICE)))
     assert _kinds(ports) == ["say", "answer", "execute"], ports.tape
     waited = _moment(ports, "execute") - _moment(ports, "answer")
     assert 0.2 <= waited < 1.0, waited
@@ -154,7 +156,7 @@ def test_other_actions_leave_the_filler_alone():
 def test_a_turn_without_a_filler_goes_straight_to_the_clip(monkeypatch):
     monkeypatch.setattr(kn, "PROGRESS_AFTER_S", 5.0)
     ports = _Ports([ToolCall(kn.CHIMERA_TOOL, CLIP)])
-    asyncio.run(_engine(ports).run(Addressed(HEARD, VOICE)))
+    asyncio.run(_engine(ports).run(Addressed(ASKED, VOICE)))
     assert _kinds(ports) == ["answer", "execute"], ports.tape
 
 
@@ -169,7 +171,7 @@ class _OldPorts(_Ports):
 def test_a_port_without_speech_id_is_not_asked_to_cancel_everything():
     """Мутация: гасить всю речь эпохи ради заглушки нельзя — такой порт не зовётся вовсе, клип идёт."""
     ports = _OldPorts([ToolCall(kn.CHIMERA_TOOL, CLIP)])
-    asyncio.run(_engine(ports).run(Addressed(HEARD, VOICE)))
+    asyncio.run(_engine(ports).run(Addressed(ASKED, VOICE)))
     assert _kinds(ports) == ["say", "answer", "execute"], ports.tape
     assert cancel_filler(ports, 0, "sp1") is False and ports.cancelled == []
 
@@ -240,6 +242,6 @@ def test_the_whole_live_turn_leaves_the_clip_in_the_window():
         engine.speech_ended(speech_id, 0)
 
     ports.cancel_speech = cancel_and_confirm
-    asyncio.run(engine.run(Addressed(HEARD, VOICE)))
+    asyncio.run(engine.run(Addressed(ASKED, VOICE)))
     texts = [text for role, text in _window(engine.log) if role == ASSISTANT]
     assert texts == ["[ответ действием: chimera_perform call (creature: битбокс; call: качающий) — идёт (started)]"]

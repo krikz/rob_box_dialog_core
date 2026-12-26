@@ -719,7 +719,8 @@ class AudioTrack:
     гарантирована (``bpm_nominal`` — только номинал стиля/запроса, ``None`` — неизвестен). ``loudness_lufs`` —
     замер кэша, ``None`` — не мерян (уровень выравнивает мастер-шина). ``gain`` — множитель ``amp`` ноты (0..1].
     ``passes`` — сколько раз подряд звучит файл: короткая запись на срок, который назвал человек («хором на пять
-    минут»); форма деки — все проходы, ``finished`` — после последнего.
+    минут»); форма деки — все проходы, ``finished`` — после последнего. ``loop`` — файл записан петлёй: целые такты, конец
+    ведёт в начало.
     """
 
     track_id: str
@@ -730,6 +731,7 @@ class AudioTrack:
     source: Literal["generated"] = "generated"
     gain: float = 1.0  # громкость ноты файла (``amp``): фон сета, пока пишется трек темы, — ``SET_BACKGROUND_GAIN``
     passes: int = 1
+    loop: bool = False
 
     def __post_init__(self) -> None:
         if not os.path.isabs(self.path):
