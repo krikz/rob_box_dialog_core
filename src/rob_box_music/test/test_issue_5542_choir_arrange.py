@@ -68,10 +68,10 @@ def test_score_meter_becomes_bar_and_pulse(meter, per_bar, pulse):
     assert (song.per_bar, song.pulse) == (per_bar, pulse)
 
 
-def test_score_without_tempo_takes_the_default():
+def test_score_without_tempo_takes_the_usual_one_of_its_meter():
     assert ch.song_of_score(score()).bpm == 96
     assert ch.song_of_score(score(bpm=None)).bpm == kn.SONG_SCORE_BPM
-    assert ch.song_of_score(score(bpm=None), 70).bpm == 70
+    assert ch.song_of_score(score(bpm=None, meter=(6, 8))).bpm == kn.SONG_METER_BPM[6, 8] == 120
 
 
 def test_third_of_a_chord_is_the_one_that_sounds_not_the_label():
@@ -282,7 +282,16 @@ def test_late_solo_does_not_make_the_listener_wait():
 def test_melody_covers_a_long_rest_of_the_leading_part():
     song = tune(*(LOW,) * 12)
     part = tuple(note for note in song.melody if not 16 <= note[1] < 32)  # партия молчит четыре такта
-    assert cp.lead_of(replace(song, lines=(part,))) == list(song.melody)
+    assert cp.lead_of(replace(song, lead=part)) == list(song.melody)
+
+
+def test_solo_does_not_fall_to_the_accompaniment_heard_in_a_rest():
+    """В паузе мелодии слышен бас — солист его не поёт. А мелодию, которая вся внизу, поёт: «В пещере горного короля»."""
+    song = tune(*(LOW,) * 4, *(HIGH + 12,) * 4)
+    assert cp.lead_of(song) == list(song.melody)
+    rest = replace(song, melody=tuple((36, at, beats) if at == 21.0 else (midi, at, beats)
+                                      for midi, at, beats in song.melody))
+    assert cp.lead_of(rest) == [note for note in song.melody if note[1] != 21.0]
 
 
 def test_part_of_the_score_that_plays_its_own_line_is_heard():
@@ -291,6 +300,90 @@ def test_part_of_the_score_that_plays_its_own_line_is_heard():
     plan = cp.arrange_choir(replace(song, lines=(song.melody, own)))
     assert named(plan, "quiet4_line0")
     assert not named(cp.arrange_choir(replace(song, lines=(song.melody,))), "quiet4_line0")
+
+
+# ── кто ведёт партитуру ─────────────────────────────────────────────────────────────────────────────────────────
+
+THEME = (0, 4, 7, 12, 9, 5, 7, 4, 2, 5, 4, 0, 7, 9, 11, 12)
+
+
+def played(tones, start: float = 0.0):
+    return tuple(PitchEvent(tone, start + at, 1.0, 2) for at, tone in enumerate(tones))
+
+
+def duet(low, high, **over) -> mt.ScoreMaterial:
+    """Две партии: ``part:0`` — нижняя, ``part:1`` — верхняя, и общая мелодия — её ноты."""
+    return score(melody=high, voices=(mt.PartVoice("part:0", low), mt.PartVoice("part:1", high)), **over)
+
+
+def led(material, *references):
+    """Высоты ведущего голоса и такт темы."""
+    song = ch.song_of_score(material, references=references)
+    return [note[0] for note in cp.lead_of(song)], song.theme_bar
+
+
+LOWER = played([60 + tone for tone in THEME] * 2)  # тема, восемь тактов
+UPPER = played([79, 81] * 16)  # свой рисунок над ней
+
+
+def test_the_first_part_leads_the_song_and_not_the_one_that_plays_above():
+    """Greensleeves, Silent Night: тему ведёт первая партия, а сверху играет подголосок — хор пел его."""
+    assert led(duet(LOWER, UPPER)) == ([event.midi for event in LOWER], 0)
+
+
+def test_what_plays_above_the_leading_part_is_sung_under_it():
+    """Верхнюю партию материал отдельно не хранит: она и есть его мелодия. Хор поёт её подголоском."""
+    song = ch.song_of_score(score(melody=UPPER, voices=(mt.PartVoice("part:0", LOWER),), bpm=60))
+    second = named(cp.arrange_choir(song), "line0")
+    assert second and {int(note[0]) % 12 for note in second[0].clip.notes} == {79 % 12, 81 % 12}
+
+
+@pytest.mark.parametrize("bars, leads", [(3, UPPER), (4, LOWER)])
+def test_the_first_part_that_is_mostly_silent_does_not_lead(bars, leads):
+    assert led(duet(LOWER[:4 * bars], UPPER))[0][:8] == [event.midi for event in leads[:8]]
+
+
+def test_the_line_with_a_singer_leads_whatever_the_first_part_plays():
+    voice = tuple(replace(event, midi=event.midi - 7) for event in UPPER)
+    singer = mt.SungPart("part:2", "Voice", (PitchEvent(67, -1.0, 1.0, 1), *voice))
+    assert led(duet(LOWER, UPPER, sung=(singer,)))[0] == [67, *(event.midi for event in voice)]
+
+
+def test_the_ringtone_of_the_song_names_the_voice_and_the_bar_of_the_theme():
+    names = ("c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b")
+    ringtone = "T:d=4,o=5,b=120:" + ",".join(f"{names[tone % 12]}{5 + tone // 12}" for tone in THEME)
+    strange = "T:d=4,o=5,b=120:" + ",".join(f"{name}5" for name in names + names[::-1])
+    theme = played([72 + tone for tone in THEME], 8.0)
+    high = (*played([79, 81] * 4), *theme)  # два такта вступления, дальше тема
+    material = duet(played([60, 55] * 12), high)
+    assert led(material, ringtone) == ([event.midi for event in high], 2)
+    assert led(material) == led(material, strange) == ([60, 55] * 12, 0)
+    assert ch.lead_voice(replace(material, voices=material.voices[:1]), [ringtone]) == ((), 2)  # тема — в мелодии
+
+
+@pytest.mark.parametrize("bpm, bars", [(240.0, 8), (120.0, 4), (96.0, 4), (80.0, 2), (30.0, 1)])
+def test_what_is_left_of_a_long_intro_is_a_whole_phrase(bpm, bars):
+    song = tune(*(None,) * 16, *(LOW,) * 8, bpm=bpm)
+    assert cp.late_start(song, cp.lead_of(song)) == 16 - bars
+
+
+def test_long_song_is_sung_from_just_before_its_theme():
+    """Из длинной песни поётся кусок. Тема дальше двенадцати секунд — он начинается за четыре такта до неё."""
+    song = replace(tune(*WHOLE), theme_bar=20)
+    assert song.seconds(song.bars) > cp.LONGEST_SECONDS
+    lead = cp.lead_of(song)
+    assert cp.late_start(song, lead) == 16
+    assert [cp.late_start(replace(song, theme_bar=bar), lead) for bar in (6, 8)] == [0, 4]
+    assert (cp.from_bar(song, 16).theme_bar, cp.arrange_choir(song).song.bars) == (4, 24)
+    short = tune(*WHOLE[:30])
+    assert cp.late_start(replace(short, theme_bar=20), cp.lead_of(short)) == 0
+
+
+def test_passes_of_a_short_score_sing_the_leading_voice():
+    song = tune(LOW, LOW, LOW, LOW)
+    lead = tuple((midi + 4, at, beats) for midi, at, beats in song.melody)
+    plan = cp.arrange_choir(replace(song, lead=lead))
+    assert solo_of(plan)[:4] == [(at, midi % 12) for midi, at, _beats in lead[:4]]
 
 
 # ── стили и конец ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -405,8 +498,9 @@ PICKUP = (PitchEvent(64, -1.0, 0.5, 1), PitchEvent(67, -0.5, 0.5, 1))
 
 
 def up(song, *notes) -> ch.ChoirSong:
-    """Та же песня с затактом ``(высота, доля)``: ноты по половине доли перед первым тактом."""
-    return replace(song, melody=(*((midi, at, 0.5) for midi, at in notes), *song.melody))
+    """Та же песня с затактом ``(высота, доля)`` у мелодии и партий: ноты по половине доли перед первым тактом."""
+    before = tuple((midi, at, 0.5) for midi, at in notes)
+    return replace(song, melody=(*before, *song.melody), lines=tuple((*before, *line) for line in song.lines))
 
 
 def solo_of(plan):
@@ -415,11 +509,13 @@ def solo_of(plan):
                   if voice.group == "lead" and not voice.name.startswith("final") for note in voice.clip.notes)
 
 
-def test_pickup_of_the_score_opens_the_melody():
-    song = ch.song_of_score(score(pickup=PICKUP))
+def test_every_voice_of_the_score_opens_with_its_own_pickup():
+    low = mt.PartVoice("part:1", tuple(replace(event, midi=event.midi - 5) for event in score().melody))
+    pickup = (mt.PartVoice("melody", PICKUP), mt.PartVoice("part:1", PICKUP[1:]))
+    song = ch.song_of_score(score(voices=(low,), pickup=pickup))
     assert song.melody[:3] == ((64, -1.0, 0.5), (67, -0.5, 0.5), (69, 0.0, 1.0))
-    assert (song.lead_in, song.bars) == (1.0, 1)
-    assert ch.song_of_score(score()).lead_in == 0.0
+    assert song.lines[0][:2] == ((67, -0.5, 0.5), (64, 0.0, 1.0))
+    assert song.bars == 1 and song.chords == ch.song_of_score(score(voices=(low,))).chords
 
 
 @pytest.mark.parametrize("lines", [False, True])
@@ -455,7 +551,7 @@ def test_pickup_is_silent_when_the_solo_waits_for_the_intro():
     assert plan.lead_in == 0.0 and min(voice.at for voice in plan.voices) == 0.0
     late = up(tune(*(None,) * 12, *(LOW,) * 8, *(HIGH,) * 8), (62, -1.0))
     assert cp.late_start(late, cp.lead_of(late)) == 8
-    assert cp.from_bar(late, 8).lead_in == 0.0 and cp.from_bar(late, 0) is late
+    assert cp.from_bar(late, 8).melody[0][1] == 16.0 and cp.from_bar(late, 0) is late
 
 
 def test_second_voice_under_the_pickup_takes_the_first_chord():

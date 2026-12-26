@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import statistics
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -26,8 +27,12 @@ SHORT_BAR_SECONDS = 1.25
 LOUD_ENERGY = 0.62
 #: Медленнее — битбокс только мешает.
 HALL_BPM = 66.0
-#: Солист вступает позже — вступление режется до ``INTRO_BEATS``; молчит дольше ``HOLE_BEATS`` — поёт мелодия.
-LATE_ENTRY_BEATS, INTRO_BEATS, HOLE_BEATS = 32.0, 16.0, 16.0
+#: Солист вступает позже ``LATE_ENTRY`` секунд — от вступления остаётся 8, 4, 2 такта или один, не длиннее ``INTRO``.
+LATE_ENTRY_SECONDS, INTRO_SECONDS = 12.0, 10.0
+#: Солист молчит дольше стольких долей — поёт мелодия.
+HOLE_BEATS = 16.0
+#: Нота на столько полутонов ниже середины соседей (стольких долей в обе стороны) — уже не мелодия.
+DIP, DIP_BEATS = 15, 8.0
 
 
 def choir_style(genres: str, bpm: float) -> str:
@@ -141,16 +146,19 @@ def _pitches(tone: int, low: int, high: int) -> List[int]:
     return [midi for midi in range(low, high + 1) if midi % 12 == tone % 12]
 
 
-def _pass_melody(song: ChoirSong) -> List[Note]:
-    """Мелодия одного прохода темы. С затактом проходы сцеплены: под конец прохода уже поётся затакт следующего."""
-    end = song.bars * song.per_bar - song.lead_in
-    return [(midi, at, min(beats, end - at)) for midi, at, beats in song.melody if at < end - 1e-6]
+def _pass_melody(song: ChoirSong) -> Tuple[List[Note], float]:
+    """Мелодия одного прохода темы и доля, с которой она звучит. С затактом проходы сцеплены: под конец прохода уже
+    поётся затакт следующего."""
+    notes = song.lead or song.melody
+    start = pickup(song, notes, 0)
+    end = song.bars * song.per_bar + start
+    return [(midi, at, min(beats, end - at)) for midi, at, beats in notes if at < end - 1e-6], start
 
 
-def _theme_clips(song: ChoirSong, words: Callable[[Sequence[Note]], List[SungNote]]) -> Dict[str, Clip]:
+def _theme_clips(song: ChoirSong, melody: Sequence[Note], start: float,
+                 words: Callable[[Sequence[Note]], List[SungNote]]) -> Dict[str, Clip]:
     size = song.bars * song.per_bar
     middle = (song.bars + 1) // 2 * song.per_bar
-    melody, start = _pass_melody(song), -song.lead_in
     step = octave_for(melody, "female")
     woman = sung_by("female", melody)
     man = sung_by("male", melody, near=step - 12)
@@ -173,11 +181,12 @@ def _theme_clips(song: ChoirSong, words: Callable[[Sequence[Note]], List[SungNot
 def _theme_plan(song: ChoirSong, style: ChoirStyle) -> ChoirPlan:
     count = min(max(round(THEME_TARGET_SECONDS / song.seconds(song.bars)), min(THEME_PASSES)), max(THEME_PASSES))
     kinds = THEME_PASSES[count]
-    clips = _theme_clips(song, style.theme)
+    melody, start = _pass_melody(song)
+    clips = _theme_clips(song, melody, start, style.theme)
     voices, beats, levels = [], [], []
     for turn, kind in enumerate(kinds):
         first = turn * song.bars
-        voices += [Voice(f"{kind}{first}_{place.clip}", clips[place.clip], first * song.per_bar - song.lead_in,
+        voices += [Voice(f"{kind}{first}_{place.clip}", clips[place.clip], first * song.per_bar + start,
                          place.group, place.level_db, place.pan, place.wet) for place in _PASS_VOICES[kind]]
         kit, last, hats, kit_db, hats_db = _PASS_BEATS[kind]
         levels.append((first, kit_db, hats_db))
@@ -242,35 +251,25 @@ def loud_runs(song: ChoirSong, lead: Sequence[Note]) -> List[Tuple[int, int]]:
 
 
 def lead_of(song: ChoirSong) -> List[Note]:
-    """Ведущий голос: партия, которая чаще других звучит верхней; нет партий — мелодия без нот баса и провалов вниз.
-    Затакт записан у мелодии, в партиях его нет: партия, которая вступает с первого такта, поёт и его."""
-    best, clean = _top_line(song), _clean_melody(song)
-    if not best:
-        return clean
-    before = [note for note in clean if note[1] < 0] if best[0][1] < song.per_bar else []
-    return before + _without_holes(best, clean)
+    """Что поёт солист: партия ``song.lead``, а нет её — мелодия песни без провалов вниз."""
+    clean = _without_dips(song.melody)
+    return _without_holes(song.lead, clean) if song.lead else clean
 
 
-def _top_line(song: ChoirSong) -> Sequence[Note]:
-    """Партия, у которой больше всех верхних нот, и не меньше трети; пусто — такой нет."""
-    top = {(at, midi) for midi, at, _beats in song.melody}
-    best, share = (), 0.35
-    for notes in song.lines:
-        middle = statistics.median(midi for midi, _at, _beats in notes)
-        common = sum((at, midi) in top for midi, at, _beats in notes) / max(1, len(top))
-        if middle >= 55 and common > share:
-            best, share = notes, common
-    return best
+def _without_dips(melody: Sequence[Note]) -> List[Note]:
+    """Мелодия без нот, которые намного (:data:`DIP`) ниже и её самой, и соседних: это аккомпанемент слышен в её
+    паузе. Низкое место песни остаётся: там внизу и соседи."""
+    starts = [at for _midi, at, _beats in melody]
 
+    def middle(notes: Sequence[Note]) -> float:
+        return statistics.median(midi for midi, _at, _beats in notes)
 
-def _clean_melody(song: ChoirSong) -> List[Note]:
-    """Мелодия партитуры без нот баса и провалов вниз."""
-    low = {(at, midi) for midi, at, _beats in song.bass}
-    clean = [note for note in song.melody if (note[1], note[0]) not in low]
-    if sum(beats for _m, _at, beats in clean) < sum(beats for _m, _at, beats in song.melody) / 2:  # бас и есть мелодия
-        clean = list(song.melody)
-    middle = statistics.median(midi for midi, _at, _beats in clean)
-    return [note for note in clean if note[0] > middle - 15]
+    def low(at: float) -> float:
+        near = melody[bisect_left(starts, at - DIP_BEATS):bisect_right(starts, at + DIP_BEATS)]
+        return min(usual, middle(near)) - DIP
+
+    usual = middle(melody)
+    return [note for note in melody if note[0] > low(note[1])]
 
 
 def _without_holes(lead: Sequence[Note], melody: Sequence[Note]) -> List[Note]:
@@ -283,9 +282,14 @@ def _without_holes(lead: Sequence[Note], melody: Sequence[Note]) -> List[Note]:
 
 
 def late_start(song: ChoirSong, lead: Sequence[Note]) -> int:
-    """С какого такта петь: солист вступает позже :data:`LATE_ENTRY_BEATS` — за :data:`INTRO_BEATS` до него."""
+    """С какого такта петь: солист вступает позже :data:`LATE_ENTRY_SECONDS` — вступление режется. Из длинной песни
+    поётся кусок, и отсчёт — от темы: без неё песню не узнать."""
     entry = int(next((at for _midi, at, _beats in lead if at >= 0), 0.0) // song.per_bar)
-    return 0 if entry * song.per_bar <= LATE_ENTRY_BEATS else entry - max(1, round(INTRO_BEATS / song.per_bar))
+    if song.seconds(song.bars) > LONGEST_SECONDS:
+        entry = max(entry, song.theme_bar)
+    if song.seconds(entry) <= LATE_ENTRY_SECONDS:
+        return 0
+    return entry - next((bars for bars in (8, 4, 2) if song.seconds(bars) <= INTRO_SECONDS), 1)
 
 
 def from_bar(song: ChoirSong, first: int) -> ChoirSong:
@@ -297,10 +301,11 @@ def from_bar(song: ChoirSong, first: int) -> ChoirSong:
     def later(notes: Sequence[Note]) -> Tuple[Note, ...]:
         return tuple((midi, at - start, beats) for midi, at, beats in notes if at >= start)
 
-    return replace(song, melody=later(song.melody), bass=later(song.bass),
+    return replace(song, melody=later(song.melody), bass=later(song.bass), lead=later(song.lead),
                    lines=tuple(line for line in map(later, song.lines) if line),
                    chords=tuple((at - start, beats, tones) for at, beats, tones in song.chords if at >= start),
-                   phrases=tuple((bar - first, *rest) for bar, *rest in song.phrases if bar >= first))
+                   phrases=tuple((bar - first, *rest) for bar, *rest in song.phrases if bar >= first),
+                   theme_bar=max(0, song.theme_bar - first))
 
 
 def _unit(song: ChoirSong) -> int:
@@ -438,9 +443,10 @@ def _lead_part(song: ChoirSong, lead: Sequence[Note], sections: Sequence[Section
 
 def sung_voice(song: ChoirSong, name: str, body: str, notes: Sequence[SungNote], place: Tuple[str, float, float, float],
            vibrato: float = 14.0, tint: float = 0.0) -> Voice:
-    """Партия куска: запись начинается с такта первой ноты или с затакта песни. ``place`` — группа, дБ, панорама,
-    комната."""
-    origin = max(min((note[1] for note in notes), default=0.0) // song.per_bar * song.per_bar, -song.lead_in)
+    """Партия куска: запись начинается с такта первой ноты, а затакт песни — с неё самой. ``place`` — группа, дБ,
+    панорама, комната."""
+    first = min((note[1] for note in notes), default=0.0)
+    origin = first if first < 0 else first // song.per_bar * song.per_bar
     return Voice(name, clip_of(body, notes, origin, vibrato=vibrato, tint=tint), origin, *place)
 
 

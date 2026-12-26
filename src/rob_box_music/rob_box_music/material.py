@@ -123,7 +123,7 @@ class ScoreMaterial:
     stats: MaterialStats = field(default_factory=MaterialStats)
     voices: Tuple[PartVoice, ...] = ()  # голоса партий, где может быть тема (#3526); пусто — только skyline и бас
     sung: Tuple[SungPart, ...] = ()  # поющие линии (#5542) сверху вниз; пусто — петь в партитуре некому
-    pickup: Tuple[PitchEvent, ...] = ()  # затакт мелодии (#5542): ноты до первого такта, на долях меньше нуля
+    pickup: Tuple[PartVoice, ...] = ()  # затакт (#5542) у мелодии и голосов партий: ноты до такта 0, доли < 0
 
 
 def license_usable(license: object) -> bool:
@@ -293,8 +293,15 @@ def _check_voices(m: ScoreMaterial) -> None:
 
 
 def _check_pickup(m: ScoreMaterial) -> None:
-    _check_pitches(m.pickup, "pickup", monophonic=True, earliest=-bar_beats(m.meter))
-    _require(all(e.beat < 0 for e in m.pickup), "pickup", "затакт — ноты до первого такта, на долях меньше нуля")
+    free = {"melody", *(voice.name for voice in m.voices)}
+    for i, part in enumerate(m.pickup):
+        at = f"pickup[{i}]"
+        _require(isinstance(part, PartVoice) and part.name in free, f"{at}.name",
+                 "затакт — у мелодии или голоса партии, у каждого один")
+        free.discard(part.name)
+        _require(len(part.events) > 0, f"{at}.events", "пустой затакт")
+        _check_pitches(part.events, f"{at}.events", monophonic=True, earliest=-bar_beats(m.meter))
+        _require(part.events[-1].beat < 0, f"{at}.events", "затакт — ноты до первого такта, на долях меньше нуля")
 
 
 def _check_verse(words: Sequence[Tuple[int, str, bool]], notes: int, path: str) -> None:
@@ -380,9 +387,9 @@ def to_dict(m: ScoreMaterial) -> Dict[str, Any]:
                         [[[note, text, int(end)] for note, text, end in words] for words in p.verses],
                         [list(mark) for mark in p.marks]]
                        for p in m.sung]
-    # Затакт мелодии (#5542) — ноты как у ``melody``; тоже только когда он есть.
+    # Затакт (#5542) — ``[[голос, [ноты…]], …]``, голос — ``melody`` или имя из ``voices``; тоже только когда он есть.
     if m.pickup:
-        out["pickup"] = [_event_json(e) for e in m.pickup]
+        out["pickup"] = [[v.name, [_event_json(e) for e in v.events]] for v in m.pickup]
     return out
 
 
@@ -410,12 +417,13 @@ def _events(data: Mapping[str, Any], name: str) -> Tuple[PitchEvent, ...]:
     return tuple(PitchEvent(r[0], r[1], r[2], r[3]) for r in _row(_field(data, name, list), name, 4))
 
 
-def _voices(data: Mapping[str, Any]) -> Tuple[PartVoice, ...]:
-    """Голоса партий из необязательного поля ``voices`` (#3526); поля нет — голосов нет (материалы до #3526)."""
-    if "voices" not in data:
+def _voices(data: Mapping[str, Any], name: str = "voices") -> Tuple[PartVoice, ...]:
+    """Голоса из необязательного поля: партии (``voices``, #3526) или затакт (``pickup``, #5542); поля нет — их нет
+    (материалы старше)."""
+    if name not in data:
         return ()
-    rows = _row(_field(data, "voices", list), "voices", 2)
-    return tuple(PartVoice(r[0], tuple(PitchEvent(*e) for e in _row(r[1], f"voices[{i}].events", 4)))
+    rows = _row(_field(data, name, list), name, 2)
+    return tuple(PartVoice(r[0], tuple(PitchEvent(*e) for e in _row(r[1], f"{name}[{i}].events", 4)))
                  for i, r in enumerate(rows))
 
 
@@ -461,7 +469,7 @@ def _build(data: Mapping[str, Any]) -> ScoreMaterial:
                             complexity=stats.get("complexity"), key_fit=stats.get("key_fit"),
                             unique_bar_share=stats.get("unique_bar_share"),
                             textures=dict(_field(stats, "textures", dict, "stats."))),
-        voices=_voices(data), sung=_sung(data), pickup=_events(data, "pickup") if "pickup" in data else ())
+        voices=_voices(data), sung=_sung(data), pickup=_voices(data, "pickup"))
     validate_material(material)
     return material
 

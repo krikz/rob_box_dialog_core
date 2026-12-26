@@ -194,28 +194,37 @@ def test_sung_part_starts_with_its_pickup_before_the_first_bar():
     assert err.value.path == "melody[0]"
 
 
-PICKUP = (PitchEvent(64, -1.0, 0.75, 2), PitchEvent(64, -0.25, 0.25, 1))
+PICKUP = mt.PartVoice("melody", (PitchEvent(64, -1.0, 0.75, 2), PitchEvent(64, -0.25, 0.25, 1)))
 
 
-def test_pickup_of_the_melody_round_trips_through_json():
-    m = make_material(pickup=PICKUP)
+def test_pickup_of_every_voice_round_trips_through_json():
+    m = make_material(voices=(PART,), pickup=(PICKUP, replace(PICKUP, name=PART.name)))
     text = mt.to_json(m)
-    assert json.loads(text)["pickup"] == [[64, -1.0, 0.75, 2], [64, -0.25, 0.25, 1]]
+    notes = [[64, -1.0, 0.75, 2], [64, -0.25, 0.25, 1]]
+    assert json.loads(text)["pickup"] == [["melody", notes], [PART.name, notes]]
     assert mt.from_json(text) == m
     plain = mt.to_json(make_material())
     assert "pickup" not in json.loads(plain) and mt.from_json(plain).pickup == ()
 
 
-@pytest.mark.parametrize("events, path, fragment", [
-    ((PitchEvent(64, 0.0, 1.0),), "pickup", "до первого такта"),
-    ((PitchEvent(64, -4.5, 1.0),), "pickup[0]", "beat ≥ -4"),
-    ((PitchEvent(64, -1.0, 0.5), PitchEvent(65, -1.0, 0.5)), "pickup[1].beat", "по возрастанию"),
-    ((PitchEvent(200, -1.0, 0.5),), "pickup[0].midi", "вне 0..127"),
+@pytest.mark.parametrize("name, events, path, fragment", [
+    ("part:77", PICKUP.events, "pickup[0].name", "голоса партии"),
+    ("melody", (), "pickup[0].events", "пустой"),
+    ("melody", (PitchEvent(64, 0.0, 1.0),), "pickup[0].events", "до первого такта"),
+    ("melody", (PitchEvent(64, -4.5, 1.0),), "pickup[0].events[0]", "beat ≥ -4"),
+    ("melody", (PitchEvent(64, -1.0, 0.5), PitchEvent(65, -1.0, 0.5)), "pickup[0].events[1].beat", "по возрастанию"),
+    ("melody", (PitchEvent(200, -1.0, 0.5),), "pickup[0].events[0].midi", "вне 0..127"),
 ])
-def test_pickup_is_validated_with_path_and_reason(events, path, fragment):
+def test_pickup_is_validated_with_path_and_reason(name, events, path, fragment):
     with pytest.raises(mt.MaterialError) as err:
-        mt.validate_material(make_material(pickup=events))
+        mt.validate_material(make_material(pickup=(mt.PartVoice(name, events),)))
     assert err.value.path == path and fragment in err.value.reason
+
+
+def test_a_voice_has_one_pickup():
+    with pytest.raises(mt.MaterialError) as err:
+        mt.validate_material(make_material(pickup=(PICKUP, PICKUP)))
+    assert (err.value.path, "у каждого один" in err.value.reason) == ("pickup[1].name", True)
 
 
 def test_material_without_sung_parts_keeps_its_json_bytes():

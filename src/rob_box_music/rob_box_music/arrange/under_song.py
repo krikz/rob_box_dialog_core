@@ -100,7 +100,7 @@ def _tune_of(song: ChoirSong) -> Optional[_Tune]:
     if weights is None or not song.melody:
         return None
     # Партии ведут мелодию по очереди — у каждой она с дырами, вся — в верхнем голосе песни.
-    views = (_view(song, lead_of(parts), weights) for parts in (song, replace(song, lines=())))
+    views = (_view(song, lead_of(parts), weights) for parts in (song, replace(song, lead=())))
     return min((view for view in views if view), key=_silent_bars, default=None)
 
 
@@ -158,8 +158,9 @@ def _without_dips(lead: Sequence[Note]) -> List[Note]:
 
 
 def _first_beat(song: ChoirSong, lead: Sequence[Note]) -> Optional[float]:
-    """Доля такта, с которого мелодия поёт по-настоящему, а не берёт затакт."""
-    for bar in range(song.bars):
+    """Доля такта, с которого мелодия поёт по-настоящему, а не берёт затакт. Где тема, известно — с неё: по ней и
+    узнают песню."""
+    for bar in range(song.theme_bar, song.bars):
         start = bar * song.per_bar
         notes = [note for note in lead if start <= note[1] < start + song.per_bar]
         if len(notes) >= 3 or sum(note[2] for note in notes) >= 0.4 * song.per_bar:

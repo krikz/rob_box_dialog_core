@@ -4,6 +4,8 @@
 проверяется то, по чему песню узнают: слоги на её нотах, её мелодия рядом со словами, её темп.
 """
 
+from dataclasses import replace
+
 import pytest
 
 from rob_box_music.arrange.choir import ChoirSong
@@ -132,6 +134,13 @@ def test_words_wait_for_the_first_full_bar():
     """В первом такте — одна нота затакта: куплет начинается со второго."""
     late, straight = _under(_song(((None, 3), (55, 1)) + TUNE)), _under(_song())
     assert late.parts[1].tune == straight.parts[1].tune
+
+
+def test_the_verse_starts_where_the_song_has_its_theme():
+    """Рингтон назвал такт темы: до него в партитуре другая музыка, по ней песню не узнают."""
+    song = _song(((52, 1), (53, 1), (52, 1), (50, 1)) * 8 + TUNE)
+    named, plain, theme = (_steps(_under(made).parts[1].tune) for made in (replace(song, theme_bar=8), song, _song()))
+    assert named == theme != plain
 
 
 def test_a_note_of_the_bass_inside_the_tune_is_not_sung():

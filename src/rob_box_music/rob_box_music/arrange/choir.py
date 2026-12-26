@@ -14,11 +14,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
+from itertools import filterfalse
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from .. import knowledge as kn
-from ..material import ScoreMaterial, bar_beats
+from ..material import PitchEvent, ScoreMaterial, bar_beats
+from .hook import reference_contours
+from .hook import voices as voices_of
 from .song import SongMaterial
+from .theme_align import best_match, pitches
 
 Note = Tuple[float, float, float]  # (миди, доля, длина в долях)
 
@@ -51,6 +55,10 @@ BASS_RANGE = (37, 60)
 THEME_SECONDS = 25.0
 #: Сколько звучит хор по теме, около.
 THEME_TARGET_SECONDS = 30.0
+#: Партия ведёт песню, если занята хотя бы в такой доле тактов.
+LEAD_BARS = 0.4
+#: Рингтон узнаётся в двух голосах почти одинаково — разница меньше этой; тогда ведёт партия, а не общая мелодия.
+THEME_TIE = 0.1
 #: Проходов темы → чем они отличаются: ``quiet`` — солист и бас, ``full`` — подпевки, ``break`` — без солиста.
 THEME_PASSES: Mapping[int, Tuple[str, ...]] = {
     2: ("quiet", "loud"), 3: ("quiet", "full", "loud"), 4: ("quiet", "full", "break", "loud"),
@@ -59,8 +67,7 @@ THEME_PASSES: Mapping[int, Tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class ChoirSong:
-    """Песня для голосов; доли — четверти, такт — ``per_bar`` долей (3/8 — полторы). Затакт мелодии — на долях меньше
-    нуля."""
+    """Песня для голосов; доли — четверти, такт — ``per_bar`` долей (3/8 — полторы). Затакт — на долях меньше нуля."""
 
     bpm: float
     per_bar: float
@@ -72,17 +79,14 @@ class ChoirSong:
     chords: Tuple[Tuple[float, float, Tuple[int, ...]], ...] = ()  # (доля, длина, звуки аккорда 0..11)
     phrases: Tuple[Tuple[int, int, int], ...] = ()  # (такт, тактов, повторов)
     pulse: float = 1.0  # долей в одном ударе такта: 6/8 — полторы
+    lead: Tuple[Note, ...] = ()  # партия, которая ведёт песню (:func:`lead_voice`); пусто — ведёт мелодия
+    theme_bar: int = 0  # с какого такта в ней тема
 
     @property
     def bars(self) -> int:
         """Тактов до последней ноты."""
         end = max(at + beats for _midi, at, beats in (*self.melody, *self.bass))
         return max(1, int(-(-(end - 1e-6) // self.per_bar)))
-
-    @property
-    def lead_in(self) -> float:
-        """Сколько долей мелодия поёт до первого такта; 0 — затакта нет."""
-        return max(0.0, -self.melody[0][1]) if self.melody else 0.0
 
     def seconds(self, bars: float) -> float:
         return bars * self.per_bar * 60.0 / self.bpm
@@ -172,14 +176,60 @@ def _heard_chord(weights: Sequence[float], root: int, quality: str, song_key: Tu
     return root % 12, (root + third) % 12, (root + _FIFTHS.get(quality, 7)) % 12
 
 
-def song_of_score(material: ScoreMaterial, default_bpm: int = kn.SONG_SCORE_BPM) -> ChoirSong:
-    """Материал библиотеки партитур → песня для голосов; без темпа в партитуре — ``default_bpm``."""
+Line = Tuple[PitchEvent, ...]
+
+
+def _whole(material: ScoreMaterial) -> Dict[str, Line]:
+    """Голоса материала (``hook.voices``) вместе с затактом."""
+    before = {voice.name: voice.events for voice in material.pickup}
+    return {name: (*before.get(name, ()), *events) for name, events in voices_of(material).items()}
+
+
+def _theme_in(lines: Sequence[Line], references: Sequence[str]) -> Optional[Tuple[Line, float]]:
+    """Где звучит тема рингтонов ``references``: линия, которая похожа больше всех (почти так же — первая из них), и
+    доля, с которой она поёт тему; None — темы нет ни в одной."""
+    themes = [pitches(contour) for contour in reference_contours(references)]
+    found = []
+    for line in lines:
+        match = best_match({"": [event.midi for event in line]}, themes)
+        if match is not None:
+            found.append((match[0], line, line[match[2]].beat))
+    best = max((fit for fit, _line, _beat in found), default=0.0)
+    if best < kn.CLASSIC_REF_MATCH_MIN:
+        return None
+    return next((line, beat) for fit, line, beat in found if fit > best - THEME_TIE)
+
+
+def lead_voice(material: ScoreMaterial, references: Sequence[str] = ()) -> Tuple[Line, int]:
+    """Партия, которая ведёт песню, и такт, где в ней тема; пусто — ведёт общая мелодия.
+
+    Тему узнают рингтоны того же произведения ``references``. Без них: партитуру, которую поют, ведёт её верхняя
+    поющая линия, остальные — первая партия; нет её среди голосов — она и есть общая мелодия."""
+    parts, per_bar = _whole(material), bar_beats(material.meter)
+    bars = LEAD_BARS * (material.melody[-1].beat // per_bar + 1)
+
+    def busy(line: Line) -> bool:
+        return len({event.beat // per_bar for event in line if event.beat >= 0}) >= bars
+
+    sung = [part.events for part in material.sung]
+    lines = [*sung, *(parts[voice.name] for voice in material.voices)]
+    theme = _theme_in((*filter(busy, lines), parts["melody"], parts["bass"], *filterfalse(busy, lines)), references)
+    if theme is None:
+        return next(filter(busy, (*sung[:1], parts.get("part:0", ()))), ()), 0
+    line, beat = theme
+    return () if line == parts["melody"] else line, max(0, int(beat // per_bar))
+
+
+def song_of_score(material: ScoreMaterial, references: Sequence[str] = ()) -> ChoirSong:
+    """Материал библиотеки партитур → песня для голосов; ``references`` — рингтоны того же произведения
+    (:func:`lead_voice`). Темпа в партитуре нет — обычный для её размера."""
     def line(events) -> Tuple[Note, ...]:
         return tuple((e.midi, float(e.beat), float(e.dur_beats)) for e in events)
 
-    per_bar = bar_beats(material.meter)
-    melody, bass = line((*material.pickup, *material.melody)), line(material.bass)
-    lines = tuple(line(voice.events) for voice in material.voices)
+    per_bar, parts = bar_beats(material.meter), _whole(material)
+    melody, bass = line(parts["melody"]), line(material.bass)
+    lines = tuple(line(parts[voice.name]) for voice in material.voices)
+    lead, theme_bar = lead_voice(material, references)
     key = (material.key.root, material.key.mode)
     half, chords = per_bar / 2, []
     heard, silence = _heard((*lines, bass, melody), half), [0.0] * 12
@@ -195,8 +245,11 @@ def song_of_score(material: ScoreMaterial, default_bpm: int = kn.SONG_SCORE_BPM)
         bass = tuple((36 + tones[0], at, beats) for at, beats, tones in chords)
     count, unit = material.meter
     pulse = 1.5 if unit == 8 and count % 3 == 0 else 1.0
-    return ChoirSong(float(material.bpm or default_bpm), per_bar, *key, melody, bass, lines, tuple(chords),
-                     tuple((p.bar, p.bars, p.repeats) for p in material.phrases), pulse=pulse)
+    bpm = material.bpm or kn.SONG_METER_BPM.get(material.meter, kn.SONG_SCORE_BPM)
+    if lead:  # верх партитуры — теперь подголосок
+        lines = (*lines, melody)
+    return ChoirSong(float(bpm), per_bar, *key, melody, bass, lines, tuple(chords),
+                     tuple((p.bar, p.bars, p.repeats) for p in material.phrases), pulse, line(lead), theme_bar)
 
 
 def song_of_theme(material: SongMaterial) -> ChoirSong:
