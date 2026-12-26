@@ -207,11 +207,19 @@ def _theme_in(lines: Sequence[Line], references: Sequence[str]) -> Optional[Tupl
     return line, line[first].beat
 
 
+def one_voice(material: ScoreMaterial) -> bool:
+    """В партитуре один голос: бас повторяет мелодию. Записан он бывает в двух партиях по очереди, как у «Old
+    MacDonald» для начинающих: каждая рука играет свою половину."""
+    top = {(event.beat, event.midi) for event in material.melody}
+    return sum((event.beat, event.midi) in top for event in material.bass) > len(material.bass) / 2
+
+
 def lead_voice(material: ScoreMaterial, references: Sequence[str] = ()) -> Tuple[Line, int]:
     """Партия, которая ведёт песню, и такт, где в ней тема; пусто — ведёт общая мелодия.
 
     Тему узнают рингтоны того же произведения ``references``. Без них: партитуру, которую поют, ведёт её верхняя
-    поющая линия, остальные — первая партия; нет её среди голосов — она и есть общая мелодия."""
+    поющая линия, остальные — первая партия; нет её среди голосов или голос один (:func:`one_voice`) — общая мелодия.
+    """
     parts, per_bar = _whole(material), bar_beats(material.meter)
     bars = LEAD_BARS * (material.melody[-1].beat // per_bar + 1)
 
@@ -222,7 +230,8 @@ def lead_voice(material: ScoreMaterial, references: Sequence[str] = ()) -> Tuple
     lines = [*sung, *(parts[voice.name] for voice in material.voices)]
     theme = _theme_in((*filter(busy, lines), parts["melody"], parts["bass"], *filterfalse(busy, lines)), references)
     if theme is None:
-        return next(filter(busy, (*sung[:1], parts.get("part:0", ()))), ()), 0
+        first = () if one_voice(material) else (*sung[:1], parts.get("part:0", ()))
+        return next(filter(busy, first), ()), 0
     line, beat = theme
     return () if line == parts["melody"] else line, max(0, int(beat // per_bar))
 
@@ -247,8 +256,7 @@ def song_of_score(material: ScoreMaterial, references: Sequence[str] = ()) -> Ch
             at = span.beat + step * beats
             weights = heard.get(int((at + beats / 2) // half), silence)
             chords.append((at, beats, _heard_chord(weights, span.root_pc, span.quality, key)))
-    top = {(at, midi) for midi, at, _beats in melody}
-    if sum((at, midi) in top for midi, at, _beats in bass) > len(bass) / 2:  # один голос: бас повторил мелодию
+    if one_voice(material):  # петь его вдвоём незачем
         bass = tuple((36 + tones[0], at, beats) for at, beats, tones in chords)
     count, unit = material.meter
     pulse = 1.5 if unit == 8 and count % 3 == 0 else 1.0

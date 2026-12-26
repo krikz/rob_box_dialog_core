@@ -275,7 +275,7 @@ def _without_dips(melody: Sequence[Note]) -> List[Note]:
 def _without_holes(lead: Sequence[Note], melody: Sequence[Note]) -> List[Note]:
     """Солист, вступив, молчит дольше :data:`HOLE_BEATS` — в проигрыше поёт мелодия партитуры."""
     ends = [at + beats for _midi, at, beats in lead]
-    starts = [at for _midi, at, _beats in lead[1:]] + [float("inf")]
+    starts = [at for _midi, at, _beats in lead[1:]] + [melody[-1][1] + melody[-1][2]]
     holes = [(end, start) for end, start in zip(ends, starts) if start - end >= HOLE_BEATS]
     extra = [note for note in melody if any(end <= note[1] and note[1] + note[2] <= start for end, start in holes)]
     return sorted((*lead, *extra), key=lambda note: note[1])

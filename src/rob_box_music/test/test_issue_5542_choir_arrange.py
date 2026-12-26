@@ -343,6 +343,15 @@ def test_the_first_part_that_is_mostly_silent_does_not_lead(bars, leads):
     assert led(duet(LOWER[:4 * bars], UPPER))[0][:8] == [event.midi for event in leads[:8]]
 
 
+def test_a_tune_written_for_two_hands_in_turn_is_sung_whole():
+    """«Old MacDonald» для начинающих: рука играет свою половину мелодии, и хор пел «ми-ми-ре-ре-до»."""
+    whole = LOWER
+    hands = (tuple(event for event in whole if event.beat % 4 < 2), tuple(event for event in whole if event.beat % 4 >= 2))
+    material = score(melody=whole, bass=whole, voices=(mt.PartVoice("part:0", hands[0]), mt.PartVoice("part:1", hands[1])))
+    assert led(material) == ([event.midi for event in whole], 0)
+    assert led(replace(material, bass=score().bass))[0] == [event.midi for event in hands[0]]  # с аккомпанементом — не так
+
+
 def test_the_line_with_a_singer_leads_whatever_the_first_part_plays():
     voice = tuple(replace(event, midi=event.midi - 7) for event in UPPER)
     singer = mt.SungPart("part:2", "Voice", (PitchEvent(67, -1.0, 1.0, 1), *voice))
