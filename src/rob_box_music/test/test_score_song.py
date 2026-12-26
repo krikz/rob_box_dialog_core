@@ -38,6 +38,23 @@ def test_verses_are_the_sections_and_the_melody_plays_once():
     assert track.hook.source == m.material_id and track.history_key.progression == "score"
 
 
+@pytest.mark.parametrize("bars, drums", [
+    (16, "- *"), (24, "- + *"), (32, "- + + *"), (40, "- + * + *"), (48, "- + * + - *"),
+    (72, "- + * + - + * + *"),
+])
+def test_the_drums_of_a_long_piece_come_and_go(bars, drums):
+    """Состав куплетов по восемь тактов: «-» — тема с пэдом и басом, «+» — бочка и хэты, «*» — ещё и клэп. Раньше все
+    средние куплеты шли одним составом: в пьесе на четыре минуты — три из них подряд."""
+    form = song.score_song(scored((DEGREES * 5)[:bars], sections=()), seed=1).form
+    told = ["*" if "clap" in s.roles else "+" if "kick" in s.roles else "-" for s in form.sections]
+    assert " ".join(told) == drums
+
+
+def test_short_verses_hold_the_wave_together():
+    """Куплет на 3/8 — восемь тактов по полторы доли, двенадцать долей: ступень — два таких куплета."""
+    assert song._wave([12.0] * 9) == [0, 1, 1, 2, 2, 1, 1, 0, 2]
+
+
 def test_pad_arpeggiates_the_author_chords_and_bass_is_the_author_bass():
     m = scored()
     track = song.score_song(m, seed=1)
