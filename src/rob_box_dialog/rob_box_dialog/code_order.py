@@ -21,6 +21,7 @@ from typing import FrozenSet, Optional
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
+from rob_box_dialog.beatbox_ask import more_than_beatbox
 from rob_box_dialog.choir_ask import CHOIR_WISH_WORDS, choir_name, choir_new, choir_story, choir_topic
 from rob_box_dialog.command import Command, Form, ToolCall
 from rob_box_dialog.session import SessionSnapshot
@@ -54,7 +55,10 @@ def asks_more(text: str) -> bool:
     """Рядом с песней просят ещё что-то: слова другой группы тулов («…погромче»), движение («…и поезжай на кухню»),
     второй глагол просьбы в названии («…и расскажи анекдот»). «Сыграй калинку и спой её» - одна просьба об одной вещи
     (:mod:`.sung_piece`, #4014): судят слова о ней без «и спой». Тема новой песни хора просьбой не бывает: «придумай
-    и спой песню хором, а мы пойдём отмечать», «сочини песню про твой голос…» (#5542)."""
+    и спой песню хором, а мы пойдём отмечать», «сочини песню про твой голос…» (#5542). У битбокса названия нет, и его
+    глагол просьбы — не вторая просьба: о нём судит :func:`.beatbox_ask.more_than_beatbox`."""
+    if kn.beatbox_asked(text):
+        return more_than_beatbox(text)
     piece = sung_piece(text)
     asked = text if piece is None else piece.order
     topic = choir_new(asked) or ""

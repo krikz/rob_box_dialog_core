@@ -13,7 +13,8 @@ next_bar за границей формы, и трек вставал на фо�
 Повтор файла на доле ``finished`` (там владелец снимает деку, а бандл ноты уходит с ``latency`` вперёд) глушит
 ``amp=var([1, 0], [форма, форма])`` от старта трека. ``AudioTrack.passes`` — файл подряд несколько раз: форма —
 столько же проходов, глушится нота после последнего (:func:`_gate`).
-Края огибающей — ``knowledge.AUDIO_EDGE_S`` внутри ``sus`` (патч ``loop.scd``, #3432).
+Края огибающей — ``knowledge.AUDIO_EDGE_S`` внутри ``sus`` (патч ``loop.scd``, #3432). Файл, чей конец ведёт в начало
+(``AudioTrack.loop``: петля битбокса, #5542), повторяется без спада — края ``AUDIO_SEAM_S``.
 
 Трек сета из генерации (ADR-0158 §2.7, PR-8) — ``xfade_s``: кроссфейд с соседями огибающей того же синта, в СЕКУНДАХ
 (``GEN_XFADE_S``, В15: у кэша темп часто неизвестен, 4 такта по 60 bpm = 16 с внахлёст). Файл звучит весь (``sus`` =
@@ -126,6 +127,9 @@ def render_audio(track: AudioTrack, deck: str, *, xfade_s: float = 0.0, once: bo
         lead, tail, carry = 0.0, 0.0, 0.0
         period = float(math.ceil(sus / BEATS_PER_BAR) * BEATS_PER_BAR)
         atk, rel = kn.AUDIO_EDGE_S
+        if track.loop:  # такты петли целые: лишняя доля миллисекунды в длине файла — не ещё один такт
+            sus = period = float(max(1, round(sus / BEATS_PER_BAR)) * BEATS_PER_BAR)
+            atk, rel = kn.AUDIO_SEAM_S
         dur = period
     level = _num(track.gain)
     amp = _gate(level, dur, period, track.passes, once) if once or period > dur else level

@@ -849,7 +849,7 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
     cmd = _drop_closed_passed(_drop_cosmetic_voice(_fit_soft_args(_drop_nested_extras(cmd)), form, busy), form)
     cmd = _drop_goal_off_route(cmd, form)  # цель - только у вереницы и где форма её открыла (rob_box_project#6270)
     cmd = _drop_replaced_stops(cmd)  # стоп + старт, что сам его заменяет, - смена, не два действия класса (#4347, #5862)
-    cmd = _drop_speech_beside_clip(cmd, form)  # битбокс клипом: слова рядом с клипом не звучат (#5492)
+    cmd = _drop_speech_beside_clip(cmd, form)  # битбокс, хор, голос существа: слова рядом с ними не звучат (#5492)
     cmd = _drop_speech_beside_stop(cmd, agent)  # стоп поездки: исход говорит код, повтора модели нет (#5863)
     cmd = _drop_speech_beside_queries(cmd, agent, form)  # слова до данных запроса не звучат, повтора нет (#3930)
     # подложка: сначала вид без просьбы о музыке теряет её, потом путь пения подгоняет остальное;
@@ -2104,8 +2104,8 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_SING_ROUTE: "путь пения уже решён кодом: live — спой сам в perform (вид из перечня, бит ставит код), "
                              "генерацию и трек не зови; generate — позови generate_music, песню выступлением не пой; "
                              "edit — музыка играет и её правят: позови edit_music, новый трек, сет и генерацию не "
-                             "заказывай; битбокс — готовый рисунок: позови chimera_perform (action=call, существо и "
-                             "вызов из перечня), выступлением perform его не читай и музыку не заказывай; голос "
+                             "заказывай; битбокс поёт код: позови request_music (intent=melody, text — слова "
+                             "человека), выступлением perform его не читай; голос "
                              "существа (аллигатор, птица, слон, тюлень) — его клип: тот же chimera_perform "
                              "(action=call), стихов и рэпа за существо не сочиняй; хор поёт ноты из библиотеки: позови "
                              "request_music (intent=melody, text — слова человека), слов песни не сочиняй",

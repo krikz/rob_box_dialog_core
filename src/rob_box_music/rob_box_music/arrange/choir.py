@@ -27,6 +27,7 @@ from .theme_align import best_match, pitches
 
 Note = Tuple[float, float, float]  # (миди, доля, длина в долях)
 Lyric = Tuple[float, str, bool]  # (доля ноты, слог под ней, кончилось ли слово)
+HitGain = Tuple[float, float]  # на сколько громче удар: ниже 150 Гц и выше, дБ
 
 
 @dataclass(frozen=True)
@@ -127,12 +128,14 @@ class Voice:
 
 @dataclass(frozen=True)
 class Beat:
-    """Такт битбокса: ``pattern`` — знаки движка, ``steps`` на такт поровну."""
+    """Такт битбокса: ``pattern`` — знаки движка, ``steps`` на такт поровну; ``gains`` — громкость каждого шага, пусто —
+    как спел движок."""
 
     kind: str  # kit | hats
     bar: int
     pattern: str
     steps: int
+    gains: Tuple[HitGain, ...] = ()
 
 
 @dataclass(frozen=True)

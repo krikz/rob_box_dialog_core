@@ -1,30 +1,30 @@
-"""Битбокс Химеры — форма хода ``beatbox`` (rob_box_project#5492).
+"""Просьба о битбоксе — форма хода ``beatbox`` (rob_box_project#5492, #5542).
 
 Слово Шифу 12.12.2026: «хочу раскрыть потенциал химеры в акапелле, битбоксе». Живой ход 08:21Z: «робот зачитай
-битбокс кайфовый» — путь пения пуст, слово «битбокс» открыло группу музыки (начинается с «бит»), срез из двенадцати
-тулов занят ею, ``chimera_perform`` в него не попал. Модель ответила ``perform{kind: rap}``, и Химера прочитала
-буквы «Бум, тк, бум-бум, тк, пщщ, пщщ». Готовые рисунки битбокса лежат клипами в поставке Химеры (монорепо #5534).
+битбокс кайфовый» — путь пения пуст, слово «битбокс» открыло группу музыки (начинается с «бит»). Модель ответила
+``perform{kind: rap}``, и Химера прочитала буквы «Бум, тк, бум-бум, тк, пщщ, пщщ».
 
-Форма решает структурой (ADR-0148): просьба о битбоксе — семья ``beatbox``; тул Химеры обязателен, действие — ``call``,
-существо сужено до битбокса, выступления в схеме нет, заказ музыки закрыт.
+Форма решает структурой (ADR-0148): просьба о битбоксе — семья ``beatbox``, выступления в ней нет. Заказывает код:
+``request_music`` со словами человека, а номер поёт движок голосов робота. «Зачитай рэп под битбокс» — другая просьба:
+читает робот, битбокс — его подложка (семья ``live_beatbox``). «Сделай битбокс, я зачитаю» — бит для самого человека.
 """
 
 import asyncio
 
 import pytest
 
+from rob_box_dialog import beatbox_ask as ba
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import VOICE, Addressed
-from rob_box_dialog.command import (Command, ToolCall, current_form, form_schema, parse, tool_schema, turn_form,
-                                    validate)
+from rob_box_dialog.code_order import asks_more, code_order
+from rob_box_dialog.command import Command, current_form, form_schema, parse, turn_form, validate
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session, SessionSnapshot
 from rob_box_dialog.tools_view import available_tools, groups_for
-from rob_box_dialog.turn import Answer, TurnEngine, command_form, form_tools
+from rob_box_dialog.turn import TurnEngine, command_form, form_tools
 
 HEARD = "робот зачитай битбокс кайфовый"  # так STT отдал реплику Шифу
-CALL = {"tool": kn.CHIMERA_TOOL, "args": {"action": "call", "creature": "битбокс", "call": "качающий"}}
 #: Ответ модели из живого хода (первые строки): рэп, в котором битбокс — буквы.
 RAP = {"perform": {"kind": "rap", "backing": "none", "segments": [
     "Бум, тк, бум-бум, тк, пщщ, пщщ", "Бум, тк, бум-бум, тк, пщ, пщ, кайф",
@@ -39,6 +39,12 @@ def _form(text: str, sing: str = ""):
     from rob_box_dialog.turn import _Turn
 
     return command_form(_Turn("t1", 0, text, VOICE, deadline=None), _snap(), sing=sing)
+
+
+def _ordered(text: str):
+    """Заказ, который собрал код: тул и аргументы; ход идёт модели — ``None``."""
+    command = code_order(_form(text), _snap())
+    return None if command is None else [(action.tool, dict(action.args)) for action in command.actions]
 
 
 ASKED = [
@@ -58,6 +64,8 @@ ASKED = [
     "хочу быстрый битбокс",
     "изобрази битбокс химерой",
     "сыграй химерой битбокс",
+    "робот быстрый битбокс на минуту",  # без глагола, но со сроком
+    "битбокс на тридцать секунд",
 ]
 
 
@@ -76,12 +84,14 @@ NOT_ASKED = [
     "расскажи историю битбокса",  # родительный падеж: говорят о нём, не просят его
     "хочу послушать историю битбокса",
     "зачитай рэп про битбокс",
-    "зачитай рэп под битбокс",  # подложка: рэп читается как раньше
+    "зачитай рэп под битбокс",  # подложка под чтение робота
+    "зачитай рэп под кайфовый битбокс",
     "не надо битбокс",
     "хватит битбокса",
     "выключи битбокс",
     "робот без битбокса пожалуйста",
     "я вчера слушал битбокс на концерте",  # глагола просьбы нет, реплика длинная
+    "я вчера на минуту слышал битбокс",
     "зачитай рэп",
     "включи бит",
     "сделай бит потяжелее",
@@ -95,7 +105,7 @@ def test_talk_about_beatbox_and_refusals_are_not_a_request(text):
 
 
 def test_the_family_wins_on_an_empty_and_a_live_route_only():
-    """«Спой битбокс» хост считает пением (``live:song``), «зачитай битбокс» — нет: клип должен звучать один и тот
+    """«Спой битбокс» хост считает пением (``live:song``), «зачитай битбокс» — нет: номер должен звучать один и тот
     же. Генерацию и правку играющего семья не перебивает; «химер» рядом её не отменяет."""
     assert kn.sing_family("", text=HEARD) == "beatbox"
     assert kn.sing_family("live:song", text="спой битбокс") == "beatbox"
@@ -104,7 +114,7 @@ def test_the_family_wins_on_an_empty_and_a_live_route_only():
     assert kn.sing_family("edit:rap+faster", text="сделай битбокс") == "edit"
     assert kn.sing_family("", text="сыграй химерой битбокс") == "beatbox"
     # прежние семьи на месте
-    assert kn.sing_family("live:rap", text="зачитай рэп под битбокс") == "live"
+    assert kn.sing_family("live:rap", text="зачитай рэп про битбокс") == "live"
     assert kn.sing_family("live:song", text="спой химерой песню") == "chimera"
     assert kn.sing_family("", text="скажи химерой привет") == "chimera"
     assert kn.sing_family("", text="покажи химеру") == ""
@@ -116,129 +126,151 @@ def test_the_word_opens_the_sound_group():
     assert {"sound", "music"} <= set(groups_for(_snap(), HEARD))
 
 
-def test_the_form_requires_the_chimera_clip_and_closes_performance_and_music():
+# ── номер заказывает код ────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_form_orders_the_number_and_closes_performance():
     form = _form(HEARD)
     sing = form.sing_form
     assert form.sing == "" and sing is kn.SING_FORMS["beatbox"]
-    assert sing.needs_tool == kn.CHIMERA_TOOL and sing.tool_actions == ("call",) and sing.perform_closed
-    assert form.closed_tools() == ("generate_music", "request_music", "dj_set")
+    assert sing.needs_tool == "request_music" and sing.perform_closed
+    assert form.closed_tools() == ("generate_music", "dj_set")
     assert kn.sing_kinds(form.sing, form.text) == ()
 
     command = form_schema(kn.command_schema("json"), form)
     assert "perform" not in command["properties"]  # выступления модель не видит
     assert "perform" not in command.get("required", [])
 
-    schema = tool_schema(kn.CHIMERA_TOOL, form)
-    assert schema["properties"]["action"]["enum"] == ["call"]
-    assert schema["properties"]["creature"]["enum"] == [kn.BEATBOX_CREATURE]
-    assert {"бутсы и кошки", "качающий", "быстрый"} <= set(schema["properties"]["call"]["enum"])
-    assert set(schema["properties"]) == {"action", "creature", "call"}  # полей речи и пения в схеме нет
+
+@pytest.mark.parametrize("text", [text for text in ASKED if "химер" not in text])
+def test_the_code_orders_the_number_with_the_words_of_the_man(text):
+    """Темп, срок, «ещё раз» и просьбу о файле читает робот из самих слов — они уходят дословно."""
+    assert _ordered(text) == [("request_music", {"intent": "melody", "text": text})], text
 
 
-def test_the_slice_drops_music_orders_and_gets_the_chimera_tool():
-    """Срез без формы — как в живом ходе: музыка есть, тула Химеры нет. Форма убирает заказ музыки и возвращает тул."""
+@pytest.mark.parametrize("text", [
+    "сделай битбокс и включи мигалку",
+    "включи мигалку и сделай битбокс",
+    "зачитай битбокс и расскажи анекдот",
+    "давай битбокс и поезжай на кухню",
+])
+def test_another_request_beside_the_beatbox_goes_to_the_model(text):
+    assert kn.beatbox_asked(text) and asks_more(text), text
+    assert _ordered(text) is None, text
+
+
+@pytest.mark.parametrize("text", [
+    "сделай битбокс и пришли сюда файл",  # файл присылает сам заказ
+    "сделай битбокс а я зачитаю рэп",
+    "сделай битбокс и погромче",  # громкость заказа меняет тот же тул
+    "забомби битбокс про себя",
+])
+def test_words_about_the_same_beatbox_are_not_another_request(text):
+    assert not asks_more(text), text
+
+
+def test_the_validator_takes_the_order_and_rejects_the_rap_of_letters():
     form = _form(HEARD)
-    plain = [tool.name for tool in available_tools(_snap(), text=HEARD)]
-    assert kn.CHIMERA_TOOL not in plain and "request_music" in plain
     offered = [tool.name for tool in form_tools(available_tools(_snap(), text=HEARD), form, "personality", OWNERS)]
-    assert kn.CHIMERA_TOOL in offered
-    assert not {"generate_music", "request_music", "dj_set"} & set(offered)
+    order = {"actions": [{"tool": "request_music", "args": {"intent": "melody", "text": "битбокс"}}]}
+    assert "request_music" in offered and not {"generate_music", "dj_set"} & set(offered)
+    assert isinstance(validate(parse(order), offered, form=form), Command)
 
-
-def test_the_validator_takes_the_clip_and_rejects_the_rap_of_letters():
-    form = _form(HEARD)
-    offered = [tool.name for tool in form_tools(available_tools(_snap(), text=HEARD), form, "personality", OWNERS)]
-    assert isinstance(validate(parse({"actions": [CALL]}), offered, form=form), Command)
-
-    with turn_form(form):  # мост разбирает ответ в форме хода: выступление отброшено, нужен клип
+    with turn_form(form):  # мост разбирает ответ в форме хода: выступление отброшено, нужен заказ
         rap = validate(parse(RAP), offered, form=form)  # живой ответ модели 12.12 08:21Z
-    assert rap.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in rap.detail and "beatbox" in rap.detail
-    assert rap.violations[0].allowed == (kn.CHIMERA_TOOL,)
+    assert rap.reason == kn.VIOLATION_SING_ROUTE and "request_music" in rap.detail and "beatbox" in rap.detail
+    assert rap.violations[0].allowed == ("request_music",)
     words = validate(parse({"speech": "Бум, тк, пщщ!"}), offered, form=form)
-    assert words.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in words.detail
-    music = validate(parse({"actions": [{"tool": "request_music", "args": {"text": "битбокс"}}]}), offered, form=form)
-    assert music.reason in (kn.VIOLATION_SING_ROUTE, "tool_not_available")
-    animal = validate(parse({"actions": [{**CALL, "args": {**CALL["args"], "creature": "птица"}}]}), offered, form=form)
-    assert not isinstance(animal, Command)  # существо вне перечня формы — не битбокс
+    assert words.reason == kn.VIOLATION_SING_ROUTE and "request_music" in words.detail
 
 
-#: Ответ модели из живых ходов 12.12.2026 12:29Z и 12:33Z (ядро 0.7.51) на «зачитай битбокс»: слова рядом с клипом.
-ANNOUNCED = {"speech": "Сейчас будет битбокс, держись!", "actions": [CALL]}
-
-
-def test_words_beside_the_clip_are_dropped_not_bounced_to_the_model():
-    """До 0.7.52 такая команда была ``speech_with_actions``: второй вызов модели, 1,5 с тишины до клипа."""
-    form = _form("робот зачитай битбокс")
-    offered = [tool.name for tool in form_tools(available_tools(_snap(), text=HEARD), form, "personality", OWNERS)]
-    cmd = validate(parse(ANNOUNCED), offered, form=form)
-    assert isinstance(cmd, Command), cmd
-    assert cmd.speech is None and "speech" in cmd.dropped
-    assert [(a.tool, dict(a.args)) for a in cmd.actions] == [(kn.CHIMERA_TOOL, CALL["args"])]
-    # одни слова без клипа — по-прежнему не ответ на просьбу о битбоксе: речь не отброшена, команда возвращена модели
-    words = validate(parse({"speech": "Сейчас будет битбокс, держись!"}), offered, form=form)
-    assert words.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in words.detail
-
-
-def test_words_beside_a_loud_action_outside_the_beatbox_form_are_still_a_violation():
-    """Мутация: отбрасывать речь рядом с любым действием нельзя — вне формы без выступления слова рядом с громким
-    действием по-прежнему нарушение (модель должна выбрать: сказать или сделать)."""
-    plain = _form("Робот, включи музыку")
-    assert plain.sing_form is None or not plain.sing_form.perform_closed
-    offered = [tool.name for tool in available_tools(_snap(), text="Робот, включи музыку")]
-    assert "request_music" in offered
-    order = {"tool": "request_music", "args": {"intent": "melody", "text": "джаз", "engine": "synth"}}
-    loud = validate(parse({"speech": "Включаю!", "actions": [order]}), offered, form=plain)
-    assert not isinstance(loud, Command) and loud.reason == kn.VIOLATION_SPEECH_WITH_ACTIONS, loud
-    # и рядом с клипом Химеры вне формы битбокса (звук животного по просьбе) правило прежнее
-    free = _form("Робот, покажи химеру")
-    assert free.sing_form is None or not free.sing_form.perform_closed
-    roar = {"tool": kn.CHIMERA_TOOL, "args": {"action": "call", "creature": "птица"}}
-    offered_free = [t.name for t in form_tools(available_tools(_snap(), text="Робот, покажи химеру"), free,
-                                               "personality", OWNERS)]
-    beside = validate(parse({"speech": "Слушай!", "actions": [roar]}), [*offered_free, kn.CHIMERA_TOOL], form=free)
-    assert not isinstance(beside, Command), beside
-    assert kn.VIOLATION_SPEECH_WITH_ACTIONS in [violation.reason for violation in beside.violations], beside
-    # семья ``chimera`` («скажи химерой…») — форма пения с тулом, но выступление в ней не закрыто: правило прежнее
-    spoken = _form("Робот, скажи химерой привет")
-    assert spoken.sing_form is not None and spoken.sing_form.needs_tool == kn.CHIMERA_TOOL
-    assert not spoken.sing_form.perform_closed
-    say = {"tool": kn.CHIMERA_TOOL, "args": {"action": spoken.sing_form.tool_actions[0], "text": "привет"}}
-    offered_say = [t.name for t in form_tools(available_tools(_snap(), text="Робот, скажи химерой привет"), spoken,
-                                              "personality", OWNERS)]
-    with_words = validate(parse({"speech": "Говорю!", "actions": [say]}), [*offered_say, kn.CHIMERA_TOOL], form=spoken)
-    assert not isinstance(with_words, Command), with_words
-    assert kn.VIOLATION_SPEECH_WITH_ACTIONS in [violation.reason for violation in with_words.violations], with_words
-
-
-def test_other_forms_keep_their_performance_field():
-    """Мутация: если ``perform_closed`` снять с семьи ``beatbox`` — красным станет тест выше; здесь — что остальные
-    формы поле не потеряли и перечень существ вне формы прежний."""
+def test_forms_without_a_performance():
+    """Без выступления — номер битбокса, голос существа, хор по нотам (rob_box_project#5542) и просьбы об идущем сете:
+    играть дальше вживую или готовым, следующий трек (rob_box_project#6949). Остальные формы поле не потеряли."""
     live = _form("Робот, спой песню", "live:song")
     assert "perform" in form_schema(kn.command_schema("json"), live)["properties"]
-    # без выступления — формы клипа Химеры (битбокс, голос существа), хор по нотам (rob_box_project#5542) и просьбы об
-    # идущем сете: играть дальше вживую или готовым, следующий трек (rob_box_project#6949)
     assert {name for name, form in kn.SING_FORMS.items() if form.perform_closed} == {
         "beatbox", "creature", "choir", "render", "next"}
-    free = tool_schema(kn.CHIMERA_TOOL, _form("Робот, покажи химеру"))
-    assert len(free["properties"]["creature"]["enum"]) > 1
+
+
+# ── битбокс подложкой ───────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text, route", [
+    ("зачитай рэп под битбокс", "live:rap"),
+    ("зачитай рэп про енота с битбоксом", "live:rap"),
+    ("робот читай рэп под свой битбокс", "live:rap"),
+    ("спой песню про кота под кайфовый битбокс", "live:song"),
+    ("давай рэп под битбокс", ""),  # хост пути пения этих фраз не узнаёт
+    ("робот забомби рэп под битбокс", ""),
+    ("зачитай под битбокс", ""),
+])
+def test_rap_over_beatbox_is_read_by_the_robot_over_its_own_beatbox(text, route):
+    assert ba.over_beatbox(text) and not kn.beatbox_asked(text), text
+    assert kn.sing_family(route, text=text) == "live_beatbox", text
+    assert kn.sing_family(route, over_music=True, text=text) == "live_beatbox", text
+    schema = form_schema(kn.command_schema("json"), _form(text, route))
+    assert "perform" in schema["required"]
+    assert schema["properties"]["perform"]["properties"]["backing"]["enum"] == ["beatbox"]
+    kinds = schema["properties"]["perform"]["properties"]["kind"]["enum"]
+    assert kinds == ([route.split(":")[1]] if route else list(kn.SING_PERFORM_KINDS))
+
+
+@pytest.mark.parametrize("text", [
+    "мой друг читает рэп под битбокс",
+    "люблю рэп под битбокс",
+    "как читать рэп под битбокс",
+    "не читай рэп под битбокс",
+    "расскажи сказку под битбокс",  # вид выступления — сказка: его и подложку выбирает модель
+])
+def test_talk_and_tales_keep_their_own_form(text):
+    assert kn.sing_family("", text=text) == "", text
+
+
+def test_the_choir_has_its_own_beatbox():
+    assert kn.sing_family("live:song", text="спой хором нирвану под битбокс") == "choir"
+
+
+def test_the_model_may_ask_for_a_beatbox_only_when_a_man_did():
+    """В обычном рэпе подложку выбирают из синтовых: битбокс — по просьбе."""
+    assert kn.SING_FORMS["live"].backings == ("beat", "calm")
+    assert set(kn.PERFORM_BACKING_MOODS) | {"none"} == set(kn.PERFORM_BACKINGS)
+    assert kn.PERFORM_BACKING_MOODS["beatbox"][0] == kn.BEATBOX_MOOD
+    # петли ещё нет — обычный бит
+    assert set(kn.PERFORM_BACKING_MOODS["beatbox"][1:]) <= set(kn.PERFORM_BACKING_MOODS["beat"])
+
+
+# ── бит для человека ────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    "сделай битбокс я зачитаю рэп",
+    "робот побитбоксь под мою песню",
+    "битбокс под мой рэп",
+    "робот битбокс под рэп",
+    "я зачитаю рэп под твой битбокс",
+])
+def test_a_beat_for_the_man_who_reads(text):
+    assert ba.beat_for_reader(text) and kn.beatbox_asked(text), text
+    assert kn.sing_family("live:rap", text=text) == "beatbox", text
+
+
+@pytest.mark.parametrize("text", [
+    "зачитай рэп под битбокс", "зачитай битбокс", "хватит я зачитаю без битбокса", "я зачитаю рэп"])
+def test_no_beat_for_the_man_who_did_not_ask(text):
+    assert not ba.beat_for_reader(text), text
 
 
 class _Ports:
-    def __init__(self, answers):
-        self.answers, self.asked, self.forms = list(answers), [], []
+    def __init__(self):
+        self.asked, self.forms, self.done = [], [], []
 
     async def ask(self, messages, tools, timeout_s):
         self.asked.append([t.name for t in tools])
-        self.forms.append(current_form())
-        return self.answers.pop(0)
+        raise AssertionError("модель на эту просьбу не нужна")
 
     async def execute(self, actions, snapshot, turn_id):
-        return [
-            ActionResult(
-                f"{turn_id}/{n}", snapshot.epoch, snapshot.agent, a.tool, kn.TOOL_CLASSES[a.tool], "done", None, dict(a.args)
-            )
-            for n, a in enumerate(actions)
-        ]
+        self.forms.append(current_form())
+        self.done += [(a.tool, dict(a.args)) for a in actions]
+        return [ActionResult(f"{turn_id}/{n}", snapshot.epoch, snapshot.agent, a.tool, kn.TOOL_CLASSES[a.tool], "done",
+                             None, dict(a.args)) for n, a in enumerate(actions)]
 
     def say(self, turn_id, epoch, text, voice=None, emotion=None):
         return "sp"
@@ -259,13 +291,11 @@ class _Ports:
         return {"status": "pending"}
 
 
-def test_the_whole_turn_offers_the_clip_tool_to_the_model():
+def test_the_whole_turn_orders_the_number_without_the_model():
     """Ход целиком с хостом пути пения, который на эту реплику отвечает пустым путём, как на роботе."""
-    ports = _Ports([Answer(Command(actions=(ToolCall(kn.CHIMERA_TOOL, CALL["args"]),)))])
+    ports = _Ports()
     engine = TurnEngine(Session("personality", owners=OWNERS), ports, system_prompt="Ты робот.",
                         sing=lambda text, recent, playing: "")
     asyncio.run(engine.run(Addressed(HEARD, VOICE)))
-    form = ports.forms[-1]
-    assert form.sing == "" and form.sing_form is kn.SING_FORMS["beatbox"]
-    assert kn.CHIMERA_TOOL in ports.asked[-1]
-    assert not {"generate_music", "request_music", "dj_set"} & set(ports.asked[-1])
+    assert ports.asked == []
+    assert ports.done == [("request_music", {"intent": "melody", "text": HEARD})]

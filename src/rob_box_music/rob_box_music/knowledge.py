@@ -596,6 +596,8 @@ SC_SERVER_RATE_HZ = 16000
 AUDIO_CHANNELS = 2
 #: Края огибающей сгенерированного трека внутри ``sus``, с: (атака, спад) — без щелчка на старте и на конце файла.
 AUDIO_EDGE_S: Tuple[float, float] = (0.02, 1.0)
+#: То же у петли, чей конец ведёт в начало (битбокс под рэп, #5542): края только от щелчка, спада в секунду нет.
+AUDIO_SEAM_S: Tuple[float, float] = (0.003, 0.003)
 #: Темп деки сгенерированного трека без ``bpm_nominal``: 60 — доля равна секунде.
 AUDIO_DEFAULT_BPM = 60
 
@@ -826,6 +828,7 @@ __all__ = [
     "CHANGES_HOOK_HARMONY", "PACK_BREAK_BEATS", "PACK_DRUMS", "PACK_LOOP_BREAKS", "PACK_TEXTURES", "PLAY_SAMPLE_DB", "RENARDO_DRUMS",
     "play_sample_offset_db",
     "APPROACH_MAX_BEATS", "ROOTS", "SAMPLE_CATALOG", "SAMPLE_EDGE_S", "SC_SERVER_RATE_HZ", "AUDIO_CHANNELS", "AUDIO_EDGE_S",
+    "AUDIO_SEAM_S",
     "AUDIO_DEFAULT_BPM", "SAMPLE_GROUPS", "SAMPLE_PACK_DIR",
     "SAMPLE_ROLES", "SCALES",
     "GENRE_EXTRA", "GENRE_FILLER", "GENRE_NOT", "GENRE_TAGS", "SCORE_GENRES", "SEARCH_STOPWORDS",

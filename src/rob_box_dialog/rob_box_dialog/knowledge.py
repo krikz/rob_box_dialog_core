@@ -1480,8 +1480,8 @@ SOUND_UNNAMED: Tuple[str, ...] = (
 #: Открывает группу ``sound`` (рисунки битбокса лежат клипами в поставке Химеры) и семью формы ``beatbox``
 #: (:func:`beatbox_asked`). Слово начинается с «бит» и само открывает группу музыки — срез тулов ею и заполнялся.
 BEATBOX_STEM = "битбокс"
-#: «Существо» поставки Химеры, чьи вызовы — готовые рисунки битбокса (``sound_pack/chimera/profile.json`` монорепо,
-#: каталог тулов: enum ``chimera_perform.creature``). Форма ``beatbox`` сужает перечень до него.
+#: «Существо» поставки Химеры, чьи вызовы — клипы битбокса (``sound_pack/chimera/profile.json`` монорепо, каталог
+#: тулов: enum ``chimera_perform.creature``). Просьбу о битбоксе исполняет ``request_music`` (форма ``beatbox``).
 BEATBOX_CREATURE = "битбокс"
 #: Глаголы, которыми просят битбокс, — точные формы, не основы: «зачитай битбокс», «сделай», «давай», «покажи»,
 #: «умеешь битбокс» (показать — лучший ответ). «Расскажи про битбокс» и «слушал битбокс» этих слов не содержат.
@@ -1503,7 +1503,7 @@ BEATBOX_OBJECT_FORMS: Tuple[str, ...] = ("битбокс", "битбоксом",
 BEATBOX_VERB_FORMS: Tuple[str, ...] = (
     "битбоксни", "битбоксь", "битбоксируй", "побитбоксь", "побитбокси", "забитбоксь", "забитбокси")
 #: Слово прямо перед «битбокс», с которым оно — тема разговора или подложка, а не просьба: «расскажи про битбокс»,
-#: «рэп под битбокс» (подложкой битбокс пока не идёт: рэп читается как раньше).
+#: «рэп под битбокс» (:func:`rob_box_dialog.beatbox_ask.over_beatbox`).
 BEATBOX_NOT_ASKED_AFTER: Tuple[str, ...] = ("про", "о", "об", "обо", "под", "такое", "значит", "слово")
 #: Отказ и стоп в той же реплике: «не надо битбокс», «хватит битбокса», «выключи битбокс».
 BEATBOX_REFUSALS: Tuple[str, ...] = (
@@ -1511,6 +1511,9 @@ BEATBOX_REFUSALS: Tuple[str, ...] = (
     "убери")
 #: Короткая реплика из одного слова «битбокс» и обращения («Робот, битбокс!») — просьба без глагола: столько слов.
 BEATBOX_BARE_WORDS_MAX = 3
+#: То же со сроком: «робот, быстрый битбокс на минуту» — столько слов до «битбокс», а за ним «на» и основа времени.
+BEATBOX_BARE_LEAD_MAX = 2
+BEATBOX_TIME_STEMS: Tuple[str, ...] = ("минут", "секунд", "полминут")
 #: Незнакомый глагол просьбы (rob_box_project#5572, живой ход 12.12 14:19Z: «робот забомби кайфовый битбокс про
 #: себя» — формы хода нет, тула Химеры в срезе нет, робот пообещал и ничего не сыграл). Список точных форм
 #: (:data:`BEATBOX_ASK_VERBS`) всегда отстаёт от живой речи («замути», «сваргань», «бахни»), поэтому слово вплотную
@@ -4704,9 +4707,13 @@ KNOWN_INTENT = "known"
 #: Подложка по ``Performance.backing`` — настроения ``request_music(intent=backing)`` в порядке попыток: отказ
 #: первой — вторая другим настроением (фолбек той же возможности, решение О10), дальше — фраза по причине и чтение
 #: без бита. ``none`` — без подложки. Настроения — ключи ``rob_box_music.knowledge.MOOD_ENERGY`` (держит тест движка).
+#: ``beatbox`` — петля битбокса (rob_box_project#5542): её играет робот из своих записей, а не синт; записи ещё нет —
+#: обычный бит.
+BEATBOX_MOOD = "beatbox"
 PERFORM_BACKING_MOODS: Mapping[str, Tuple[str, ...]] = MappingProxyType({
     "beat": ("groove", "bright"),
     "calm": ("calm", "playful"),
+    "beatbox": (BEATBOX_MOOD, "groove"),
 })
 #: Подложка не ``started`` за столько секунд — отказ ``timeout`` (О10: ожидание старта, без подготовки трека кэша —
 #: подложку собирает код выступления, не подбор; срок остался прежним при росте дедлайна ``action.media``).
@@ -5351,7 +5358,9 @@ ROUTE_NOTE_WORDS_MAX_CHARS = 300
 #: ``nothing_to_say`` - ответ по делу («Нет, спасибо.»), на который нечего добавить: он в записи нужен.
 ROUTE_NOTE_SKIPS_PASSED: Tuple[str, ...] = ("not_addressed", "unclear")
 PERFORM_KINDS: Tuple[str, ...] = ("rap", "song", "tale", "poem")
-PERFORM_BACKINGS: Tuple[str, ...] = ("beat", "calm", "none")
+#: Подложки, которые играет синт: их выбирает модель, когда человек своей не назвал.
+SYNTH_BACKINGS: Tuple[str, ...] = ("beat", "calm")
+PERFORM_BACKINGS: Tuple[str, ...] = (*SYNTH_BACKINGS, "beatbox", "none")
 #: Подложка выступления по виду (решение Шифу 28.10: «на сказку необязательно музыку включать», «на анекдот
 #: тоже», «или стих», «музыку надо включать, когда надо музыку включать — рэпчик, песенка»): ``True`` — у вида бит по
 #: смыслу (песня, рэп), подложку выбирает модель, как раньше; ``False`` — сказка и анекдот (``tale``), стих и счёт как
@@ -5535,8 +5544,11 @@ class SingForm:
 #: (генерация и кэш) — песню делает ``generate_music`` (фразу о старте строит код по исходу тула), петь выступлением
 #: (song/rap) нельзя.
 SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
-    "live": SingForm(closed_tools=("generate_music", "request_music"), needs_perform=True,
-                     backings=tuple(b for b in PERFORM_BACKINGS if b != "none")),
+    "live": SingForm(closed_tools=("generate_music", "request_music"), needs_perform=True, backings=SYNTH_BACKINGS),
+    # «зачитай рэп под битбокс» (rob_box_project#5542): то же, а подложку назвал человек. Играет другая музыка — как у
+    # любой подложки, вопрос «выключить и зачитать?».
+    "live_beatbox": SingForm(closed_tools=("generate_music", "request_music"), needs_perform=True,
+                             backings=("beatbox",)),
     "live_over": SingForm(closed_tools=("generate_music", "request_music"), needs_perform=True, backings=("none",)),
     "generate": SingForm(needs_tool="generate_music",
                          kinds=tuple(k for k in PERFORM_KINDS if k not in SING_PERFORM_KINDS)),
@@ -5548,12 +5560,10 @@ SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
     # поля чужих действий из схемы уходят — готовый клип этим ходом не выбирается.
     # «скажи» / «сыграй» берут действие из :func:`chimera_form_actions`, не из этой строки.
     "chimera": SingForm(needs_tool=CHIMERA_TOOL, needs_perform=False, tool_actions=("sing",)),
-    # «зачитай битбокс» (rob_box_project#5492): готовый рисунок битбокса из поставки Химеры — тот же тул, действие
-    # call, существо сужено до битбокса. Выступления нет (живой 12.12 08:21Z: модель зачитала рэп из букв
-    # «бум, тк, пщщ»), заказ музыки закрыт: «битбокс» начинается с «бит», и срез иначе занят музыкой.
-    "beatbox": SingForm(closed_tools=("generate_music", "request_music", "dj_set"), needs_tool=CHIMERA_TOOL,
-                        tool_actions=("call",), tool_values=(("creature", (BEATBOX_CREATURE,)),),
-                        perform_closed=True),
+    # «зачитай битбокс» (rob_box_project#5492, #5542): номер битбокса поёт движок голосов, заказывает код — модели
+    # выбирать нечего. Выступления нет: живой ход 12.12 08:21Z — модель зачитала рэп из букв «бум, тк, пщщ».
+    "beatbox": SingForm(closed_tools=("generate_music", "dj_set"), needs_tool="request_music", perform_closed=True,
+                        code_args=(("intent", "melody"),)),
     # «зачитай что-нибудь аллигатором» (rob_box_project#5542): голос существа из поставки Химеры — тот же тул,
     # действие call. Существо и его вызовы в перечни ставит ход (:func:`creature_form`): здесь их нет, существо
     # называет реплика. Выступления нет (живой 12.12 08:15Z: модель зачитала рэп про аллигатора), музыка закрыта.
@@ -5617,16 +5627,23 @@ def beatbox_asked(text: str) -> bool:
 
     Слово — :data:`BEATBOX_OBJECT_FORMS` («битбокс», «битбоксом»); «история битбокса» — разговор о нём. Просьба —
     глагол из :data:`BEATBOX_ASK_VERBS` («зачитай битбокс», «давай битбокс», «умеешь битбокс»), глагол от того же
-    слова (:data:`BEATBOX_VERB_FORMS`), короткая реплика без глагола («Робот, битбокс!»,
-    :data:`BEATBOX_BARE_WORDS_MAX`), незнакомый глагол в повелительной форме вплотную к слову («забомби кайфовый
-    битбокс», :func:`_imperative_like`) или требование обещанного («так что будет битбокс или нет», «где битбокс»,
-    :data:`BEATBOX_DEMAND_WORDS`; #5572). Не просьба: вопросительное слово до него («что такое битбокс», «как делать
-    битбокс»), слово темы или подложки прямо перед ним (:data:`BEATBOX_NOT_ASKED_AFTER`), отказ и стоп
-    (:data:`BEATBOX_REFUSALS`). Вейк здесь не снят (таблица вейков — у хоста), поэтому вопрос ищется по всей
-    реплике до слова, а не первым словом. Слова — как у :func:`rob_box_dialog.words.name_tokens`; новой регулярки нет.
+    слова (:data:`BEATBOX_VERB_FORMS`), короткая реплика без глагола («Робот, битбокс!», «быстрый битбокс на минуту»,
+    :func:`_beatbox_bare`), незнакомый глагол в повелительной форме вплотную к слову («забомби кайфовый битбокс»,
+    :func:`_imperative_like`), требование обещанного («так что будет битбокс или нет», «где битбокс»,
+    :data:`BEATBOX_DEMAND_WORDS`; #5572) или бит для чтения самого человека («битбокс под мой рэп»,
+    :func:`rob_box_dialog.beatbox_ask.beat_for_reader`). Не просьба: вопросительное слово до него («что такое
+    битбокс», «как делать битбокс»), подложка под чтение робота («рэп под битбокс»), слово темы прямо перед ним
+    (:data:`BEATBOX_NOT_ASKED_AFTER`), отказ и стоп (:data:`BEATBOX_REFUSALS`). Вейк здесь не снят (таблица вейков —
+    у хоста), поэтому вопрос ищется по всей реплике до слова, а не первым словом. Слова — как у
+    :func:`rob_box_dialog.words.name_tokens`; новой регулярки нет.
     """
+    from rob_box_dialog.beatbox_ask import beat_for_reader, over_beatbox  # noqa: PLC0415 — импортирует knowledge
     from rob_box_dialog.words import name_tokens  # noqa: PLC0415 — words импортирует knowledge: цикл на уровне модуля
 
+    if beat_for_reader(text):
+        return True
+    if over_beatbox(text):
+        return False
     tokens = name_tokens(text or "")
     spots = [i for i, token in enumerate(tokens) if token in BEATBOX_OBJECT_FORMS]
     verbs = any(token in BEATBOX_VERB_FORMS for token in tokens)
@@ -5636,9 +5653,18 @@ def beatbox_asked(text: str) -> bool:
     demanded = bool(set(beside) & set(BEATBOX_DEMAND_WORDS))
     if _beatbox_talk(tokens, spots, demanded):
         return False
-    if verbs or demanded or len(tokens) <= BEATBOX_BARE_WORDS_MAX or set(tokens) & set(BEATBOX_ASK_VERBS):
+    if verbs or demanded or set(tokens) & set(BEATBOX_ASK_VERBS) or _beatbox_bare(tokens, spots[0]):
         return True
     return any(_imperative_like(token) for token in beside)
+
+
+def _beatbox_bare(tokens: Sequence[str], spot: int) -> bool:
+    """Просьба без глагола: «Робот, битбокс!» или со сроком — «робот, быстрый битбокс на минуту»."""
+    if len(tokens) <= BEATBOX_BARE_WORDS_MAX:
+        return True
+    tail = tokens[spot + 1:]
+    return spot <= BEATBOX_BARE_LEAD_MAX and tail[:1] == ("на",) and any(
+        token.startswith(BEATBOX_TIME_STEMS) for token in tail)
 
 
 def _beatbox_talk(tokens: Sequence[str], spots: Sequence[int], demanded: bool = False) -> bool:
@@ -5682,6 +5708,11 @@ def _imperative_like(token: str) -> bool:
     if len(word) < BEATBOX_IMPERATIVE_MIN_CHARS or word in BEATBOX_NOT_VERBS:
         return False
     return word.endswith(BEATBOX_IMPERATIVE_ENDINGS) and not word.endswith(BEATBOX_NOT_IMPERATIVE_ENDINGS)
+
+
+def imperative_verb(token: str) -> bool:
+    """Повелительная форма глагола, а не прилагательное: «забомби», «замути», но не «мой» и «синий»."""
+    return _imperative_like(token) and not token.endswith(INTRO_ADJECTIVE_ENDINGS)
 
 
 def creature_asked(text: str) -> str:
@@ -5774,11 +5805,18 @@ def creature_form(creature: str) -> SingForm:
                     tool_values=(("creature", (creature,)), ("call", calls)), perform_closed=form.perform_closed)
 
 
-def _asked_voice_family(text: str) -> str:
-    """Семья по голосу, которого просят слова реплики: битбокс (:func:`beatbox_asked`) идёт первым, за ним — голос
-    существа Химеры (:func:`creature_asked`); ни того, ни другого — ``""``."""
+def _asked_voice_family(text: str, head: str) -> str:
+    """Семья по голосу, которого просят слова реплики: битбокс (:func:`beatbox_asked`) идёт первым, за ним — битбокс
+    подложкой под чтение робота и голос существа Химеры (:func:`creature_asked`); ничего из этого — ``""``. ``head`` —
+    голова пути: петь на живом решил хост, на пустом это должны сказать слова. У хора свой битбокс: «спой хором
+    нирвану под битбокс» — хор."""
+    from rob_box_dialog.beatbox_ask import over_beatbox, performs_over_beatbox  # noqa: PLC0415 — импортирует knowledge
+    from rob_box_dialog.choir_ask import choir_asked  # noqa: PLC0415 — choir_ask импортирует knowledge
+
     if beatbox_asked(text):
         return "beatbox"
+    if (over_beatbox(text) if head else performs_over_beatbox(text)) and not choir_asked(text):
+        return "live_beatbox"
     return "creature" if creature_asked(text) else ""
 
 
@@ -5792,7 +5830,8 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     «скажи» / «сыграй» (:func:`rob_box_dialog.chimera_offer.verb_action`) — та же семья (#5025): «сыграй» музыкой
     пением не считается, а схема тула без семьи остаётся ``call``. «Покажи химеру» глагола нет — семья пуста.
     Просьба о битбоксе (:func:`beatbox_asked`) на пустом и на живом маршруте — семья ``beatbox`` (#5492): «спой
-    битбокс» хост считает пением, а «зачитай битбокс» — нет, звучать должен один и тот же клип. Генерацию
+    битбокс» хост считает пением, а «зачитай битбокс» — нет, звучать должен один и тот же номер. Битбокс подложкой
+    («зачитай рэп под битбокс», :mod:`rob_box_dialog.beatbox_ask`) — семья ``live_beatbox`` (#5542). Генерацию
     («сгенерируй песню про битбокс») и правку играющего семья не перебивает. Просьба голосом существа Химеры
     (:func:`creature_asked`: «зачитай что-нибудь аллигатором», «спой птицей») на тех же маршрутах — семья
     ``creature`` (#5542); битбокс идёт первым. Просьба спеть хором (:func:`rob_box_dialog.choir_ask.choir_asked`) —
@@ -5807,7 +5846,7 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
         return head
     if head == PLAY_ROUTE:
         return sing_family("", over_music, text) or "piece"
-    voice = _asked_voice_family(text) if head in ("", "live") else ""
+    voice = _asked_voice_family(text, head) if head in ("", "live") else ""
     if voice:
         return voice
     if choir_asked(text):
