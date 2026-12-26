@@ -87,9 +87,18 @@ def test_a_second_request_goes_to_the_model(text):
 
 
 @pytest.mark.parametrize("text", [
-    "спой песню про кота", "порычи аллигатором", "спой хором аллигатором", "расскажи про хор", "какая погода"])
+    "спой песню про кота", "порычи аллигатором", "расскажи про хор", "какая погода"])
 def test_other_forms_are_not_ordered_by_code(text):
     assert code_order(_form(text), _snap()) is None
+
+
+@pytest.mark.parametrize("text", [
+    "робот спой аллигаторам какую нибудь интересную мелодию", "спой калинку птичкой", "зачитай рэпчик хором"])
+def test_a_beast_and_a_choir_rap_are_ordered_by_code(text):
+    """Живые ходы 26.12.2026: на первую просьбу модель прочитала стишок про аллигаторов."""
+    order = code_order(_form(text), _snap())
+    assert [(call.tool, dict(call.args)) for call in order.actions] == [
+        ("request_music", {"intent": "melody", "text": text})]
 
 
 def test_the_order_needs_the_tool_of_the_agent():
