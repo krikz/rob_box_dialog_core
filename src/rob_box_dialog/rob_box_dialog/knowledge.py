@@ -5560,6 +5560,10 @@ SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
     # выступления в таком ходе нет: на «дальше вживую» модель завела бы второй сет.
     "render": SingForm(closed_tools=("generate_music", "request_music", "dj_set"), needs_tool=EDIT_TOOL,
                        perform_closed=True, code_args=(), code_text=""),
+    # «следующий трек», «пропусти эту песню» под сетом (rob_box_project#6949): вся реплика — эта просьба, её прочёл
+    # хост (``rob_box_music.next_track``). Модель отвечала «Переключаюсь.» по снимку и не звала ничего (26.12).
+    "next": SingForm(closed_tools=("generate_music", "request_music", "dj_set"), needs_tool=EDIT_TOOL,
+                     perform_closed=True, code_args=(), code_text=""),
 })
 #: Голова id пути хода «правка играющего» (``edit:<вид>+…``): музыка играет, а реплика её правит («сделай бит
 #: потяжелее», «ускорь», «добавь баса»; кейс Шифу 27.10 посреди рэпа, марафон n504–n506). Решает хост до модели тем же
@@ -5575,6 +5579,10 @@ PLAY_ROUTE = "play"
 #: отдаёт его, когда вся реплика — просьба играть дальше живым кодом, готовыми записями или вперемешку
 #: (``rob_box_music.render_mode.render_route``). Исполняет ``edit_music``: идущий сет меняет источник треков.
 RENDER_ROUTE = "render"
+#: Голова id пути хода «следующий трек» (``next:track``; rob_box_project#6949). Хост отдаёт его, когда идёт сет и вся
+#: реплика — просьба уйти на следующий трек (``rob_box_music.next_track.next_route``). Исполняет ``edit_music``: сет
+#: ставит следующий трек на ближайшую фразу, не дожидаясь конца играющего.
+NEXT_ROUTE = "next"
 #: Нарушение формы пути пения: подробность — что именно, допустимое — из :class:`SingForm`.
 VIOLATION_SING_ROUTE = "sing_route"
 
@@ -5763,7 +5771,8 @@ def _asked_voice_family(text: str) -> str:
 def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     """Путь пения по id кандидата: ``live:*`` — ``live`` (музыка уже играет, ``over_music`` — ``live_over``); правка
     играющего ``edit:*`` (:data:`EDIT_ROUTE`) — ``edit``; «чем играть» ``render:*`` (:data:`RENDER_ROUTE`) —
-    ``render``; иной непустой (``generate:*``, ``cache:*``) — ``generate``;
+    ``render``; «следующий трек» ``next:*`` (:data:`NEXT_ROUTE`) — ``next``; иной непустой (``generate:*``,
+    ``cache:*``) — ``generate``;
     «» — не пение. Живое пение, в реплике которого названа Химера (:func:`chimera_named`), — семья ``chimera``:
     форма требует ``chimera_perform``, а не ``perform`` (#5074). Пустой маршрут с тем же стеблем и глаголом
     «скажи» / «сыграй» (:func:`rob_box_dialog.chimera_offer.verb_action`) — та же семья (#5025): «сыграй» музыкой
@@ -5780,7 +5789,7 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     from rob_box_dialog.choir_ask import choir_asked  # noqa: PLC0415 — choir_ask импортирует knowledge
 
     head = (route or "").split(":", 1)[0]
-    if head in (EDIT_ROUTE, RENDER_ROUTE):
+    if head in (EDIT_ROUTE, RENDER_ROUTE, NEXT_ROUTE):
         return head
     if head == PLAY_ROUTE:
         return sing_family("", over_music, text) or "piece"

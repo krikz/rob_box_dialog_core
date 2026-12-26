@@ -660,7 +660,8 @@ def trips_offered(turn: "_Turn", snapshot: SessionSnapshot) -> bool:
 #: (``live:song``, ``generate:robot_song:V6``; «» — не пение). Строит ``rob_box_music.source.choose_sing``; не пение, а
 #: правка играющей музыки — ``edit:<вид>+…`` (``rob_box_music.track_edit.edit_route``, ``knowledge.EDIT_ROUTE``),
 #: заказ пьесы, которую робот знает по имени, — ``play:named`` (``knowledge.PLAY_ROUTE``, #3609), просьба играть
-#: дальше вживую или готовым — ``render:<режим>`` (``knowledge.RENDER_ROUTE``, #6949).
+#: дальше вживую или готовым — ``render:<режим>`` (``knowledge.RENDER_ROUTE``, #6949), следующий трек сета —
+#: ``next:track`` (``knowledge.NEXT_ROUTE``, #6949).
 #: Хост с параметром ``voiced`` получает и то, назван ли в реплике голос реестра (``tools_view.voice_named``: «спой
 #: голосом Алисы» — только живое), с параметром ``in_set`` - идёт ли сет (``SessionSnapshot.set_playing``).
 SingRouter = Callable[..., str]

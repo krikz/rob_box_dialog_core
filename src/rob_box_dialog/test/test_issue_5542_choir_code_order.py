@@ -101,11 +101,11 @@ def test_the_order_needs_the_tool_of_the_agent():
     assert code_order(form, _snap(owners=silent)) is None
 
 
-def test_only_the_choir_a_known_piece_and_the_render_mode_are_ordered_by_code():
+def test_only_the_choir_a_known_piece_and_the_words_about_a_set_are_ordered_by_code():
     """``piece`` - «сыграй калинку», пьеса из библиотек робота (rob_box_project#3609), ``render`` - «дальше
-    вживую» (rob_box_project#6949)."""
+    вживую», ``next`` - «следующий трек» (rob_box_project#6949)."""
     by_code = {name: form for name, form in kn.SING_FORMS.items() if form.code_args is not None}
-    assert set(by_code) == {"choir", "piece", "render"}
+    assert set(by_code) == {"choir", "piece", "render", "next"}
     assert all(form.needs_tool for form in by_code.values())
 
 
