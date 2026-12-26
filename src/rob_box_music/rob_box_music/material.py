@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from . import knowledge as kn
-from .model import Key, PitchEvent
+from .model import STEPS_PER_BAR, Key, PitchEvent
 
 SCHEMA_VERSION = 1
 #: Качества аккордов материала (ADR-0154 §3.1); ``degree`` — ступень диатонического аккорда в ``key`` или None.
@@ -135,6 +135,13 @@ def license_usable(license: object) -> bool:
 def bar_beats(meter: Tuple[int, int]) -> float:
     """Длина такта размера ``meter`` в четвертях."""
     return meter[0] * 4 / meter[1]
+
+
+def song_meter(meter: Tuple[int, int]) -> bool:
+    """Песня (``arrange.song``) играет размер ``meter``: единица такта — целое число 16-х, на них стоят её ударные.
+    В 4/4 она размер не переводит, в отличие от сета (:func:`meter_map`)."""
+    units, note = meter
+    return units > 0 and note > 0 and STEPS_PER_BAR % note == 0
 
 
 def _interp(knots: Sequence[Tuple[float, float]], x: float) -> float:
@@ -461,4 +468,4 @@ def from_json(text: str) -> ScoreMaterial:
 __all__ = ["BPM_RANGE", "CHORD_QUALITIES", "ChordSpan", "DYNAMICS", "MaterialError", "MaterialStats", "MeterMap",
            "PHRASE_RELATIONS", "PartVoice", "Phrase", "SCHEMA_VERSION", "SECTION_ORIGINS", "SUNG_MARKS",
            "ScoreMaterial", "ScoreSection", "SungPart", "bar_beats", "from_dict", "from_json", "license_usable",
-           "meter_map", "meter_pending", "to_dict", "to_json", "validate_material"]
+           "meter_map", "meter_pending", "song_meter", "to_dict", "to_json", "validate_material"]

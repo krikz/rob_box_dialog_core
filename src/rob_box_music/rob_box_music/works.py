@@ -34,7 +34,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from .knowledge import (CATEGORY_ARTISTS, DEFAULT_HOOKS, EMPTY_TITLES, KEY_MODE_STEMS, KEY_NOTE_WORDS,
                         KEY_SIGN_WORDS, KEY_TITLE_MODES, KNOWN_VIEWS_FLOOR, KNOWN_VIEWS_FULL, LICENSE_STOP_LIST,
                         PIECE_LONG_BEATS, ROOTS, TAG_WORK_TYPE, THEMES, TITLE_EXACT, TITLE_PARTIAL)
-from .material import ScoreMaterial, license_usable, meter_map
+from .material import ScoreMaterial, license_usable, song_meter
 from .rtttl import consensus_order
 
 FACT_SOURCES = ("rtttl", "pdmx", "derived", "manual", "wikidata", "mb")
@@ -901,10 +901,10 @@ def form_beats(bars: Optional[int], meter: Any) -> float:
 
 
 def meter_fit(meter: Any) -> float:
-    """Признак ``fit`` партитуры: 1.0 — размер переводится в 4/4 (``material.meter_map``, тот же, что у
-    ``song.score_song``), иначе 0 — песня из неё не сложится (#3577: на «сыграй Баха» первыми стояли «Jesu Joy» и
-    «Goldberg» в 3/4 и тратили перебор)."""
-    return 1.0 if meter_map(_meter(meter)) is not None else 0.0
+    """Признак ``fit`` партитуры: 1.0 — размер играется песней (``material.song_meter``, то же правило, что у
+    ``song.score_song``), иначе 0 — песня из неё не сложится. Пока песня играла только 4/4, здесь отпадали все вальсы и
+    всё на 6/8 — треть каталога (#3577, #3609)."""
+    return 1.0 if song_meter(_meter(meter)) else 0.0
 
 
 def long_form(beats: float, limit: int = PIECE_LONG_BEATS) -> float:

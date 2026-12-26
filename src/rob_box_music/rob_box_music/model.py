@@ -56,6 +56,9 @@ class Form:
     sections: Tuple[Section, ...]
     #: ``club`` — клубная форма (32/48/64 такта, outro); ``song`` — classic: мелодия целиком по куплетам (PR-11).
     kind: str = kn.FORM_CLUB
+    #: Такт, который слышит человек, в долях: у вальса 3 (``arrange.song_meter``). Такты модели остаются по 4 доли.
+    #: Вне ``repr``, как ``PitchEvent.lpf``: форма на 4/4 выглядит как раньше.
+    bar_beats: float = field(default=float(BEATS_PER_BAR), repr=False)
 
     @property
     def song(self) -> bool:
