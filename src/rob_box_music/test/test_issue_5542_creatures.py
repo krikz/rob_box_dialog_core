@@ -5,7 +5,7 @@ import json
 import pytest
 
 from rob_box_music.arrange.choir import DUM, LA, OOH, Beat, ChoirPlan, ChoirSong, Clip, Sound, Voice
-from rob_box_music.arrange.creatures import CREATURES, ZOO, led_by, with_guest
+from rob_box_music.arrange.creatures import CREATURES, SOLO_DB, ZOO, led_by, with_guest
 from rob_box_music.render.chimera import VOICE_LEAD_S, clip_job
 from rob_box_music.render.creatures import TRUNK_HZ, creature_score, hertz, recorded
 
@@ -48,6 +48,7 @@ def test_creature_takes_every_solo_in_its_own_range_and_the_doubles_leave(creatu
         if voice.clip.body == creature:
             assert all(kind.low <= note[0] <= kind.high for note in voice.clip.notes)
     solo = next(voice for voice in made.voices if voice.name == "loud1_solo")
+    assert solo.level_db == SOLO_DB + kind.level_db  # в плане солист тише
     assert [(note[0] - TUNE[0][0]) % 12 for note in solo.clip.notes] == [(note[0] - TUNE[0][0]) % 12 for note in TUNE]
 
 

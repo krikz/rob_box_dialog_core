@@ -20,6 +20,8 @@ ZOO = "zoo"
 #: Голос повторяет солиста, если у них общая хотя бы такая доля нот — и его, и солиста, пока голос звучит. При звере
 #: он лишний.
 SAME_RHYTHM = 0.7
+#: Солист-зверь не тише этого, дБ: в песне без слов солисты-люди поют вровень с хором, а его просили услышать.
+SOLO_DB = 5.0
 #: Гостю отдают место, где мелодии хотя бы столько нот; вступление он ведёт громче голосов на столько дБ.
 GUEST_NOTES, GUEST_DB = 4, 3.0
 
@@ -54,7 +56,8 @@ def led_by(plan: ChoirPlan, creature: str) -> ChoirPlan:
         role = _role(voice, leads)
         singer = _ZOO_CAST.get(role) if creature == ZOO else creature if role == "lead" else None
         if singer:
-            voices.append(sung_by_creature(voice, singer))
+            loud = max(voice.level_db, SOLO_DB) if role == "lead" else voice.level_db
+            voices.append(sung_by_creature(replace(voice, level_db=loud), singer))
         elif role != "second" and not (role == "bass" and creature != ZOO and CREATURES[creature].bass):
             voices.append(voice)
     return replace(plan, voices=tuple(voices), under_lead=())
