@@ -175,7 +175,7 @@ def test_expression_duration_reaches_the_done_plan_and_the_face_scene():
     done = ports.faces[0][1]
     assert done.duration_s == 8.0 and done.face.duration_s == 8.0
     plan = _done_plan(done)
-    assert (plan.emotion, plan.ttl_ms, plan.face["duration_s"]) == ("sleep", 8000, 8.0)
+    assert (plan.emotion, plan.ttl_ms, plan.face["duration_s"]) == ("sleepy", 8000, 8.0)
 
 
 def test_model_duration_below_the_floor_is_raised_to_it():

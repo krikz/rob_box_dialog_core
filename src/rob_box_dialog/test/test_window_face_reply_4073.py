@@ -102,7 +102,7 @@ def test_heard_backlog_turn_is_answered_after_all_heard_lines():
 
 @pytest.mark.parametrize("expression, want", [
     (SAD, "sad"),
-    (Expression(emotion="sleepy"), "sleep"),                          # имя сцены лица, как её видит face_node
+    (Expression(emotion="love"), "in_love"),                         # имя сцены лица, как её видит face_node
     (Expression(emotion="neutral", gesture="wink"), "wink"),
     (Expression(emotion="happy", gesture="wink"), "happy, wink"),
     (Expression(emotion="victory", gesture="victory"), "victory"),     # эмоция и жест с одним именем - один раз
