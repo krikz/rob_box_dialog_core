@@ -1335,6 +1335,15 @@ WAKE_SLIP_POLITE: Tuple[str, ...] = ("пожалуйста", "немного", "
 #: (:data:`WAKE_SLIP_TOPIC_STEMS`), слово правки (:data:`WAKE_SLIP_TWEAK_STEMS`), громкость или «бас»
 #: (:data:`MUSIC_AMBIGUOUS_WORDS`).
 WAKE_SLIP_DO_LEADS: Tuple[str, ...] = ("добавь", "добавьте", "сделай", "сделайте")
+#: «Следующий трек», «переключи песню» (rob_box_project#6949) говорят поверх музыки - там же, где искажается вейк. Будит
+#: под музыкой, когда названа вещь (:data:`WAKE_SLIP_TRACK_STEMS`): сразу за «следующий» («роботы следующего поколения» -
+#: рассказ), у глагола - в ближайших :data:`WAKE_SLIP_SWITCH_WINDOW` словах («переключи на следующий трек»). Формы - те, что
+#: просят: «пропускают», «сменили» - рассказ. «Поставь другую песню» открывают :data:`WAKE_SLIP_COMMAND_LEADS`.
+WAKE_SLIP_NEXT_LEADS: Tuple[str, ...] = ("следующий", "следующую", "следующая", "другой", "другую")
+WAKE_SLIP_SWITCH_LEADS: Tuple[str, ...] = (
+    "переключи", "переключай", "пропусти", "пропускай", "скипни", "скипай", "смени", "меняй", "поменяй")
+WAKE_SLIP_TRACK_STEMS: Tuple[str, ...] = ("трек", "трэк", "песн", "песен", "композиц", "мелоди")
+WAKE_SLIP_SWITCH_WINDOW = 3
 #: «Выключи/отключи музыку» - просьба погасить, но не стоп-слово Tier-1 (``STOP_WORDS`` их не знает: «выключи свет» не
 #: стоп). Точные формы (не основы): «выключается» - рассказ. Сверка после ё → е.
 MUSIC_OFF_WORDS: Tuple[str, ...] = (
@@ -1393,7 +1402,8 @@ WAKE_SLIP_STOP_WINDOW = 3
 #: если фраза на ней кончается или сразу дальше знак «про музыку»; существительное («темп», «бас») - только перед
 #: словом правки («темп побыстрее», «бас потише»); «ещё» - не решает само, дальше те же ворота правки («ещё быстрее» -
 #: просьба, «ещё быстрее нас считают» и «ещё громче всех» - нет, как без «ещё»); «добавь/сделай» - со знаком «про
-#: музыку» в ближайших словах; стоп-слово (:data:`WAKE_SLIP_STOP_FORMS`) - первым или в ближайших
+#: музыку» в ближайших словах; «следующий», «переключи» - с «треком» или «песней» рядом; стоп-слово
+#: (:data:`WAKE_SLIP_STOP_FORMS`) - первым или в ближайших
 #: :data:`WAKE_SLIP_STOP_WINDOW` словах после любого первого («роботы пере музыку выключай»).
 WAKE_SLIP_GATES: Tuple[SlipGate, ...] = (
     SlipGate(WAKE_SLIP_COMMAND_LEADS),
@@ -1410,6 +1420,10 @@ WAKE_SLIP_GATES: Tuple[SlipGate, ...] = (
     SlipGate(WAKE_SLIP_MORE_LEADS, under_music=True, prefix=True),
     SlipGate(WAKE_SLIP_DO_LEADS, MUSIC_AMBIGUOUS_WORDS, WAKE_SLIP_TOPIC_STEMS + WAKE_SLIP_TWEAK_STEMS + VOLUME_NOUN_STEMS,
              under_music=True),
+    # следующий трек под музыкой (rob_box_project#6949): «роботы следующий трек», «роботы пропусти эту песню»
+    SlipGate(WAKE_SLIP_NEXT_LEADS, stems=WAKE_SLIP_TRACK_STEMS, under_music=True, reach=REACH_NEXT),
+    SlipGate(WAKE_SLIP_SWITCH_LEADS, ("музыку",), WAKE_SLIP_TRACK_STEMS, under_music=True,
+             window=WAKE_SLIP_SWITCH_WINDOW),
     # стоп под музыкой (n812): стоп-слово первым («роботы выключай музыку») либо в ближайших словах после любого первого
     # («роботы пере музыку выключай»); без музыки стоп-слова вне ворот 1 - не к роботу
     SlipGate(WAKE_SLIP_STOP_FORMS, under_music=True),
