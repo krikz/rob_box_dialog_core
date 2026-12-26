@@ -143,7 +143,8 @@ DEFAULT_HEALTH_TTL_S: float = 300.0
 #: turn per 5 minutes of live talk waited for ``/user/balance`` - up to its whole 5 s timeout on a slow network (first
 #: turn after rollout #99: ``ConnectTimeout`` after 5.1 s). A probe that is not done by then finishes in the
 #: background and stores its verdict in the cache; the call treats the provider as unchecked (zero balance is then
-#: caught by its own quota answer, ``_handle_failure``, as before).
+#: caught by its own quota answer, ``_handle_failure``, as before). A provider whose last verdict was good is not waited
+#: for at all: talk to the robot comes with pauses, and every first question after five quiet minutes paid this wait.
 PROBE_WAIT_S: float = 0.3
 
 #: Shorter TTL for *transient* failures (burst 429 / timeout) that are
@@ -960,9 +961,11 @@ async def _probe_briefly(wrapper: HealthAwareFallbackLLM, name: str) -> None:
     """Balance probe of ``name`` (:meth:`HealthAwareFallbackLLM._probe`) for a call, but no longer than
     ``probe_wait_s`` (:data:`PROBE_WAIT_S`, rob_box_project#6336): a probe that is not done by then keeps running in the
     background and stores its verdict in the cache - the next call sees it; this call goes on with the provider
-    unchecked. One probe per provider at a time: a call while it runs waits for the same probe. A probe is started only
-    when it would run at all (a checker exists and the record is ``UNKNOWN``). A module function, not a method: the
-    wrapper class stays within ``class_budget``."""
+    unchecked. The last verdict was good and has only expired - the probe runs beside the call, nobody waits: money runs
+    out rarely, and then the provider says so itself. The wait stays for the first call after a start and for a provider
+    that was unavailable. One probe per provider at a time: a call while it runs waits for the same probe. A probe is
+    started only when it would run at all (a checker exists and the record is ``UNKNOWN``). A module function, not a
+    method: the wrapper class stays within ``class_budget``."""
     task = wrapper._probing.get(name)
     if task is None:
         if name not in wrapper._checkers or wrapper._cache.status(name) != ProviderStatus.UNKNOWN:
@@ -970,6 +973,8 @@ async def _probe_briefly(wrapper: HealthAwareFallbackLLM, name: str) -> None:
         task = asyncio.ensure_future(wrapper._probe(name))
         wrapper._probing[name] = task
         task.add_done_callback(lambda done: _probe_done(wrapper, name, done))
+    if wrapper._cache.get(name).status == ProviderStatus.HEALTHY:
+        return
     await asyncio.wait({task}, timeout=wrapper._probe_wait_s)
     if not task.done():
         wrapper._log.info(
