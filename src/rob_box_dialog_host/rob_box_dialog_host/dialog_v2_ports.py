@@ -329,15 +329,16 @@ class V2Ports:
                       f"face={'llm' if plan.face else '-'}{held} turn={turn_id}")
         self._express(turn_id, epoch, plan, show_queue(stage, expression))
 
-    def show(self, turn_id: str, epoch: int, expression: Expression) -> None:
-        """Лицо команды без стадии хода (пульт агента чата, #4040, ``dialog_node.RobotRemote``): сцена и очередь пачки
+    def show(self, turn_id: str, epoch: int, expression: Expression, whose: str = "пульта чата") -> None:
+        """Лицо без стадии хода: команда с пульта агента чата (#4040, ``dialog_node.RobotRemote``) и пауза вереницы
+        (``turn.pause_face``, ADR-0165 §9.5) — ``whose``, чьё лицо, словом для журнала. Сцена и очередь пачки
         ``play_animation`` — как на итоге ``done`` (:func:`show_plan`), но ``TurnEvent`` нет: хода у робота нет, кольцо
         и метрики хода не трогаются. Недопоказанную очередь прошлого хода снимает, как любая новая стадия. Строка лога
         своя (``лицо пульта``): разбор марафона считает «лицо команды на done» ответом хода Личности."""
         self._drop_queue("show", turn_id)
         plan = show_plan(expression)
         if plan is not None:
-            self._log(f"🎭 [turn-v2] лицо пульта чата: emotion={plan.emotion} gesture={plan.gesture or '-'} "
+            self._log(f"🎭 [turn-v2] лицо {whose}: emotion={plan.emotion} gesture={plan.gesture or '-'} "
                       f"face={'llm' if plan.face else '-'} ttl_ms={plan.ttl_ms} turn={turn_id}")
         self._express(turn_id, epoch, plan, show_queue("done", expression))
 

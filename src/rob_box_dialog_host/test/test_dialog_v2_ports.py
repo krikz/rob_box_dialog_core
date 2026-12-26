@@ -4,6 +4,8 @@ from types import SimpleNamespace
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import ToolCall
 from rob_box_dialog.session import Session
+from rob_box_dialog.turn import Shown
+from rob_box_dialog_host import dialog_v2_ports
 from rob_box_dialog_host.dialog_v2_ports import V2Ports
 
 
@@ -22,6 +24,19 @@ def test_answer_perform_forwards_the_answer_to_its_owner():
 
     assert ports.answer_perform(True) is True
     assert performer.answers == [True]
+
+
+def test_face_of_a_pause_goes_to_the_robot_and_is_named_in_the_log(monkeypatch):
+    """Лицо паузы вереницы (ADR-0165 §9.5) - полный цикл сцены, без звонка «готово»; в журнале видно, чьё оно."""
+    sent, log = [], []
+    monkeypatch.setattr(dialog_v2_ports.expression_client, "express", lambda node, **fields: sent.append(fields))
+    ports = V2Ports(None, None, None, None, log=log.append)
+
+    ports.show("t1", 3, Shown(emotion="wink", duration_s=kn.CHAIN_PAUSE_FACE_S), whose="вереницы")
+
+    [face] = sent
+    assert (face["emotion"], face["earcon"], face["ttl_ms"]) == ("wink", "", int(kn.CHAIN_PAUSE_FACE_S * 1000))
+    assert "лицо вереницы: emotion=wink" in log[0]
 
 
 class _SingleProvider:

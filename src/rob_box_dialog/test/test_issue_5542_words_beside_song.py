@@ -439,11 +439,12 @@ def test_one_filler_while_the_model_thinks(monkeypatch):
 
 def test_a_filler_while_the_song_is_on_its_way(monkeypatch):
     """Слова уже сказаны, а песня долго не начинается: тишину закрывает фраза ожидания, как у обычного заказа."""
-    monkeypatch.setattr(kn, "PROGRESS_AFTER_S", 0.05)
+    monkeypatch.setattr(kn, "PROGRESS_AFTER_S", 0.5)  # на занятой машине и заготовка ответа идёт десятки миллисекунд
 
     class _LongWay(_Ports):
         async def execute(self, actions, snapshot, turn_id):
-            await asyncio.sleep(0.2)
+            while len(self.said) < 2:  # песня в пути, пока не прозвучит фраза ожидания
+                await asyncio.sleep(0.01)
             return await super().execute(actions, snapshot, turn_id)
 
     ports = _LongWay(_greets())

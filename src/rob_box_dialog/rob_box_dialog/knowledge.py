@@ -4975,15 +4975,20 @@ CHAIN_TASKS: Mapping[str, ChainTask] = MappingProxyType({
 class ChainVerb:
     """Ключи фраз шагов одного глагола (``phrases/ru.yaml``, слот ``{items}`` — имена шагов словами аргументов):
     ``plan`` — фраза плана кода, до события («Удаляю: хил-один, хил-два.»; утверждать сделанное ей нельзя — тест
-    ``done_claims``); ``did`` — сделанные шаги в итоге; ``missed`` — не сделанные, причину говорит фраза владельца."""
+    ``done_claims``); ``did`` — сделанные шаги в итоге; ``missed`` — не сделанные, причину говорит фраза владельца.
+    По ходу вереницы (ADR-0165 §9.5): ``next`` — какой шаг идёт теперь, ``still`` — долгий шаг ещё идёт; пусто —
+    шаг не долгий, говорить о нём нечего."""
 
     plan: str
     did: str
     missed: str
+    next: str = "chain.next.generic"
+    still: str = ""
 
 
-def _chain_verb(name: str) -> ChainVerb:
-    return ChainVerb(f"chain.plan.{name}", f"chain.did.{name}", f"chain.missed.{name}")
+def _chain_verb(name: str, **along: str) -> ChainVerb:
+    return ChainVerb(f"chain.plan.{name}", f"chain.did.{name}", f"chain.missed.{name}",
+                     **{field: f"chain.{field}.{key}" for field, key in along.items()})
 
 
 #: Глагол шага, у которого своего в :data:`CHAIN_VERBS` нет.
@@ -4997,13 +5002,13 @@ CHAIN_VERBS: Mapping[str, ChainVerb] = MappingProxyType({
     "delete_map": _CHAIN_DELETE,
     "save_waypoint": _CHAIN_SAVE,
     "memory_save": _CHAIN_SAVE,
-    "navigate_to_waypoint": _chain_verb("trip"),
+    "navigate_to_waypoint": _chain_verb("trip", next="trip", still="trip"),
     # подъезд к человеку (rob_box_project#6035): «Готово. Подъехал: Маша.», а не «Сделал: Маша.»
-    APPROACH_TOOL: _chain_verb("approach"),
+    APPROACH_TOOL: _chain_verb("approach", still="approach"),
     # поиск знакомого кончается подъездом к нему (rob_box_project#6151): «Готово. Подъехал: Максим.»
-    FIND_TOOL: _chain_verb("approach"),
+    FIND_TOOL: _chain_verb("approach", still="find"),
     # предмет карты (rob_box_project#4369): «Готово. Подъехал: Барсик.», «Запомнил: Барсик.»
-    MAP_ITEM_TRIP_TOOL: _chain_verb("approach"),
+    MAP_ITEM_TRIP_TOOL: _chain_verb("approach", still="approach"),
     MAP_ITEM_NAME_TOOL: _CHAIN_SAVE,
     "request_music": _chain_verb("music"),
     # озвучка на точках маршрута из чата (rob_box_project#3868): «Скажу вслух: Купите слона!», а не «Делаю: …»
@@ -5021,13 +5026,27 @@ CHAIN_MOTION_FAILED_PHRASE = "chain.motion_failed"
 CHAIN_TOO_LONG_PHRASE = "chain.too_long"
 #: Фразы с именами шагов (слот ``{items}``); остальные фразы вереницы слотов не имеют.
 CHAIN_ITEM_PHRASES: Tuple[str, ...] = tuple(dict.fromkeys((
-    *(key for verb in (CHAIN_VERB_DEFAULT, *CHAIN_VERBS.values()) for key in (verb.plan, verb.did, verb.missed)),
+    *(key for verb in (CHAIN_VERB_DEFAULT, *CHAIN_VERBS.values())
+      for key in (verb.plan, verb.did, verb.missed, verb.next, verb.still) if key),
     CHAIN_SKIPPED_PHRASE, CHAIN_MOTION_FAILED_PHRASE,
 )))
 CHAIN_PHRASES: Tuple[str, ...] = (
     *CHAIN_ITEM_PHRASES, CHAIN_DONE_PHRASE, CHAIN_STOPPED_PHRASE, CHAIN_TIMEOUT_PHRASE, CHAIN_TOO_LONG_PHRASE,
 )
 PHRASE_KEYS = PHRASE_KEYS + CHAIN_PHRASES
+#: По ходу вереницы робот не молчит (ADR-0165 §9.5; слово владельца 05.11.2026 09:17Z: «коротко комментирует по ходу и
+#: показывает анимации», В8 - «прикинуть, чтоб не было неловкой паузы»). Когда говорить, решает время тишины, а не число
+#: шагов (``chain_company``). Молчит дольше :data:`CHAIN_AWKWARD_PAUSE_S` - код говорит новое (что сделано и какой шаг
+#: идёт), а нового нет - показывает лицо из :data:`CHAIN_PAUSE_FACES`; на долгой дороге «Ещё еду: …» - после
+#: :data:`CHAIN_COMMENT_EVERY_S` тишины. Оба числа стартовые: на роботе не слушали.
+CHAIN_AWKWARD_PAUSE_S = 5.0
+CHAIN_COMMENT_EVERY_S = 20.0
+#: Шаг, с которым сопровождение вереницы меряет тишину.
+CHAIN_COMPANY_POLL_S = 0.5
+#: Лица паузы по кругу (сцены ``face_node``) и сколько держится каждое - полный цикл сцены: подмигивает она один раз за
+#: пять секунд. Они только о настроении: «победа» и «удивление» говорили бы о том, чего не было.
+CHAIN_PAUSE_FACES: Tuple[str, ...] = ("wink", "happy")
+CHAIN_PAUSE_FACE_S = 5.0
 #: Имя шага во фразах вереницы - строковый аргумент не длиннее стольких знаков (имя точки, слова запроса); длиннее
 #: (текст озвучки целиком) - не имя: шаг называет слово класса :data:`CHAIN_CLASS_NOUNS`.
 CHAIN_LABEL_MAX_CHARS = 40
