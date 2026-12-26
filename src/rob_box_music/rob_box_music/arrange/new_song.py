@@ -63,7 +63,8 @@ def new_form(text: SongText, syllables: Mapping[str, Sequence[Mapping[str, Any]]
     second = _sung_lines(text.second, syllables, chords["verse"], chance, like=[line.steps for line in verse])
     verse_tune = tune(verse, VERSE, chance)
     chorus_tune = tune(chorus, CHORUS, chance)
-    second_tune = tune(second, VERSE, chance, [dict(zip(line.steps, row)) for line, row in zip(verse, verse_tune)])
+    kept = [dict(zip(line.steps, row)) for line, row in zip(verse, verse_tune)]
+    second_tune = tune(second, VERSE, chance, [kept[at % len(kept)] for at in range(len(second))])
     top = max(semitones(degree, 0, text.mood) for row in chorus_tune for degree in row)
     tonic = _TOP - RAISE - top
     low, high = _BPM[text.pace]
@@ -91,14 +92,16 @@ def pieces(verse: Part, opening: Part, second: Part, chorus: Part, tag: Part) ->
 
 def _sung_lines(lines: Sequence[str], syllables: Mapping[str, Sequence[Mapping[str, Any]]], chords: Sequence[int],
                 chance: random.Random, like: Sequence[Sequence[int]] = ()) -> List[SungLine]:
-    """Строки куска с ритмом: похожи на строки прошлого куплета, без него — на свою первую."""
+    """Строки куска с ритмом: похожи на строки прошлого куплета, без него — на свою первую. Строк больше, чем в куплете
+    (рэп, :mod:`.given_words`), — его гармония и напев идут по кругу."""
     out: List[SungLine] = []
     bars = COMMON.bars
     for index, line in enumerate(lines):
         sung = syllables_of(syllables[line])
-        model = like[index] if index < len(like) else out[0].steps if out else ()
+        model = like[index % len(like)] if like else out[0].steps if out else ()
         steps = line_steps(sung, COMMON, chance, model, after=out[-1].steps if out else ())
-        out.append(SungLine(sung, steps, tuple(chords[index * bars:(index + 1) * bars]), COMMON))
+        first = index * bars % len(chords)
+        out.append(SungLine(sung, steps, tuple(chords[first:first + bars]), COMMON))
     return out
 
 

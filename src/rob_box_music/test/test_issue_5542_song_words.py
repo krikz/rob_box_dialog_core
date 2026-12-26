@@ -9,9 +9,9 @@ import json
 import pytest
 
 from rob_box_music.arrange.new_song import SongText
-from rob_box_music.arrange.song_words import (DACTYL, EDITOR_SCHEMA, FEET, SONG_COPIES, SONG_SCHEMA, STRESS_SCHEMA,
-                                              TROCHEE, clean_line, line_cost, read_song, rhyme_cost, song_cost,
-                                              stressed, write_song)
+from rob_box_music.arrange.song_words import (DACTYL, EDITOR_SCHEMA, FEET, GIVEN_CHARS, SONG_COPIES, SONG_SCHEMA,
+                                              STRESS_SCHEMA, TROCHEE, clean_line, line_cost, read_song, rhyme_cost,
+                                              song_cost, stressed, write_song)
 
 GOOD = {
     "title": "Утренний автобус", "mood": "major", "pace": "fast",
@@ -165,6 +165,19 @@ def test_a_stress_forced_by_the_metre_is_found_out():
     forced = {**GOOD, "title": "Петух", "verse": ["Пе́тух пе́сню нам пропе́л", "Он на кры́ше посиде́л", *GOOD["verse"][2:]]}
     ask, _asked = _answers([forced, GOOD], stresses=[{"words": ["пету́х"]}, None], order={"order": [1, 2]})
     assert write_song(ask, "песню").title == "Утренний автобус"
+
+
+def test_a_ready_text_is_put_into_verse_and_not_replaced():
+    """«Хором спой эту песню» после рэпа: прочитанное уходит и поэтам, и редактору."""
+    rap = "Паяльник греется, припой течёт, " * 200
+    ask, asked = _answers([GOOD])
+    assert write_song(ask, "спой хором эту песню", given=rap) is not None
+    poets, checks = asked
+    for question in (*poets, checks[-1]):
+        assert rap[:100] in question.user and len(question.user) < GIVEN_CHARS + 1000
+    ask, asked = _answers([GOOD])
+    write_song(ask, "спой хором", given=" ")
+    assert "Переложи" not in asked[0][0].user
 
 
 def test_without_a_model_there_is_no_song():
