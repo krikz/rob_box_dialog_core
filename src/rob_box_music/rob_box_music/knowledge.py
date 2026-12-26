@@ -2829,6 +2829,12 @@ SONG_DRUM_SYMBOLS: Mapping[str, str] = {"X": "kick", "o": "clap", "-": "hats"}
 #: порядок голосов ``Style.arp_order``) и басовый голос автора; рисунок ударных (символы :data:`SONG_DRUM_SYMBOLS`)
 #: и темп материала без метки — отсюда.
 SONG_SCORE_VERSE_BARS = 8
+#: Средние куплеты длинной пьесы идут волной — номера строк ``SONG_VERSES[3]``: ударные входят, полный состав, снова
+#: без клэпа, тема одна с пэдом и басом — и сначала. Раньше все они шли одним составом: у пьес длиннее четырёх куплетов
+#: он держался две минуты подряд, теперь — полминуты (медиана по 90 пьесам). Ступень — не меньше
+#: :data:`SONG_WAVE_BEATS` долей: куплет на 3/8 — всего двенадцать.
+SONG_WAVE: Tuple[int, ...] = (1, 2, 1, 0)
+SONG_WAVE_BEATS = 24
 SONG_SCORE_DRUMS = "X...o...X...o..."
 SONG_SCORE_HATS = "-.-.-.-.-.-.-.-."
 SONG_SCORE_BPM = 100
@@ -2846,6 +2852,7 @@ __all__ += [
     "FORM_CLUB", "FORM_SONG", "SONG_DRUM_SYMBOLS", "SONG_KEY_FIT_MIN", "SONG_MAX_BARS", "SONG_REGISTERS",
     "SONG_METER_BPM", "SONG_SCORE_BPM", "SONG_SCORE_DRUMS", "SONG_SCORE_PAD", "SONG_SCORE_HATS", "SONG_SCORE_VERSE_BARS",
     "SONG_STAB_SHARE", "SONG_TARGET_BARS",
+    "SONG_WAVE", "SONG_WAVE_BEATS",
     "SONG_HEARD", "SONG_ROLE_LEVEL_DB", "SONG_TIMBRES", "SONG_VERSES", "SYNTH_OCTAVE_DROP",
     "SYNTH_ROOT_LIFT", "synth_lift_semitones",
 ]

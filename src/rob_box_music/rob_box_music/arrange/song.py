@@ -276,16 +276,31 @@ def _sliced(events: Sequence[PitchEvent], verses: Sequence[Verse], role: str) ->
             if any(first <= e.beat < last for first, last in heard)]
 
 
+def _wave(beats: Sequence[float]) -> List[int]:
+    """Строка состава каждого куплета длиной ``beats`` долей: первый — тема над аккомпанементом, последний — полный
+    состав, средние — волной (``knowledge.SONG_WAVE``), ступень — не короче ``knowledge.SONG_WAVE_BEATS``. Перед
+    последним состав не полный: ему есть куда прибавить."""
+    last = max(kn.SONG_VERSES) - 1
+    out, step, held = [0], 0, 0.0
+    for length in beats[1:-1]:
+        if held >= kn.SONG_WAVE_BEATS:
+            step, held = step + 1, 0.0
+        held += length
+        out.append(kn.SONG_WAVE[step % len(kn.SONG_WAVE)])
+    return [*out[:-1], min(out[-1], last - 1), last]
+
+
 def _score_plan(material: ScoreMaterial, count: Count, before: float) -> List[Verse]:
-    """Куплеты материала в долях; состав — строки ``knowledge.SONG_VERSES``: первый куплет — тема над аккомпанементом,
-    последний — полный состав, средние — со вторым составом. ``before`` — долей вступления: оно в первом куплете."""
+    """Куплеты материала в долях; состав — строки ``knowledge.SONG_VERSES``: один или два куплета — как у темы, больше —
+    волной (:func:`_wave`). ``before`` — долей вступления: оно в первом куплете."""
     found = score_verses(material)
     rows = kn.SONG_VERSES[min(len(found), max(kn.SONG_VERSES))]
+    beats = [bars * count.bar for _name, _bar, bars in found]
+    picked = _wave(beats) if len(found) > len(rows) else range(len(found))
     out = []
-    for i, (name, bar, bars) in enumerate(found):
-        row = rows[0] if i == 0 else rows[-1] if i == len(found) - 1 else rows[min(1, len(rows) - 1)]
+    for i, ((name, bar, bars), row) in enumerate(zip(found, picked)):
         start = before + bar * count.bar if i else 0.0
-        out.append(Verse(name, row[1], row[2], start, before + (bar + bars) * count.bar))
+        out.append(Verse(name, rows[row][1], rows[row][2], start, before + (bar + bars) * count.bar))
     return song_meter.fitting(out)
 
 
