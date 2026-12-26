@@ -77,10 +77,34 @@ def test_a_russian_syllable_is_made_audible():
     assert first["onsetShare"] == second["onsetShare"] == 0.5
 
 
+P, T = {"ipa": "p", "aspirated": False}, {"ipa": "t", "aspirated": False}
+GLIDE = {"ipa": "j", "dur": 0.025}
+
+
+@pytest.mark.parametrize("text, sounds, sung", [
+    ("по", [{"ipa": "p"}], [P]),  # английское придыхание: «по степи» слышалось «к тебе»
+    ("пи", [{"ipa": "p"}, GLIDE], [{**P, "palatalized": True}]),
+    ("сте", [{"ipa": "s"}, {"ipa": "t"}, GLIDE], [{"ipa": "s"}, {**T, "palatalized": True}]),
+    ("ре", [{"ipa": "ɾ"}, GLIDE], [{"ipa": "r", "dur": 0.07, "palatalized": True}]),
+    ("чи", [{"ipa": "tʃ"}, GLIDE], [{"ipa": "tʃ"}]),  # «ч» и «щ» мягкие сами
+    ("ще", [{"ipa": "ʃ", "dur": 0.18}, GLIDE], [{"ipa": "ʃ", "dur": 0.18}]),
+    ("мья", [{"ipa": "m"}, GLIDE, {"ipa": "j"}], [{"ipa": "m", "palatalized": True}, {"ipa": "j"}]),  # «й» настоящее
+    ("я", [{"ipa": "j"}], [{"ipa": "j"}]),
+    ("го", [{"ipa": "g"}], [{"ipa": "g"}]),
+])
+def test_consonants_are_sung_in_russian(text, sounds, sung):
+    """Движок ставил за мягкой согласной короткое «й», а «п», «т», «к» пел с придыханием, как в английском."""
+    nucleus = {"ipa": "o", "stress": 1}
+    item = {"text": text, "onset": sounds, "nucleus": nucleus, "coda": sounds, "wordEnd": True}
+    got = _sung(syllables_of([item])[0].sound)
+    assert got["onset"] == got["coda"] == sung and got["nucleus"] == nucleus
+
+
 def test_a_foreign_syllable_is_left_to_the_engine():
-    item = {"text": "row", "onset": [{"ipa": "ɾ"}], "nucleus": {"ipa": "oʊ", "stress": 1}, "coda": [], "wordEnd": True}
+    item = {"text": "row", "onset": [{"ipa": "ɾ"}], "nucleus": {"ipa": "oʊ", "stress": 1}, "coda": [{"ipa": "t"}],
+            "wordEnd": True}
     sung = _sung(syllables_of([item])[0].sound)
-    assert sung["onset"] == [{"ipa": "ɾ"}] and "onsetShare" not in sung
+    assert sung["onset"] == [{"ipa": "ɾ"}] and sung["coda"] == [{"ipa": "t"}] and "onsetShare" not in sung
 
 
 def test_the_accent_of_a_syllable_and_the_breath_of_a_line():
