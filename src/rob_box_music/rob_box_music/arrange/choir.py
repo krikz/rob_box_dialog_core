@@ -59,7 +59,8 @@ THEME_PASSES: Mapping[int, Tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class ChoirSong:
-    """Песня для голосов; доли — четверти, такт — ``per_bar`` долей (3/8 — полторы)."""
+    """Песня для голосов; доли — четверти, такт — ``per_bar`` долей (3/8 — полторы). Затакт мелодии — на долях меньше
+    нуля."""
 
     bpm: float
     per_bar: float
@@ -77,6 +78,11 @@ class ChoirSong:
         """Тактов до последней ноты."""
         end = max(at + beats for _midi, at, beats in (*self.melody, *self.bass))
         return max(1, int(-(-(end - 1e-6) // self.per_bar)))
+
+    @property
+    def lead_in(self) -> float:
+        """Сколько долей мелодия поёт до первого такта; 0 — затакта нет."""
+        return max(0.0, -self.melody[0][1]) if self.melody else 0.0
 
     def seconds(self, bars: float) -> float:
         return bars * self.per_bar * 60.0 / self.bpm
@@ -124,11 +130,12 @@ class ChoirPlan:
     beats: Tuple[Beat, ...] = ()
     beat_levels: Tuple[Tuple[int, float, float], ...] = ()  # (с какого такта, дБ бочки с малым, дБ тарелочек)
     under_lead: Tuple[Tuple[str, float], ...] = ()  # пока поёт солист: группа голосов, kit или hats → тише на дБ
+    lead_in: float = 0.0  # долей затакта до первого такта: от него отсчитаны партии, битбокс и уровни
 
     @property
     def beats_total(self) -> float:
-        """Долей с последним аккордом: он занимает такт после песни."""
-        return (self.bars + 1) * self.song.per_bar
+        """Долей с затактом и последним аккордом: он занимает такт после песни."""
+        return self.lead_in + (self.bars + 1) * self.song.per_bar
 
 
 # ── Песня из нот ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -171,7 +178,7 @@ def song_of_score(material: ScoreMaterial, default_bpm: int = kn.SONG_SCORE_BPM)
         return tuple((e.midi, float(e.beat), float(e.dur_beats)) for e in events)
 
     per_bar = bar_beats(material.meter)
-    melody, bass = line(material.melody), line(material.bass)
+    melody, bass = line((*material.pickup, *material.melody)), line(material.bass)
     lines = tuple(line(voice.events) for voice in material.voices)
     key = (material.key.root, material.key.mode)
     half, chords = per_bar / 2, []

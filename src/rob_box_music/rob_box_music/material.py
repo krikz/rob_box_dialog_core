@@ -123,6 +123,7 @@ class ScoreMaterial:
     stats: MaterialStats = field(default_factory=MaterialStats)
     voices: Tuple[PartVoice, ...] = ()  # голоса партий, где может быть тема (#3526); пусто — только skyline и бас
     sung: Tuple[SungPart, ...] = ()  # поющие линии (#5542) сверху вниз; пусто — петь в партитуре некому
+    pickup: Tuple[PitchEvent, ...] = ()  # затакт мелодии (#5542): ноты до первого такта, на долях меньше нуля
 
 
 def license_usable(license: object) -> bool:
@@ -291,6 +292,11 @@ def _check_voices(m: ScoreMaterial) -> None:
         _check_pitches(v.events, f"{at}.events", monophonic=True)
 
 
+def _check_pickup(m: ScoreMaterial) -> None:
+    _check_pitches(m.pickup, "pickup", monophonic=True, earliest=-bar_beats(m.meter))
+    _require(all(e.beat < 0 for e in m.pickup), "pickup", "затакт — ноты до первого такта, на долях меньше нуля")
+
+
 def _check_verse(words: Sequence[Tuple[int, str, bool]], notes: int, path: str) -> None:
     _require(len(words) > 0, path, "куплет без слов")
     last = -1
@@ -335,6 +341,7 @@ def validate_material(m: ScoreMaterial) -> None:
     _require(len(m.melody) > 0, "melody", "пустая мелодия")
     _check_pitches(m.melody, "melody", monophonic=True)
     _check_pitches(m.bass, "bass", monophonic=False)
+    _check_pickup(m)
     _check_chords(m)
     _check_structure(m)
     _check_stats(m)
@@ -373,6 +380,9 @@ def to_dict(m: ScoreMaterial) -> Dict[str, Any]:
                         [[[note, text, int(end)] for note, text, end in words] for words in p.verses],
                         [list(mark) for mark in p.marks]]
                        for p in m.sung]
+    # Затакт мелодии (#5542) — ноты как у ``melody``; тоже только когда он есть.
+    if m.pickup:
+        out["pickup"] = [_event_json(e) for e in m.pickup]
     return out
 
 
@@ -451,7 +461,7 @@ def _build(data: Mapping[str, Any]) -> ScoreMaterial:
                             complexity=stats.get("complexity"), key_fit=stats.get("key_fit"),
                             unique_bar_share=stats.get("unique_bar_share"),
                             textures=dict(_field(stats, "textures", dict, "stats."))),
-        voices=_voices(data), sung=_sung(data))
+        voices=_voices(data), sung=_sung(data), pickup=_events(data, "pickup") if "pickup" in data else ())
     validate_material(material)
     return material
 

@@ -397,3 +397,67 @@ def test_engine_commands_name_their_own_files():
     assert voice.wav == f"{voice.key}.wav"
     assert beat.command() == ("render", "beatbox", beat.key, *beat.args, "--float")
     assert beat.wav == f"{beat.key}/pattern.wav"
+
+
+# ── затакт ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+PICKUP = (PitchEvent(64, -1.0, 0.5, 1), PitchEvent(67, -0.5, 0.5, 1))
+
+
+def up(song, *notes) -> ch.ChoirSong:
+    """Та же песня с затактом ``(высота, доля)``: ноты по половине доли перед первым тактом."""
+    return replace(song, melody=(*((midi, at, 0.5) for midi, at in notes), *song.melody))
+
+
+def solo_of(plan):
+    """Что и когда поёт солист от начала записи: ``(доля, ступень)``."""
+    return sorted((plan.lead_in + voice.at + note[1], int(note[0]) % 12) for voice in plan.voices
+                  if voice.group == "lead" and not voice.name.startswith("final") for note in voice.clip.notes)
+
+
+def test_pickup_of_the_score_opens_the_melody():
+    song = ch.song_of_score(score(pickup=PICKUP))
+    assert song.melody[:3] == ((64, -1.0, 0.5), (67, -0.5, 0.5), (69, 0.0, 1.0))
+    assert (song.lead_in, song.bars) == (1.0, 1)
+    assert ch.song_of_score(score()).lead_in == 0.0
+
+
+@pytest.mark.parametrize("lines", [False, True])
+def test_the_choir_starts_with_the_pickup_and_the_bars_stay_in_place(lines):
+    """«Happy Birthday» начинается с «hap-py»: солист поёт затакт, а такты, битбокс и куски — где были."""
+    plain = tune(*(LOW,) * 8, *(HIGH,) * 8)
+    plain = replace(plain, lines=(plain.melody,)) if lines else plain
+    before, plan = cp.arrange_choir(plain), cp.arrange_choir(up(plain, (62, -1.0), (64, -0.5)))
+    assert (before.lead_in, plan.lead_in) == (0.0, 1.0)
+    assert solo_of(plan)[:3] == [(0.0, 2), (0.5, 4), (1.0, 0)]
+    assert [at - 1.0 for at, _tone in solo_of(plan)[2:]] == [at for at, _tone in solo_of(before)]
+    assert (plan.beats, plan.beat_levels, plan.bars) == (before.beats, before.beat_levels, before.bars)
+    assert plan.beats_total == before.beats_total + 1.0
+    assert min(voice.at for voice in plan.voices) == -1.0
+    assert all(note[1] >= 0 for voice in plan.voices for note in voice.clip.notes)
+
+
+def test_passes_of_a_short_theme_are_joined_by_the_pickup():
+    """Затакт следующего прохода поётся под конец предыдущего: последняя доля мелодии ему уступает."""
+    plan = cp.arrange_choir(up(tune(LOW, LOW, LOW, LOW), (62, -1.0), (64, -0.5)))
+    solo = [at for at, _tone in solo_of(plan)]
+    assert plan.lead_in == 1.0 and solo[:3] == [0.0, 0.5, 1.0]
+    turns = range(plan.bars // 4)
+    joints = [[at - turn * 16.0 for at in solo if turn * 16.0 <= at < turn * 16.0 + 1.0] for turn in turns]
+    assert [0.0, 0.5] in joints[1:] and all(joint in ([], [0.0, 0.5]) for joint in joints)
+    assert all(voice.at % 16.0 == 15.0 for voice in plan.voices if not voice.name.startswith("final"))
+
+
+def test_pickup_is_silent_when_the_solo_waits_for_the_intro():
+    """После затакта солист молчит всё вступление — петь затакт незачем, и ждать его тоже."""
+    song = up(tune(None, None, None, None, *(LOW,) * 8, *(HIGH,) * 4), (62, -1.0))
+    plan = cp.arrange_choir(song)
+    assert plan.lead_in == 0.0 and min(voice.at for voice in plan.voices) == 0.0
+    late = up(tune(*(None,) * 12, *(LOW,) * 8, *(HIGH,) * 8), (62, -1.0))
+    assert cp.late_start(late, cp.lead_of(late)) == 8
+    assert cp.from_bar(late, 8).lead_in == 0.0 and cp.from_bar(late, 0) is late
+
+
+def test_second_voice_under_the_pickup_takes_the_first_chord():
+    song = up(tune(LOW, LOW, LOW, LOW), (64, -1.0))
+    assert cp.harmony(song, song.melody)[0][0] % 12 in song.chords[0][2]
