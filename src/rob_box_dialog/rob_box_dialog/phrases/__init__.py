@@ -66,8 +66,8 @@ class Picker:
         self._rng = rng
         self._last: dict = {}
 
-    def __call__(self, key: str) -> str:
-        text, self._last[key] = pick(key, self._last.get(key), self._rng)
+    def __call__(self, key: str, /, **slots: Any) -> str:
+        text, self._last[key] = pick(key, self._last.get(key), self._rng, **slots)
         return text
 
 

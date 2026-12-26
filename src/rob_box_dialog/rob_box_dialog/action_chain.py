@@ -1,4 +1,4 @@
-"""Вереница действий (ADR-0165, #4403): команда модели → шаги, оценка времени и тип задачи, фразы плана и итога.
+"""Вереница действий (ADR-0165, #4403): команда модели → шаги, оценка времени и тип задачи, фразы плана, хода и итога.
 
 Чистый модуль без портов и часов. Знание (классы в веренице, лимиты типов задач, глаголы фраз) - в ``knowledge``
 (``CHAIN_*``), тексты - ``phrases/ru.yaml`` (``chain.*``). Из этого
@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
@@ -370,11 +370,12 @@ def _reason(outcome: StepOutcome) -> str:
     return note
 
 
-def _told(outcomes: Sequence[StepOutcome], stopped: bool) -> List[str]:
+def _told(outcomes: Sequence[StepOutcome], stopped: bool, chain_steps: Sequence[Step] = ()) -> List[str]:
     """Что итог говорит о шагах: сделанные (кроме сказавших свою реплику остановки, ``StepOutcome.said``), не
     сделанные и причины их владельцев (кроме шага, что шёл при стопе: ``StepOutcome.cut``), не начатые. Сделанный и не
-    начатый поворот на месте у поездок - часть приезда (:func:`_named`); не сделанный поворот итог называет."""
-    steps = [o.step for o in outcomes]
+    начатый поворот на месте у поездок - часть приезда (:func:`_named`); не сделанный поворот итог называет.
+    ``chain_steps`` - шаги всей вереницы, когда ``outcomes`` - только часть её (:func:`step_news`)."""
+    steps = chain_steps or [o.step for o in outcomes]
     done = _named([o.step for o in outcomes if o.status == _DONE and not o.said], steps)
     skipped = _named([o.step for o in outcomes if o.status == kn.CHAIN_STEP_SKIPPED], steps)
     missed = [o for o in outcomes if o.status not in (_DONE, _PENDING, kn.CHAIN_STEP_SKIPPED)]
@@ -403,6 +404,29 @@ def summary(outcomes: Sequence[StepOutcome], stopped: bool = False, timed_out: b
     return " ".join(([phrases.text(head)] if head else []) + told)
 
 
+#: Как взять фразу каталога: ключ и слоты (``phrases.text``; у хода - выбор варианта без повтора, ``phrases.Picker``).
+Pick = Callable[..., str]
+
+
+def step_news(chain: Chain, fresh: Sequence[StepOutcome], k: int, pick: Pick = phrases.text) -> str:
+    """Новое по ходу вереницы (ADR-0165 §9.5): что стало с шагами после прошлых слов (``fresh``) и какой идёт теперь:
+    «Доехал: столовая. Дальше: аудитория 101.», «Не удалил: кухня. Такой точки нет. Дальше: диван.». Остановка, где
+    робот говорил сам (``StepOutcome.said``), не называется. ``""`` - нового нет: идёт первый шаг (его только что назвал
+    план) или поворот на месте у поездок - он часть приезда (:func:`_named`), о приезде скажет следующий шаг."""
+    step = chain.steps[k]
+    if not k or not _named([step], chain.steps):
+        return ""
+    verb = kn.CHAIN_VERBS.get(step.call.tool, kn.CHAIN_VERB_DEFAULT)
+    return " ".join([*_told(fresh, False, chain.steps), pick(verb.next, items=_item(step))])
+
+
+def step_still(chain: Chain, k: int, pick: Pick = phrases.text) -> str:
+    """Долгий шаг ещё идёт: «Ещё еду: столовая.» (``ChainVerb.still``); ``""`` - шаг не долгий, говорить о нём нечего."""
+    step = chain.steps[k]
+    key = kn.CHAIN_VERBS.get(step.call.tool, kn.CHAIN_VERB_DEFAULT).still
+    return pick(key, items=_item(step)) if key else ""
+
+
 __all__ = [
     "Chain",
     "Step",
@@ -421,7 +445,9 @@ __all__ = [
     "runs_as_chain",
     "speaks_at_stops",
     "step_label",
+    "step_news",
     "step_status",
+    "step_still",
     "stop_cuts",
     "summary",
     "task_limits",
