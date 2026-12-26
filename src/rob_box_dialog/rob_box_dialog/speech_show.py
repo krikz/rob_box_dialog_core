@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import MappingProxyType
-from typing import Optional, Sequence, Tuple
+from typing import Collection, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import Command, ToolCall
@@ -64,13 +64,16 @@ def _show_named(text: str) -> bool:
     return has_word(text, ("анимац",)) or scene_named(text) is not None
 
 
-def owed(text: str, actions: Sequence[ToolCall], acted: Sequence[ToolCall]) -> Optional[str]:
+def owed(
+    text: str, actions: Sequence[ToolCall], acted: Sequence[ToolCall], own: Optional[Collection[str]] = None
+) -> Optional[str]:
     """Какую сцену добавить, или ``None``.
 
     Составной просьбы нет — ничего. Сцена уже в команде или исполнена в ходе — ничего: код не
-    ставит вторую. Имя взято из реплики; не названо — :data:`DEFAULT_SHOW`.
+    ставит вторую. Имя взято из реплики; не названо — :data:`DEFAULT_SHOW`. ``own`` — тулы, которые есть
+    у агента этого продукта (``None`` — не сверять): у продукта без лица показывать нечем.
     """
-    if not compound(text):
+    if (own is not None and kn.SHOW_TOOL not in own) or not compound(text):
         return None
     calls = (*actions, *acted)
     if any(call.tool == kn.SHOW_TOOL for call in calls):
@@ -83,30 +86,34 @@ def show_call(animation: str) -> ToolCall:
     return ToolCall(kn.SHOW_TOOL, MappingProxyType({"animation": animation}))
 
 
-def with_show(text: str, cmd: Command, acted: Sequence[ToolCall] = ()) -> Tuple[Command, str]:
+def with_show(
+    text: str, cmd: Command, acted: Sequence[ToolCall] = (), own: Optional[Collection[str]] = None
+) -> Tuple[Command, str]:
     """Команда, в которой есть названная сцена, и что добавил код.
 
-    Пустая строка — добавлять нечего: составной просьбы нет, сцена уже есть, модель читает,
-    переспрашивает или правит идущее. Выступление (``perform``) — законный носитель речи
+    Пустая строка — добавлять нечего: составной просьбы нет, сцена уже есть, у продукта нет лица (``own``),
+    модель читает, переспрашивает или правит идущее. Выступление (``perform``) — законный носитель речи
     («расскажи анекдотом»), его код не пропускает: в отличие от сирены, речь здесь и есть
     просьба. Слова модели не подменяются.
     """
     reading = any(kn.call_class(call.tool, call.args) == "query" for call in cmd.actions)
     if reading or cmd.ask is not None or cmd.edit_pending:
         return cmd, ""
-    animation = owed(text, cmd.actions, acted)
+    animation = owed(text, cmd.actions, acted, own)
     if animation is None:
         return cmd, ""
     return replace(cmd, actions=(*cmd.actions, show_call(animation))), ADDED_SHOW
 
 
-def salvage_with_show(text: str, salvage: Sequence[ToolCall], acted: Sequence[ToolCall] = ()) -> Tuple[ToolCall, ...]:
+def salvage_with_show(
+    text: str, salvage: Sequence[ToolCall], acted: Sequence[ToolCall] = (), own: Optional[Collection[str]] = None
+) -> Tuple[ToolCall, ...]:
     """Допустимые действия невалидной команды плюс названная сцена.
 
     Повтор за словами не помог — показ, который просили, всё равно исполняет код. Речь код не
     выдумывает: спасённые действия — только то, что модель уже прислала.
     """
-    animation = owed(text, salvage, acted)
+    animation = owed(text, salvage, acted, own)
     if animation is None:
         return tuple(salvage)
     return (*salvage, show_call(animation))

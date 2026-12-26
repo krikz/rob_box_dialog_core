@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import MappingProxyType
-from typing import Optional, Sequence, Tuple
+from typing import Collection, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import Command, ToolCall
@@ -87,11 +87,14 @@ def _shows(call: ToolCall, animation: str) -> bool:
     return call.tool == kn.SHOW_TOOL and call.args.get("animation") == animation
 
 
-def owed(text: str, actions: Sequence[ToolCall], acted: Sequence[ToolCall]) -> Tuple[Optional[str], bool]:
+def owed(
+    text: str, actions: Sequence[ToolCall], acted: Sequence[ToolCall], own: Optional[Collection[str]] = None
+) -> Tuple[Optional[str], bool]:
     """Чего не хватает команде: триггер звука (или ``None``) и нужна ли сцена мигалки.
 
     Звук уже в команде или исполнен в ходе — не добавляем. Сцена ``police_lights`` уже есть —
-    тоже. Скорая помощь звук сирены и сцену мигалки не получает.
+    тоже. Скорая помощь звук сирены и сцену мигалки не получает. ``own`` — тулы, которые есть у агента
+    этого продукта (``None`` — не сверять): у колонки без экрана мигалки нет, и заказывать её нечем.
     """
     sound = named_sound(text)
     if sound is not None and has_word(text, kn.AMBULANCE_EXCLUDE_STEMS) and sound == "robot_alert":
@@ -100,6 +103,8 @@ def owed(text: str, actions: Sequence[ToolCall], acted: Sequence[ToolCall]) -> T
     if sound is not None and any(_plays(call, sound) for call in calls):
         sound = None
     scene = asks_flasher(text) and not any(_shows(call, kn.POLICE_LIGHTS_ANIMATION) for call in calls)
+    if own is not None:
+        return sound if kn.SOUND_TOOL in own else None, scene and kn.SHOW_TOOL in own
     return sound, scene
 
 
@@ -113,17 +118,19 @@ def scene_call() -> ToolCall:
     return ToolCall(kn.SHOW_TOOL, MappingProxyType({"animation": kn.POLICE_LIGHTS_ANIMATION}))
 
 
-def with_asked(text: str, cmd: Command, acted: Sequence[ToolCall] = ()) -> Tuple[Command, str]:
+def with_asked(
+    text: str, cmd: Command, acted: Sequence[ToolCall] = (), own: Optional[Collection[str]] = None
+) -> Tuple[Command, str]:
     """Команда, в которой есть названный звук и сцена мигалки, и что добавил код.
 
     Пустая строка — добавлять нечего (звука не просили, либо он уже в команде, либо модель
-    читает/переспрашивает/выступает — её ход). Слова модели не подменяются: звук звучит сам,
-    сцена красится итогом хода.
+    читает/переспрашивает/выступает — её ход; либо тула у продукта нет, ``own`` — :func:`owed`). Слова
+    модели не подменяются: звук звучит сам, сцена красится итогом хода.
     """
     reading = any(kn.call_class(call.tool, call.args) == "query" for call in cmd.actions)
     if reading or cmd.ask is not None or cmd.perform is not None:
         return cmd, ""
-    sound, scene = owed(text, cmd.actions, acted)
+    sound, scene = owed(text, cmd.actions, acted, own)
     if sound is None and not scene:
         return cmd, ""
     extra = []
@@ -137,13 +144,15 @@ def with_asked(text: str, cmd: Command, acted: Sequence[ToolCall] = ()) -> Tuple
     return replace(cmd, actions=(*cmd.actions, *extra)), "+".join(done)
 
 
-def salvage_with_asked(text: str, salvage: Sequence[ToolCall], acted: Sequence[ToolCall] = ()) -> Tuple[ToolCall, ...]:
+def salvage_with_asked(
+    text: str, salvage: Sequence[ToolCall], acted: Sequence[ToolCall] = (), own: Optional[Collection[str]] = None
+) -> Tuple[ToolCall, ...]:
     """Допустимые действия невалидной команды плюс названный звук и сцена мигалки.
 
     Повтор моста не помог — просьбу всё равно исполняет код. Читать и переспрашивать тут уже
     нечего: ``salvage`` — только действия.
     """
-    sound, scene = owed(text, salvage, acted)
+    sound, scene = owed(text, salvage, acted, own)
     extra = []
     if scene:
         extra.append(scene_call())
