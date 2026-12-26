@@ -23,9 +23,9 @@ from typing import Any, List, Mapping, Optional, Sequence, Tuple
 from rob_box_dialog import alone
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.session import SessionSnapshot
-from rob_box_dialog.words import (STOP_CLEAR, STOP_DISPUTED, clauses, has_form, has_word, music_off_rest,
-                                  name_tokens, silence_noun_asked, speech_manner, stop_command, strip_wake_word,
-                                  without_forms)
+from rob_box_dialog.words import (STOP_CLEAR, STOP_DISPUTED, StopScope, clauses, has_form, has_word,
+                                  music_off_rest, name_tokens, silence_noun_asked, speech_manner, stop_command,
+                                  strip_wake_word, without_forms)
 
 _TOKEN = re.compile(r"\w+")
 #: ``(voice_id, display_name, *алиасы)`` голосов активного провайдера (реестр ``tts_voice_registry.named_voices_for`` -
@@ -248,6 +248,11 @@ def _silence_noun(text: str, snapshot: SessionSnapshot) -> Optional[Tier1Command
     return Tier1Command("silence")
 
 
+def _ends_song(scope: StopScope, snapshot: SessionSnapshot) -> bool:
+    """«Хватит петь» — о песне плеера, а не о речи: поёт дека (хор, битбокс, запись) или такая песня готовится."""
+    return scope.singing and not scope.keep_music and (snapshot.music.song or bool(snapshot.music.preparing))
+
+
 def _stop(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tier1Command]:
     """Ясный стоп: тишина (в серии стоп-слов есть основа ``SILENCE_WORDS`` — «замолчи», «помолчи» —
     или точная форма ``SILENCE_EXACT_FORMS`` — «молчи», «молчите», #5108; существительное «тишина»/«тишину» —
@@ -260,9 +265,10 @@ def _stop(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tie
     («хватит музыки») или ничего («хватит», «стоп») — ``stop_all``, как было (В20). Во фразе есть «стой» (политика
     ``halt`` — стоп и движения) — тоже ``stop_all``, даже при названной речи. Оговорка «музыку оставь» без названной
     речи («стой, а музыку оставь», «хватит, бит не трогай») — ``stop_all``/``silence`` с ``keep_music``: гаснет всё,
-    кроме музыки (движение — тоже). Покрытая охватом часть в ``rest`` не попадает. Существительного «тишина» в
-    ``STOP_WORDS`` нет: ``stop_command`` даёт ``STOP_NONE``, и без отдельной ветки ``_stop`` возвращал ``None`` до
-    проверки тишины (#5115). Ветку глаголов («молчи», «замолчи», «хватит») эта проверка не трогает.
+    кроме музыки (движение — тоже). «Хватит петь», когда поёт дека, — о песне (:func:`_ends_song`): ``stop_all``.
+    Покрытая охватом часть в ``rest`` не попадает. Существительного «тишина» в ``STOP_WORDS`` нет: ``stop_command``
+    даёт ``STOP_NONE``, и без отдельной ветки ``_stop`` возвращал ``None`` до проверки тишины (#5115). Ветку глаголов
+    («молчи», «замолчи», «хватит») эта проверка не трогает.
     """
     call = stop_command(text, snapshot.wake_words)
     if call.verdict not in (STOP_CLEAR, STOP_DISPUTED):
@@ -272,7 +278,7 @@ def _stop(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tie
         _starts(word, kn.SILENCE_WORDS) or word in kn.SILENCE_EXACT_FORMS for word in call.words)
     disputed = call.verdict == STOP_DISPUTED
     halt = has_form(text, kn.TIER1_POLICY["halt"].words)
-    if not silence and scope.speech and not scope.music and not halt:
+    if not silence and scope.speech and not (scope.music or halt or _ends_song(scope, snapshot)):
         args = MappingProxyType({"keep_music": scope.keep_music})
         return Tier1Command("stop_speech", args, disputed=disputed, rest=call.rest)
     keep = MappingProxyType({"keep_music": True} if scope.keep_music else {})
@@ -280,11 +286,11 @@ def _stop(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tie
 
 
 def _music_off(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tier1Command]:
-    """«Теперь и музыку выключай», «выключи её» → ``music_off``, только пока музыка играет (снимок плеера,
-    ``SessionSnapshot.music_playing``; #4349): стоп музыки решает код, а не LLM. Без музыки, без объекта музыки
+    """«Теперь и музыку выключай», «выключи её» → ``music_off``, только пока музыка играет или готовится (снимок плеера,
+    ``SessionSnapshot.music_ahead``; #4349): стоп музыки решает код, а не LLM. Без музыки, без объекта музыки
     («выключи свет») и с «не» перед формой («музыку не выключай») — не Tier-1, как раньше. Слова —
     ``knowledge.MUSIC_OFF_*``, разбор — ``words.music_off_rest``."""
-    rest = music_off_rest(text) if snapshot.music_playing else None
+    rest = music_off_rest(text) if snapshot.music_ahead else None
     return None if rest is None else Tier1Command(kn.MUSIC_OFF_KIND, rest=rest)
 
 

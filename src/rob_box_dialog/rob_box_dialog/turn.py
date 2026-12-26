@@ -128,7 +128,7 @@ from rob_box_dialog.given_words import sung_as_given
 from rob_box_dialog.grammar import Tier1Command, Voices, match, own_voices
 from rob_box_dialog.heard import (HEARD_MARK, STOP_REASK_REASON, should_reask_stop,
                                   stop_reask_phrase)
-from rob_box_dialog.interrupt import Interrupt, interrupt_for, stop_music_calls, stops_music
+from rob_box_dialog.interrupt import Interrupt, interrupt_for, music_calls, stops_music
 from rob_box_dialog.music_state import after_stop
 from rob_box_dialog.respond import (ActionResult, asks, audible, chooses, classed, failed, join, outcome_emotion,
                                     phrase_from_result, reconcile_stops)
@@ -508,7 +508,7 @@ def tier1_actions(command: Tier1Command, snapshot: SessionSnapshot) -> Tuple[Too
         return (ToolCall(command.kind, command.args),)
     if command.kind == kn.SHOW_QUEUE_KIND:  # сцены по порядку реплики, время - по умолчанию показа
         return tuple(ToolCall(kn.SHOW_TOOL, {"animation": name}) for name in command.args["scenes"])
-    return stop_music_calls(snapshot) if stops_music(command) else ()
+    return music_calls(command, snapshot)
 
 
 def _resets(tools: Sequence[str]) -> Tuple[ToolCall, ...]:
@@ -1023,15 +1023,18 @@ def music_stop_phrase(command: Tier1Command, results: Sequence[ActionResult],
     """Фраза Tier-1 стопа музыки (решение Шифу 05.11: «всегда что-то говорить, разные вариации»; М12 n511/n712 -
     «глуши музыку» молчало). Вариант выбирает код без повтора подряд (``pick``), исход - по факту: тул стопа отказал -
     его фраза (``music.stop_fail``); музыку погасили (``was_playing`` не ``False`` или погасил раньше в ходе) -
-    :data:`~rob_box_dialog.knowledge.MUSIC_STOP_SAID`; играть было нечему - ``MUSIC_STOP_QUIET`` («И так тихо»), но у
-    ``stop_all`` без тулов музыки (стоп одной речи, выступление погасил хост) слов нет: о музыке его не просили."""
+    :data:`~rob_box_dialog.knowledge.MUSIC_STOP_SAID`; заказ отменили, пока он готовился, - ``ORDER_CANCELLED_SAID``;
+    играть было нечему - ``MUSIC_STOP_QUIET`` («И так тихо»), но у ``stop_all`` без тулов музыки (стоп одной речи,
+    выступление погасил хост) слов нет: о музыке его не просили."""
     own = [r for r in results if r.cls != _QUERY]
     if any(r.status != "done" for r in own):
         return outcome_phrase(own)
     if not own and command.kind != kn.MUSIC_OFF_KIND:
         return None
     played = any(r.data.get("was_playing") is not False or r.data.get(kn.STOPPED_EARLIER_FIELD) for r in own)
-    return pick(kn.MUSIC_STOP_SAID if played else kn.MUSIC_STOP_QUIET)
+    cancelled = any(r.data.get(kn.ORDER_CANCELLED_FIELD) for r in own)
+    quiet = kn.ORDER_CANCELLED_SAID if cancelled else kn.MUSIC_STOP_QUIET
+    return pick(kn.MUSIC_STOP_SAID if played else quiet)
 
 
 def note_stop_said(turn: "_Turn", command: Tier1Command) -> None:
@@ -4253,7 +4256,8 @@ class TurnEngine:
         stop = interrupt_for(command, parsed, snap)
         if stop.interrupts:
             snap = self._interrupt(turn, stop)
-            actions = () if stop_performance(self._ports, str(stop.perform), stop.keep_backing) else stop.music
+            read = stop_performance(self._ports, str(stop.perform), stop.keep_backing)  # бит выступление снимает само
+            actions = () if read and not snap.music.preparing else stop.music
         if command.kind == "silence" and snap.top("Silence") is None:
             self.session.push_scene("Silence", "user")
         elif command.kind == "unsilence":
