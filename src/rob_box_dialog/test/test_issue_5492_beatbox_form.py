@@ -115,8 +115,8 @@ def test_the_family_wins_on_an_empty_and_a_live_route_only():
     assert kn.sing_family("", text="сыграй химерой битбокс") == "beatbox"
     # прежние семьи на месте
     assert kn.sing_family("live:rap", text="зачитай рэп про битбокс") == "live"
-    assert kn.sing_family("live:song", text="спой химерой песню") == "chimera"
-    assert kn.sing_family("", text="скажи химерой привет") == "chimera"
+    assert kn.sing_family("live:song", text="спой химерой песню") == "choir"
+    assert kn.sing_family("", text="скажи химерой привет") == ""
     assert kn.sing_family("", text="покажи химеру") == ""
 
 

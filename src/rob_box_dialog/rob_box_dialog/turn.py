@@ -117,6 +117,7 @@ from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
 from rob_box_dialog.agents import agent_spec, allows_tier1, tools_for
+from rob_box_dialog.chimera_ask import chimera_order, chimera_voice
 from rob_box_dialog.choir_ask import choir_asked
 from rob_box_dialog.code_order import code_order
 from rob_box_dialog.command import (Command, Expression, Form, Goal, Invalid, Performance, Result, ToolCall,
@@ -126,12 +127,12 @@ from rob_box_dialog.deadline import TIMEOUT_PHRASE, DeadlineExpired, ProviderFai
 from rob_box_dialog.execute import end_wait_s, full_wait, promising, wait_s
 from rob_box_dialog.expression import face_label, show_seconds, shown_scene, shows
 from rob_box_dialog.given_words import sung_as_given
-from rob_box_dialog.grammar import Tier1Command, Voices, match, own_voices
+from rob_box_dialog.grammar import Tier1Command, Voices, match, own_voices, voice_ref
 from rob_box_dialog.heard import (HEARD_MARK, STOP_REASK_REASON, should_reask_stop,
                                   stop_reask_phrase)
 from rob_box_dialog.interrupt import Interrupt, interrupt_for, music_calls, stops_music
 from rob_box_dialog.music_state import after_stop
-from rob_box_dialog.rap_ask import chimera_voice, rap_order
+from rob_box_dialog.rap_ask import chimera_rap
 from rob_box_dialog.respond import (ActionResult, asks, audible, chooses, classed, failed, join, outcome_emotion,
                                     phrase_from_result, reconcile_stops)
 from rob_box_dialog.second_ask import song_and_words
@@ -439,12 +440,14 @@ def user_text(turn: "_Turn") -> str:
 
 
 def _user_words(turn: "_Turn") -> str:
-    """Реплика хода без пометок о песне и о цели (:func:`user_text`). Рэп голосом Химеры — без её имени: голос выбрал
-    код, а модель принимала его за тему (:func:`rob_box_dialog.rap_ask.rap_order`)."""
+    """Реплика хода без пометок о песне и о цели (:func:`user_text`). Просьба голосом Химеры — без её имени: голос
+    выбрал код, а модель принимала его за тему (:func:`rob_box_dialog.chimera_ask.chimera_order`). В чат ответ идёт
+    текстом (:func:`says_as_chimera`), и там имя остаётся; рэп робот читает вслух и по просьбе из чата."""
     if turn.source == kn.STOP_REPLY_SOURCE:
         return kn.STOP_REPLY_NOTE.format(text=turn.text)
     if not turn.heard:
-        return rap_order(turn.text)
+        written = turn.source == SOURCE_TELEGRAM and not chimera_rap(turn.text)
+        return turn.text if written else chimera_order(turn.text)
     return "\n".join(kn.SPEAKER_TAG.format(who=who, text=text) for who, text in turn.heard)
 
 
@@ -581,8 +584,6 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     ``(id, название, *алиасы)``, как у Tier-1; id, название и каждый алиас - отдельные имена: слово ищется целиком
     по каждому, а не по склейке); ``sing`` — путь пения, решённый кодом до модели (:func:`sing_route`);
     живое пение при играющей музыке (``SessionSnapshot.music_playing``) — поверх неё (``Form.sing_over``, n810);
-    «химер» в реплике живого пения — семья ``chimera`` (``knowledge.chimera_named``, #5074);
-    «скажи» / «сыграй химерой» без маршрута пения — та же семья, действие из глагола (#5025);
     подложка сказки, анекдота и стиха — только когда человек в этой реплике назвал музыку
     (``tools_view.music_asked``); песня и рэп ставят её по смыслу (``knowledge.PERFORM_BACKING_BY_KIND``).
     ``library`` — реплика просит найти в библиотеке (``tools_view.library_asked``): ``memory_save`` в этом ходе
@@ -1516,14 +1517,23 @@ def asked_voice(cmd: Command, text: str = "") -> Command:
     """Голос, которым человек просил выступить («спой голосом Алисы», решение Шифу 28.10): поле ``voice``
     команды форма хода открывает только по просьбе о голосе в этой реплике (``Form.voice``), валидатор сверяет его с
     каталогом звучащего провайдера — им звучат все сегменты выступления этой команды, один раз, без ``set_voice``
-    (голос робота не меняется). Рэп «химерой» (``text`` — реплика хода) читает Химера, каким бы голосом робот ни
-    говорил: в каталог звучащего провайдера она не входит, и модель её назвать не может (#5542). Голоса ролей сказки
-    уже решил код (``voice_per_segment``) — их это не трогает."""
+    (голос робота не меняется). Рэп или стих «химерой» (``text`` — реплика хода) читает Химера, каким бы голосом робот
+    ни говорил (:func:`says_as_chimera`). Голоса ролей сказки уже решил код (``voice_per_segment``) — их это не
+    трогает."""
     perf = cmd.perform
     if perf is None or perf.voice_per_segment:
         return cmd
-    voice = (chimera_voice(text) if perf.kind == "rap" else "") or cmd.voice
+    voice = chimera_voice(text) or cmd.voice
     return replace(cmd, perform=replace(perf, voice_per_segment=(voice,) * len(perf.segments))) if voice else cmd
+
+
+def says_as_chimera(cmd: Command, text: str, voices: Voices, agent: str = kn.AGENTS[0]) -> Command:
+    """«Скажи химерой привет»: реплику говорит Химера, а голос робота прежний (rob_box_project#5542). Ставит её код: в
+    каталог звучащего провайдера она не входит, и модель её назвать не может. ``voices`` — реестр хоста: продукт без
+    голосов Химеры (колонка) говорит ею своим тулом. Ответ в чат (``agent``) — текст, там голос стал бы подписью."""
+    voice = chimera_voice(text) if agent != kn.TEXT_CHANNEL_AGENT else ""
+    known = voice and any(voice_ref(entry[0])[1] == voice for entry in voices)
+    return replace(cmd, voice=voice) if known else cmd
 
 
 def over_ordered_music(cmd: Command, results: Sequence[ActionResult]) -> Command:
@@ -1763,6 +1773,7 @@ def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) ->
     fresh = asked_siren(log, turn, fresh, own)  # названный звук и мигалка, которых модель не заказала (#5020)
     fresh = shown_with_speech(log, turn, fresh, own)  # «расскажи и покажи»: сцена, которую модель забыла (#5094)
     fresh = dictated_fact(log, turn, fresh)  # диктовка факта без тула модели (#5128)
+    fresh = says_as_chimera(fresh, turn.text, engine._voices(), snapshot.agent)  # «скажи химерой привет» (#5542)
     names = foreign_keys(engine.log.window(exclude=turn.turn_id), turn, fresh, snapshot)
     fresh = unnamed_without_retry(log, turn, fresh, names, last)
     fresh = unclaimed_without_retry(log, turn, fresh, snapshot.agent, last)

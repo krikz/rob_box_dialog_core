@@ -117,11 +117,11 @@ def test_chimera_named_in_words_does_not_require_a_tool_the_product_lacks():
     assert isinstance(validate(parse({"speech": "Всё готово"}), ["set_volume"], form=form), Command)
 
 
-def test_the_robot_form_still_requires_chimera_perform():
+def test_the_robot_says_it_in_her_voice_and_needs_no_tool_either():
+    """У робота Химера говорит саму реплику (``turn.says_as_chimera``): тула для этого нет."""
     form = _form(SAY_BY_CHIMERA, OWNERS)
-    assert form.sing_form is not None and form.sing_form.needs_tool == kn.CHIMERA_TOOL
-    refused = validate(parse({"speech": "Всё готово"}), [kn.CHIMERA_TOOL], form=form)
-    assert refused.reason == kn.VIOLATION_SING_ROUTE
+    assert form.sing_form is None
+    assert isinstance(validate(parse({"speech": "Всё готово"}), [kn.CHIMERA_TOOL], form=form), Command)
 
 
 @pytest.mark.parametrize("text", ["Зачитай битбокс", "Зарычи как аллигатор", "Спой хором катюшу"])
@@ -132,7 +132,7 @@ def test_other_families_of_words_need_their_tool_too(text):
 
 
 def test_the_path_of_the_host_stays_when_words_ask_for_a_missing_tool():
-    """Хост решил «живое пение», а Химеры у продукта нет — поёт сам: обязательно выступление, а не чужой тул."""
+    """Хост решил «живое пение», а хора у продукта нет — поёт сам: обязательно выступление, а не чужой тул."""
     form = _form("Спой химерой песню про енота", STATION, sing="live:song")
     assert form.sing_form is not None and form.sing_form.needs_perform and form.sing_form.needs_tool == ""
     schema = form_schema(kn.command_schema("json"), form)

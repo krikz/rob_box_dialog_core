@@ -19,13 +19,13 @@ from itertools import takewhile
 from typing import FrozenSet, List, NamedTuple, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog.chimera_offer import PLAY_FORMS
 from rob_box_dialog.choir_ask import CHOIR_CALL_WORDS, CHOIR_SING_VERBS, CHOIR_WAYS, choir_name
 from rob_box_dialog.tools_view import motion_named, requested_groups
 from rob_box_dialog.words import name_tokens, without_forms
 
 #: Глаголы, которыми просят только музыку. «Включи свет и спой» - не о пьесе, поэтому остальные глаголы игры отдельно.
-SUNG_MUSIC_VERBS: FrozenSet[str] = frozenset((*PLAY_FORMS, "играй", "играйте"))
+SUNG_MUSIC_VERBS: FrozenSet[str] = frozenset((
+    "сыграй", "сыграйте", "сыграть", "сыграешь", "играй", "играйте"))
 #: Тоже только о музыке, но названа вещь или стиль, решает уже название: «сгенерируй калинку и спой».
 SUNG_MAKE_VERBS: FrozenSet[str] = frozenset(("сгенерируй", "сгенерируйте", "сгенерировать"))
 #: Глаголы, которыми просят сыграть. «Сочини», «запиши», «сделай» - заказ новой песни, у неё нот в библиотеке нет.

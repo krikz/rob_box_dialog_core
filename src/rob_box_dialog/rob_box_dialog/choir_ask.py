@@ -18,7 +18,8 @@ from __future__ import annotations
 from typing import AbstractSet, FrozenSet, List, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog.beast_ask import beast_singer, without_beast
+from rob_box_dialog.beast_ask import BEAST_SING_VERBS, beast_singer, without_beast
+from rob_box_dialog.chimera_ask import WISH_LEADS, chimera_spot, without_chimera
 from rob_box_dialog.rap_ask import CREW_FORMS, RAP_VERBS, RAP_WORDS, crew_rap
 from rob_box_dialog.words import name_tokens, without_forms
 
@@ -133,6 +134,8 @@ _FORM_TOKENS = tuple(tuple(form.split()) for form in CHOIR_FORMS)
 _THING_TOKENS = frozenset(tuple(form.split()) for form in CHOIR_THINGS)
 #: Глагол пения в любом виде, каким просят: «хочу, чтобы ты спел калинку», «можешь петь хором».
 _SUNG_VERBS = frozenset((*CHOIR_SING_VERBS, "спел", "спела", "петь"))
+#: С этими глаголами Химера — тоже хор: поёт ею он («спой химерой калинку», «пусть химера споёт катюшу»).
+_CHIMERA_SINGS = _SUNG_VERBS | BEAST_SING_VERBS | {"споет"}
 #: Края темы новой песни. «Под» остаётся: «сочини песню под калинку» называет мелодию (:func:`choir_tune`).
 _TOPIC_LEADS = (CHOIR_NAME_LEADS | CHOIR_SONG_WORDS) - {"под"}
 _TOPIC_TAILS = CHOIR_NAME_TAILS | CHOIR_SONG_WORDS
@@ -153,7 +156,7 @@ def choir_asked(text: str) -> bool:
     («не пой хором», «хор выключи»), тема («расскажи про хор»), вопрос («как петь хором»), рассказ («мы пели хором»),
     имя коллектива («включи хор Турецкого»), заказ трека («сгенерируй песню хором»). Мелодию голосом зверя («спой
     калинку аллигатором», :mod:`.beast_ask`) поёт тоже хор: он подпевает; рэп толпой (:func:`.rap_ask.crew_rap`)
-    читает он же.
+    читает он же. «Спой химерой калинку» — тоже он: пение Химеры и есть хор (:mod:`.chimera_ask`).
     """
     tokens = name_tokens(text or "")
     if any(token.startswith(CHOIR_MAKE_STEMS) for token in tokens):
@@ -166,15 +169,17 @@ def choir_asked(text: str) -> bool:
     before, form, after = tokens[:spot[0]], tokens[spot[0]:spot[1]], tokens[spot[1]:]
     if _spoken_of(before, form) or _ensemble_named(before, form, after):
         return False
+    if form[0] in WISH_LEADS:  # «пусть химера споёт калинку»
+        return True
     said = _said_before(before)
     return _asked_bare(before, form, after) if said is None else said
 
 
 def without_choir(text: str) -> str:
-    """Реплика без слов о хоре и о звере, который поёт, — то, где ищут название: «спой хором калинку» → «спой
-    калинку»."""
+    """Реплика без слов о хоре, о Химере и о звере, который поёт, — то, где ищут название: «спой хором калинку» →
+    «спой калинку»."""
     crew = CREW_FORMS if crew_rap(text) else ()
-    return " ".join(without_forms(without_beast(text), CHOIR_FORMS + crew)[0].split())
+    return " ".join(without_forms(without_beast(without_chimera(text)), CHOIR_FORMS + crew)[0].split())
 
 
 def choir_rap(text: str) -> bool:
@@ -296,12 +301,13 @@ def _hyphen_parts(token: str) -> Tuple[str, ...]:
 
 
 def _choir_spot(tokens: Sequence[str]) -> Optional[Tuple[int, int]]:
-    """Где в реплике слова о хоре: первое и следующее за последним; хора нет — ``None``."""
+    """Где в реплике слова о хоре: первое и следующее за последним; хора нет — слова о Химере, которую просят спеть,
+    а нет и их — ``None``."""
     for first in range(len(tokens)):
         for form in _FORM_TOKENS:
             if tuple(tokens[first:first + len(form)]) == form:
                 return first, first + len(form)
-    return None
+    return chimera_spot(tokens) if set(tokens) & _CHIMERA_SINGS else None
 
 
 def _spoken_of(before: Sequence[str], form: Sequence[str]) -> bool:

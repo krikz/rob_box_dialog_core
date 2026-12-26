@@ -45,7 +45,7 @@ def test_a_piece_the_host_knows_is_its_own_family(text):
 @pytest.mark.parametrize("text, family", [
     ("сыграй битбокс", "beatbox"),
     ("сыграй калинку хором", "choir"),
-    ("сыграй что-нибудь химерой", "chimera"),
+    ("сыграй что-нибудь химерой", "choir"),
 ])
 def test_the_words_of_the_phrase_go_before_the_library(text, family):
     """Мутация: вернуть «piece» первым - «сыграй битбокс» нашёл бы в библиотеке однофамильца вместо клипа."""

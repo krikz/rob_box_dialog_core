@@ -512,13 +512,13 @@ VOICE_PLAIN_NOT_WITH: Tuple[str, ...] = ("с", "со", "про", "о", "об")
 #: ``has_word`` ловит «химерой» / «химеру» / «химера».
 CHIMERA_STEM = "химер"
 #: Тело движка → голос каталога (``rob_box_dialog_host.tts_voice_registry``): им читается рэп, который просят «химерой»
-#: (:func:`rob_box_dialog.rap_ask.chimera_voice`, rob_box_project#5542). Голос робота от такой просьбы не меняется.
+#: (:func:`rob_box_dialog.chimera_ask.chimera_voice`, rob_box_project#5542). Голос робота от такой просьбы не меняется.
 CHIMERA_VOICES: Mapping[str, str] = MappingProxyType({
     "male": "chimera_male", "female": "chimera_female", "child": "chimera_child"})
 #: Голосовые движки, которые зовут своим именем без слова «голос» (#5492, слово Шифу 11.12: «говори химерой детским
 #: … или химера — тогда включится химера мужской»). Основа открывает ту же команду Tier-1, что «голос*»
 #: (``grammar._voice``): кроме неё в реплике — только слова имени голоса и :data:`VOICE_FILLER`. «Скажи химерой
-#: привет», «спой химерой», «изобрази птицу химерой» покрыты не целиком и идут прежней дорогой (семья ``chimera``).
+#: привет», «спой химерой» покрыты не целиком и о голосе робота не говорят: это :mod:`rob_box_dialog.chimera_ask`.
 VOICE_ENGINE_STEMS: Tuple[str, ...] = (CHIMERA_STEM,)
 #: Глаголы просьбы о голосе рядом с именем движка - по ОСНОВЕ, а не точным словом :data:`VOICE_FILLER`: STT путает
 #: окончания. На слух 12.12.2026 (запуск 48919978784) «говори химерой детским» пришло как «робот говорит химеры
@@ -5687,11 +5687,6 @@ SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
     # правка играющего: заказ нового закрыт, правка обязательна; выступление форма не трогает (любой вид)
     "edit": SingForm(closed_tools=("generate_music", "request_music", "dj_set"), needs_tool=EDIT_TOOL,
                      kinds=PERFORM_KINDS),
-    # «спой химерой»: не живое пение — тул Химеры обязателен, действие sing (#5074, #5152, ADR-0148).
-    # Каталог поставки объявляет действия как есть. Это не вторая таблица клипов: форма сужает action до sing,
-    # поля чужих действий из схемы уходят — готовый клип этим ходом не выбирается.
-    # «скажи» / «сыграй» берут действие из :func:`chimera_form_actions`, не из этой строки.
-    "chimera": SingForm(needs_tool=CHIMERA_TOOL, needs_perform=False, tool_actions=("sing",)),
     # «зачитай битбокс» (rob_box_project#5492, #5542): номер битбокса поёт движок голосов, заказывает код — модели
     # выбирать нечего. Выступления нет: живой ход 12.12 08:21Z — модель зачитала рэп из букв «бум, тк, пщщ».
     "beatbox": SingForm(closed_tools=("generate_music", "dj_set"), needs_tool="request_music", perform_closed=True,
@@ -5741,17 +5736,6 @@ RENDER_ROUTE = "render"
 NEXT_ROUTE = "next"
 #: Нарушение формы пути пения: подробность — что именно, допустимое — из :class:`SingForm`.
 VIOLATION_SING_ROUTE = "sing_route"
-
-
-def chimera_named(text: str) -> bool:
-    """Реплика называет Химеру стеблем :data:`CHIMERA_STEM` (тот же, что в :data:`SOUND_STEMS`).
-
-    «Спой химерой» — не живое пение (#5074): стебель уже открывает группу ``sound``, здесь то же слово решает
-    форму пути. Нового списка и регулярки нет.
-    """
-    from rob_box_dialog.words import has_word  # noqa: PLC0415 — words импортирует knowledge: цикл на уровне модуля
-
-    return has_word(text or "", (CHIMERA_STEM,))
 
 
 def beatbox_asked(text: str) -> bool:
@@ -5962,11 +5946,7 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     """Путь пения по id кандидата: ``live:*`` — ``live`` (музыка уже играет, ``over_music`` — ``live_over``); правка
     играющего ``edit:*`` (:data:`EDIT_ROUTE`) — ``edit``; «чем играть» ``render:*`` (:data:`RENDER_ROUTE`) —
     ``render``; «следующий трек» ``next:*`` (:data:`NEXT_ROUTE`) — ``next``; иной непустой (``generate:*``,
-    ``cache:*``) — ``generate``;
-    «» — не пение. Живое пение, в реплике которого названа Химера (:func:`chimera_named`), — семья ``chimera``:
-    форма требует ``chimera_perform``, а не ``perform`` (#5074). Пустой маршрут с тем же стеблем и глаголом
-    «скажи» / «сыграй» (:func:`rob_box_dialog.chimera_offer.verb_action`) — та же семья (#5025): «сыграй» музыкой
-    пением не считается, а схема тула без семьи остаётся ``call``. «Покажи химеру» глагола нет — семья пуста.
+    ``cache:*``) — ``generate``; «» — не пение.
     Просьба о битбоксе (:func:`beatbox_asked`) на пустом и на живом маршруте — семья ``beatbox`` (#5492): «спой
     битбокс» хост считает пением, а «зачитай битбокс» — нет, звучать должен один и тот же номер. Битбокс подложкой
     («зачитай рэп под битбокс», :mod:`rob_box_dialog.beatbox_ask`) — семья ``live_beatbox`` (#5542), и рэп голосом
@@ -5976,7 +5956,8 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     (:func:`creature_asked`: «зачитай что-нибудь аллигатором», «спой птицей») на тех же маршрутах — семья
     ``creature`` (#5542); битбокс идёт первым. Просьба спеть хором (:func:`rob_box_dialog.choir_ask.choir_asked`) —
     семья ``choir`` на любом пути, кроме правки: «спой хором …» хост ведёт и на живое пение, и на генерацию с кэшем,
-    а ноты для хора есть только у пьесы, названной по имени. Заказ пьесы ``play:*`` (:data:`PLAY_ROUTE`) — семья
+    а ноты для хора есть только у пьесы, названной по имени. «Спой химерой …» — тоже хор: поёт ею он
+    (:mod:`rob_box_dialog.chimera_ask`). Заказ пьесы ``play:*`` (:data:`PLAY_ROUTE`) — семья
     ``piece``, если слова реплики не дают ни одной из семей пустого пути: «сыграй битбокс» — клип Химеры, «сыграй
     калинку хором» — хор."""
     from rob_box_dialog.choir_ask import choir_asked  # noqa: PLC0415 — choir_ask импортирует knowledge
@@ -5992,14 +5973,8 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     if choir_asked(text):
         return "choir"
     if head == "live":
-        if chimera_named(text):
-            return "chimera"
         return "live_over" if over_music else "live"
-    if head:
-        return "generate"
-    from rob_box_dialog.chimera_offer import verb_action  # noqa: PLC0415 — offer не тянет knowledge
-
-    return "chimera" if chimera_named(text) and verb_action(text) else ""
+    return "generate" if head else ""
 
 
 #: Просьба найти в библиотеке (марафон #3 акт 7 n705, #5093): глагол поиска словом целиком и основа «библиотек».
@@ -6104,8 +6079,8 @@ def speech_push_owed(needs_speech: bool, queried: bool, show: bool, singing: boo
 
 def sing_kinds(route: str, text: str = "") -> Tuple[str, ...]:
     """Допустимые ``perform.kind`` пути пения: ``live:<вид>`` — этот вид (вид вне ``SING_PERFORM_KINDS`` — оба),
-    иначе — из :data:`SING_FORMS`; не пение — пусто (как в схеме). ``text`` — реплика хода: «химер» в ней
-    переводит живое пение в семью ``chimera`` (вид из id пути, perform не обязателен)."""
+    иначе — из :data:`SING_FORMS`; не пение — пусто (как в схеме). ``text`` — реплика хода: по ней выбирается
+    семья (:func:`sing_family`)."""
     form = SING_FORMS.get(sing_family(route, text=text))
     if form is None or form.perform_closed:  # семья ``beatbox``: выступления нет, звучит клип тула
         return ()
@@ -6115,26 +6090,10 @@ def sing_kinds(route: str, text: str = "") -> Tuple[str, ...]:
     return (kind,) if kind in SING_PERFORM_KINDS else SING_PERFORM_KINDS
 
 
-def chimera_form_actions(text: str, route: str = "") -> Tuple[str, ...]:
-    """Действие ``chimera_perform``, которое форма хода оставляет в схеме (#5025, ADR-0148).
-
-    Живой маршрут — ``sing``, как в :data:`SING_FORMS`: «спой химерой» не становится речью от слова «скажи»
-    рядом. Пустой маршрут — ``speak`` или ``play`` из :func:`rob_box_dialog.chimera_offer.verb_action`.
-    Глагола нет — действие пения: семью без глагола открывает только живой маршрут.
-    """
-    from rob_box_dialog.chimera_offer import verb_action  # noqa: PLC0415 — offer не тянет knowledge
-
-    asked = "" if (route or "").split(":", 1)[0] == "live" else verb_action(text)
-    return (asked or "sing",)
-
-
 def chimera_tool_schema(schema: Mapping[str, Any], form: SingForm) -> Dict[str, Any]:
-    """Схема ``chimera_perform`` на форме семьи ``chimera``.
-
-    Каталог поставки объявляет действия как есть (#5152). Этот ход — живой синтез-маршрут (#5074):
-    действие в схеме — ``tool_actions`` формы, не список файлов. Поля чужих действий уходят той же
-    функцией, что сужает показ модели (``chimera_offer.offered_schema``): существо и вызов клипа
-    при ``sing`` звали бы клип действием пения. Другие формы каталог не трогают.
+    """Схема ``chimera_perform`` на форме, которой он нужен (семья ``creature``): действие — ``tool_actions``
+    формы, существо и вызовы — ``tool_values``. Поля чужих действий уходят той же функцией, что сужает показ модели
+    (``chimera_offer.offered_schema``). Другие формы каталог не трогают.
     """
     if form.needs_tool != CHIMERA_TOOL or not form.tool_actions:
         return dict(schema)
