@@ -5238,7 +5238,9 @@ OBSERVE_PROMISE = "observe.promise"
 #: ну или в карте где такое было написано»): кадр читает визуальная модель робота. Итог - данные модели хода (класс
 #: ``query``): ``texts`` - список ``{text, place}``; надписей нет - пустой список, отказ - ``reason``. Замер
 #: 26.12.2026: 3-16 с на кадр, поэтому и срок свой, и обещание кода «Сейчас прочту.» вместо «Секунду, думаю.».
-#: В разговоре прочитанное остаётся само: исходы прошлых ходов идут модели разделом ``recent_actions``.
+#: В разговоре прочитанное остаётся само: исходы прошлых ходов идут модели разделом ``recent_actions``. Как говорить
+#: о прочитанном («дословно, без догадок»), сказано в описании тула: оно в запросе только рядом с тулом, а правило
+#: промпта ехало бы в каждом ходе (бюджет системного промпта робота - 4000 токенов, с правилом выходило 4134).
 READ_TEXT_TOOL = "read_text"
 READ_TEXT_WAIT_S = 40.0
 READ_TEXT_PROMISE = "read_text.promise"
@@ -6449,12 +6451,6 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                "«Понаблюдай», «посмотри, курит ли он», «не упал ли кто» → the observation tool with a closed question;"
                " the robot watches up to a minute and the answer comes back to you: `yes` — say it and act as asked,"
                " politely; `no` or `unclear` — say you did not see it, never accuse."),
-    PromptRule("read", (AGENTS[0],),
-               "«Что тут написано?», «прочитай табличку», «какой это кабинет?» → the reading tool: it looks at what is in"
-               " front of you and returns the writing word for word and what it is on. Say what was asked about exactly as"
-               " written, without adding or correcting words; an empty list — you see no writing here: ask to bring it"
-               " closer or to turn you towards it; a refusal — say its reason. Never tell a sign you have not read. What"
-               " you have read stays in the conversation: «а что там было написано?» needs no second reading."),
     PromptRule("register", (AGENTS[0],),
                "A person introduces themselves («давай знакомиться», «меня зовут Саша», «я Борис», «запомни меня как"
                " …») → `register_speaker(name=\"<имя из реплики>\")` FIRST, then greet. Take the name from the"
