@@ -626,6 +626,56 @@ async def test_calls_during_a_running_probe_share_it() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_a_good_verdict_that_expired_is_renewed_beside_the_call(streaming: bool) -> None:
+    """A question after a pause longer than the TTL paid up to ``PROBE_WAIT_S`` for ``/user/balance`` - with pauses in
+    the talk that is almost every first question. The probe still runs, and its verdict is there for the next call."""
+    release, balances = asyncio.Event(), [50.0, 0.0]
+
+    async def probe() -> float:
+        if len(balances) == 1:  # the second probe is slow
+            await release.wait()
+        return balances.pop(0)
+
+    clock = _FakeClock()
+    primary, cache = _FakeProvider("deepseek"), HealthCache(clock=clock)
+    wrapper = HealthAwareFallbackLLM(
+        [primary, _FakeProvider("minimax")],
+        cache=cache,
+        balance_checkers={"deepseek": probe},
+        probe_wait_s=30.0,
+    )
+
+    async def ask() -> str:
+        if streaming:
+            return "".join([chunk.content_delta or "" async for chunk in wrapper.stream(_msg())])
+        return (await wrapper.complete(_msg())).content
+
+    assert "from-deepseek" in await ask() and cache.status("deepseek") == ProviderStatus.HEALTHY
+    clock.now += DEFAULT_HEALTH_TTL_S + 1
+
+    assert "from-deepseek" in await asyncio.wait_for(ask(), timeout=5.0), "the call waited for the probe"
+
+    release.set()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert cache.is_unavailable("deepseek") and "from-minimax" in await ask()
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_was_out_of_money_is_asked_about_it_first() -> None:
+    """The quota verdict expired: a short wait for the probe is cheaper than a call that fails."""
+    clock = _FakeClock()
+    primary, cache = _FakeProvider("deepseek"), HealthCache(clock=clock)
+    wrapper = HealthAwareFallbackLLM(
+        [primary, _FakeProvider("minimax")], cache=cache, balance_checkers={"deepseek": lambda: _balance(0.0)}
+    )
+    assert (await wrapper.complete(_msg())).content == "from-minimax"
+    clock.now += DEFAULT_HEALTH_TTL_S + 1
+    assert (await wrapper.complete(_msg())).content == "from-minimax" and primary.calls == 0
+
+
+@pytest.mark.asyncio
 async def test_slow_probe_does_not_hold_the_stream_either() -> None:
     release = asyncio.Event()
 
