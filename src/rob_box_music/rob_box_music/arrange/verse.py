@@ -81,14 +81,18 @@ _TAP, _TRILL = "ɾ", {"ipa": "r", "dur": 0.07}
 #: «П», «т» и «к» движок произносит по-английски, с придыханием: «по степи» слышно как «к тебе». По-русски — без него.
 _PLAIN = frozenset("ptk")
 #: Мягкость движок показывает коротким «й» за твёрдой согласной: «п-йи». Язык у него умеет и мягкую артикуляцию, тогда
-#: «й» лишнее. «Ч» и «щ» мягкие сами. «Й» настоящее («семья») — без длительности.
+#: «й» лишнее: с ним «поле» слышно как «поре». Нужно оно только трели: «берёза» без него — как «бельоза». «Ч» и «щ»
+#: мягкие сами. «Й» настоящее («семья») — без длительности.
 _SOFT_GLIDE, _SOFT_ALREADY = {"ipa": "j", "dur": 0.025}, frozenset(("tʃ", "ʃ"))
 #: Согласные русского слога занимают не больше этой доли времени от прошлого гласного: «пусть все» не съедает гласные.
 _ONSET_SHARE = 0.5
+#: «О» без ударения по-русски поётся как «а»: «харашо», «малако»; движок окает.
+_ROUND, _OPEN = "o", "a"
 
 
 def syllables_of(items: Sequence[Mapping[str, Any]]) -> Tuple[Syllable, ...]:
-    """Ответ движка на строку → слоги с ударностью; вдох — только в конце строки."""
+    """Ответ движка на строку → слоги с ударностью; вдох — только в конце строки. «О» без ударения — «а», если ударение
+    слова отмечено: наугад движок ударяет первый слог, и «пилот» стал бы «пилатом»."""
     words: List[List[Mapping[str, Any]]] = [[]]
     for item in items:
         words[-1].append(item)
@@ -96,15 +100,18 @@ def syllables_of(items: Sequence[Mapping[str, Any]]) -> Tuple[Syllable, ...]:
             words.append([])
     out: List[Syllable] = []
     for word in filter(None, words):
+        known = len(word) == 1 or any(STRESS_MARK in _text(item) or "ё" in _text(item) for item in word)
         for item in word:
             sung = {**clear(item), "phraseEnd": item is items[-1]}
+            if known and _reduced(item, item is word[-1]):
+                sung["nucleus"] = {**sung["nucleus"], "ipa": _OPEN}
             sound = Sound(str(item["text"]), raw=json.dumps(sung, ensure_ascii=False))
             out.append(Syllable(sound, _accent(word, item), item is word[-1]))
     return tuple(out)
 
 
 def _accent(word: Sequence[Mapping[str, Any]], item: Mapping[str, Any]) -> float:
-    plain = "".join(str(part["text"]) for part in word).lower().replace(STRESS_MARK, "").strip()
+    plain = "".join(map(_text, word)).replace(STRESS_MARK, "").strip()
     if len(word) == 1:
         return LIGHT_ACCENT if plain in LIGHT_WORDS else SHORT_ACCENT
     if item["nucleus"].get("stress") != 1:
@@ -112,21 +119,35 @@ def _accent(word: Sequence[Mapping[str, Any]], item: Mapping[str, Any]) -> float
     return SHORT_ACCENT if plain.split(" ")[-1] in WEAK_WORDS else WORD_ACCENT  # предлог приклеен: «к тебе»
 
 
+def _text(item: Mapping[str, Any]) -> str:
+    return str(item["text"]).lower()
+
+
+def _russian(item: Mapping[str, Any]) -> bool:
+    return any("а" <= letter <= "я" or letter == "ё" for letter in _text(item))
+
+
+def _reduced(item: Mapping[str, Any], last: bool) -> bool:
+    """Русское «о» без ударения. Голое «о» в конце слова так и поётся: «радио», «о тебе».
+
+    Замер 26.12 на 28 куплетах рэпа: слышно 302 слова из 592, было 276. «Е» как «и» («миня») ничего не прибавило."""
+    bare = last and not item["onset"] and not item["coda"]
+    return _russian(item) and item["nucleus"]["ipa"] == _ROUND and not item["nucleus"].get("stress") and not bare
+
+
 def clear(item: Mapping[str, Any]) -> Dict[str, Any]:
     """Русский слог, который разберёт слушатель: согласные — по-русски (:func:`_pronounced`), и гласный ими не съеден.
-
-    Товарищ Шифу сравнил 26.12 на слух: «однозначно лучше». «О» без ударения оставлено как есть: с «а» («малако») ни он,
-    ни распознаватель речи разницы не слышат."""
-    if not any("а" <= letter <= "я" or letter == "ё" for letter in str(item["text"]).lower()):
+    Товарищ Шифу сравнил 26.12 на слух: «однозначно лучше»."""
+    if not _russian(item):
         return dict(item)
     return {**item, **{part: _pronounced(item[part]) for part in ("onset", "coda")}, "onsetShare": _ONSET_SHARE}
 
 
 def _pronounced(sounds: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
-    """Согласные подряд: «р» — трелью, глухие взрывные — без придыхания, мягкие — мягко, а не с «й»."""
+    """Согласные подряд: «р» — трелью, глухие взрывные — без придыхания, мягкие, кроме неё, — мягко, а не с «й»."""
     out: List[Mapping[str, Any]] = []
     for sound in sounds:
-        if out and dict(sound) == _SOFT_GLIDE:
+        if out and dict(sound) == _SOFT_GLIDE and out[-1] != _TRILL:
             if out[-1]["ipa"] not in _SOFT_ALREADY:
                 out[-1] = {**out[-1], "palatalized": True}
         elif sound["ipa"] == _TAP:
