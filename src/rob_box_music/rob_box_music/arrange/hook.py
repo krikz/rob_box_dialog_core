@@ -704,9 +704,9 @@ def motif_references(theme: str, references: Sequence[str] = ()) -> Tuple[str, .
     return () if composer_theme(theme) else tuple(references)
 
 
-def for_theme(material: ScoreMaterial, rtttls: Sequence[str],
-              match_min: float = kn.THEME_REF_MATCH_MIN) -> Tuple[ScoreMaterial, Optional[int]]:
-    """Материал и такт главного мотива по RTTTL-эталонам того же произведения (общий механизм, не под одну пьесу):
+def theme_start(material: ScoreMaterial, rtttls: Sequence[str],
+                match_min: float = kn.THEME_REF_MATCH_MIN) -> Tuple[ScoreMaterial, Optional[float]]:
+    """Материал и доля главного мотива по RTTTL-эталонам того же произведения (общий механизм, не под одну пьесу):
     голос и место, где контур эталона совпал не меньше ``match_min`` (сет — ``knowledge.THEME_REF_MATCH_MIN``, одиночная
     пьеса — ``knowledge.CLASSIC_REF_MATCH_MIN``); тема в басу или в голосе партии (#3526) — этот голос
     становится мелодией материала (хук, тема, гармония и бас трека берут одно отображение). Эталонов нет — материал
@@ -722,7 +722,14 @@ def for_theme(material: ScoreMaterial, rtttls: Sequence[str],
               voice, bar, score, "главный мотив оттуда" if ok else "мало — материал не узнаётся")
     if not ok:
         raise HookError(f"главного мотива эталона нет в голосах материала: совпадение {score:.2f} < {match_min}")
-    return (replace(material, melody=voices(material)[voice]) if voice != "melody" else material), bar
+    return (replace(material, melody=voices(material)[voice]) if voice != "melody" else material), beat
+
+
+def for_theme(material: ScoreMaterial, rtttls: Sequence[str],
+              match_min: float = kn.THEME_REF_MATCH_MIN) -> Tuple[ScoreMaterial, Optional[int]]:
+    """Материал и такт главного мотива (:func:`theme_start`): хук сета берёт такты целиком."""
+    themed, beat = theme_start(material, rtttls, match_min)
+    return themed, None if beat is None else int(beat // _meter_bar(material))
 
 
 def _meter_bar(material: ScoreMaterial) -> float:
@@ -889,5 +896,6 @@ __all__ = ["DEVELOPMENT", "HOOK_BARS", "HookError", "MAX_FOLDED_SHARE", "OCTAVE_
            "RHYTHM_SECTIONS", "phrases",
            "develop", "diatonic", "fit_register", "for_theme", "from_material", "from_notes",
            "from_rtttl", "hook_defect", "material_hook", "material_scale", "material_unfit", "pick_phrase",
-           "composer_theme", "motif_references", "reference_contours", "rhythm_answer", "same_tune", "spill", "theme_cuts", "theme_fit", "theme_match",
-           "theme_span", "theme_version", "time_scale", "track_key", "tune_groups", "voices", "with_theme"]
+           "composer_theme", "motif_references", "reference_contours", "rhythm_answer", "same_tune", "spill",
+           "theme_cuts", "theme_fit", "theme_match", "theme_start", "theme_span", "theme_version", "time_scale",
+           "track_key", "tune_groups", "voices", "with_theme"]

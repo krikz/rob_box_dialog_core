@@ -77,21 +77,23 @@ def _rtttl(pitches) -> str:
 
 
 def test_reference_rtttl_starts_the_song_at_the_main_motif_or_refuses_the_material():
-    """Узнаваемость — тот же ``hook.for_theme``, что у DJ-трека: контур RTTTL-эталона нашёлся с такта 12 — песня с него
+    """Узнаваемость — та же ``hook.theme_start``, что у DJ-трека: контур RTTTL-эталона нашёлся с такта 12 — песня с него
     (мелодия = мелодия автора с такта 12); не нашёлся — материал не годится (``HookError``, заказ уходит в RTTTL)."""
     from rob_box_music.arrange import hook as hooks
 
-    m = scored()
+    m = scored((*DEGREES, 5, 3, 4, 0, 5, 3, 4, 0))
     ref = _rtttl([e.midi for e in m.melody[48:60]])  # такты 12–14: ступени 0 0 4 — только там
+    before = tuple(replace(e, dur_beats=2.0) for e in m.melody[:48:2])  # половинными: на мотив не похоже
+    m = replace(m, melody=(*before, *m.melody[48:]))
     track = song.score_song(m, seed=1, references=[ref])
     lead = track.parts["lead"].pitches
     tail = [e for e in m.melody if e.beat >= 48]
     assert [(e.midi, e.beat) for e in lead] == [(e.midi, e.beat - 48) for e in tail]
-    assert track.form.bars_total == 4
+    assert track.form.bars_total == 12
     scales = "ref:d=8,o=5,b=132:" + ",".join(["c,d,e,f,g,a,b,c6,b,a,g,f,e,d,c,d"] * 2)
     with pytest.raises(hooks.HookError, match="главного мотива"):
         song.score_song(m, seed=1, references=[scales])
-    assert song.score_song(m, seed=1).form.bars_total == 16  # без эталона — вся пьеса, как раньше
+    assert song.score_song(m, seed=1).form.bars_total == 24  # без эталона — вся пьеса, как раньше
 
 
 def test_single_piece_threshold_is_lower_than_the_set_one():

@@ -29,8 +29,9 @@ from ..model import (
     validate,
 )
 from ..instruments import shifted
-from . import harmony, hook as hooks, mix, pad, rhythm, song_meter
+from . import harmony, mix, pad, rhythm, song_meter
 from .song_meter import Count, Span, Verse
+from .song_start import lead_in, led_in, opening
 
 #: Песня не стыкуется в DJ-сете; переход — только чтобы трек прошёл валидатор модели.
 SONG_TRANSITION = Transition(8, 4, False)
@@ -275,15 +276,16 @@ def _sliced(events: Sequence[PitchEvent], verses: Sequence[Verse], role: str) ->
             if any(first <= e.beat < last for first, last in heard)]
 
 
-def _score_plan(material: ScoreMaterial, count: Count) -> List[Verse]:
+def _score_plan(material: ScoreMaterial, count: Count, before: float) -> List[Verse]:
     """Куплеты материала в долях; состав — строки ``knowledge.SONG_VERSES``: первый куплет — тема над аккомпанементом,
-    последний — полный состав, средние — со вторым составом."""
+    последний — полный состав, средние — со вторым составом. ``before`` — долей вступления: оно в первом куплете."""
     found = score_verses(material)
     rows = kn.SONG_VERSES[min(len(found), max(kn.SONG_VERSES))]
     out = []
     for i, (name, bar, bars) in enumerate(found):
         row = rows[0] if i == 0 else rows[-1] if i == len(found) - 1 else rows[min(1, len(rows) - 1)]
-        out.append(Verse(name, row[1], row[2], bar * count.bar, (bar + bars) * count.bar))
+        start = before + bar * count.bar if i else 0.0
+        out.append(Verse(name, row[1], row[2], start, before + (bar + bars) * count.bar))
     return song_meter.fitting(out)
 
 
@@ -301,7 +303,7 @@ def from_bar(material: ScoreMaterial, bar: int) -> ScoreMaterial:
 
     def notes(events):
         return tuple(replace(e, beat=e.beat - shift) for e in events if e.beat >= shift)
-    return replace(material, melody=notes(material.melody), bass=notes(material.bass),
+    return replace(material, melody=notes(material.melody), bass=notes(material.bass), pickup=(),
                    chords=tuple(heard(c) for c in material.chords if c.beat + c.dur_beats > shift + 1e-6),
                    phrases=tuple(Phrase(p.bar - bar, p.bars, p.relation, p.repeats)
                                  for p in material.phrases if p.bar >= bar),
@@ -329,20 +331,24 @@ def score_song(material: ScoreMaterial, *, seed: int, deck: str = "A", reference
                match_min: float = kn.CLASSIC_REF_MATCH_MIN) -> Track:
     """Песня по материалу партитуры (ADR-0154 PR-7B): мелодия автора один раз (``knowledge.SONG_MAX_BARS``),
     куплеты — :func:`score_verses`, пэд — аккорды автора арпеджио (``pad.arp_events``, порядок ``Style.arp_order``
-    стиля песни) или ударами такта (:mod:`.song_meter`), бас — голос автора; размер, темп и тональность — материала. Нет
-    аккордов или трек не прошёл валидатор — ``ValueError``/``TrackError`` (вызывающий берёт RTTTL-песню).
+    стиля песни) или ударами такта (:mod:`.song_meter`), бас — голос автора; размер, темп и тональность — материала.
+    Начинается песня с темы и её затакта (:mod:`.song_start`). Нет аккордов или трек не прошёл валидатор —
+    ``ValueError``/``TrackError`` (вызывающий берёт RTTTL-песню).
 
-    ``references`` — RTTTL того же произведения: узнаваемость — тот же ``hook.for_theme``, что у DJ-трека (голос
-    главного мотива становится мелодией, песня — с его такта); мотива эталона в голосах нет — ``HookError``
+    ``references`` — RTTTL того же произведения: узнаваемость — та же ``hook.theme_start``, что у DJ-трека (голос
+    главного мотива становится мелодией, песня — с его первой ноты); мотива эталона в голосах нет — ``HookError``
     (тоже ``ValueError``): материал не годится. Порог узнаваемости — ``match_min`` (одиночная пьеса, ADR-0157 §8 В1)."""
     validate_material(material)
     count = song_meter.count_of(material.meter)
-    material, anchor = hooks.for_theme(material, references, match_min)
-    material = from_bar(material, anchor or 0)
+    key, bpm = material.key, _score_bpm(material)
+    material, bar, upbeat = opening(material, references, match_min, bpm)
+    before = lead_in(upbeat, count)
+    material = from_bar(material, bar)
+    verses = _score_plan(material, count, before)
+    material = led_in(material, upbeat, before)
     spans = _chord_spans(material, kn.SONG_SCORE_PAD)
     if not spans:
         raise ValueError("у материала нет аккордов — аккомпанемент не из чего строить")
-    verses = _score_plan(material, count)
     form = song_meter.verse_form(verses, count)
     synths = {role: random.Random(f"song:{seed}:{role}").choice(kn.SONG_TIMBRES[role]) for role in kn.TONAL_ROLES}
     pad_events, drums = _score_accompaniment(spans, verses, count, form)
@@ -355,7 +361,6 @@ def score_song(material: ScoreMaterial, *, seed: int, deck: str = "A", reference
     tonal = {role: part for role, part in found.items() if part is not None}
     parts, track_mix = mix.mix_parts(SONG_STYLE, {**drums, **tonal}, form)
     form = replace(form, sections=tuple(replace(s, roles=frozenset(s.roles & set(parts))) for s in form.sections))
-    key, bpm = material.key, _score_bpm(material)
     hook = Hook(tuple(tonal["lead"].pitches), form.bars_total, material.material_id)
     sha = hashlib.sha256(repr((material.material_id, bpm, key, sorted(parts.items()))).encode()).hexdigest()[:8]
     track = Track(
