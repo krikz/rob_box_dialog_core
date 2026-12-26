@@ -85,7 +85,8 @@ GLIDE = {"ipa": "j", "dur": 0.025}
     ("по", [{"ipa": "p"}], [P]),  # английское придыхание: «по степи» слышалось «к тебе»
     ("пи", [{"ipa": "p"}, GLIDE], [{**P, "palatalized": True}]),
     ("сте", [{"ipa": "s"}, {"ipa": "t"}, GLIDE], [{"ipa": "s"}, {**T, "palatalized": True}]),
-    ("ре", [{"ipa": "ɾ"}, GLIDE], [{"ipa": "r", "dur": 0.07, "palatalized": True}]),
+    ("ле", [{"ipa": "l"}, GLIDE], [{"ipa": "l", "palatalized": True}]),  # с «й» «поле» слышалось как «поре»
+    ("ре", [{"ipa": "ɾ"}, GLIDE], [{"ipa": "r", "dur": 0.07}, GLIDE]),  # без него «берёза» — как «бельоза»
     ("чи", [{"ipa": "tʃ"}, GLIDE], [{"ipa": "tʃ"}]),  # «ч» и «щ» мягкие сами
     ("ще", [{"ipa": "ʃ", "dur": 0.18}, GLIDE], [{"ipa": "ʃ", "dur": 0.18}]),
     ("мья", [{"ipa": "m"}, GLIDE, {"ipa": "j"}], [{"ipa": "m", "palatalized": True}, {"ipa": "j"}]),  # «й» настоящее
@@ -98,6 +99,31 @@ def test_consonants_are_sung_in_russian(text, sounds, sung):
     item = {"text": text, "onset": sounds, "nucleus": nucleus, "coda": sounds, "wordEnd": True}
     got = _sung(syllables_of([item])[0].sound)
     assert got["onset"] == got["coda"] == sung and got["nucleus"] == nucleus
+
+
+def spoken(*syllables):
+    """Слоги слова: (текст, согласные до гласного, гласный, согласные после); ударный — со знаком или с «ё»."""
+    return [{"text": text, "onset": [{"ipa": sound} for sound in onset], "coda": [{"ipa": sound} for sound in coda],
+             "nucleus": {"ipa": vowel, "stress": int(STRESS_MARK in text or "ё" in text)},
+             "wordEnd": number == len(syllables)} for number, (text, onset, vowel, coda) in enumerate(syllables, 1)]
+
+
+@pytest.mark.parametrize("word, sung", [
+    ([("хо", "x", "o", ""), ("ро", "ɾ", "o", ""), ("шо́", "ʂ", "o", "")], "aao"),
+    ([("пи", "p", "i", ""), ("ло́т", "ɫ", "o", "t")], "io"),
+    ([("ё", "j", "o", ""), ("ло", "ɫ", "o", ""), ("чка", "k", "a", "")], "oaa"),  # «ё» ударная без знака
+    ([("ра́", "ɾ", "a", ""), ("ди", "d", "i", ""), ("о", "", "o", "")], "aio"),  # голое «о» в конце остаётся
+    ([("под", "p", "o", "d")], "a"),  # предлог безударен: «пад гарой»
+    ([("от", "", "o", "t")], "a"),
+    ([("о", "", "o", "")], "o"),
+    ([("до́м", "d", "o", "m")], "o"),
+    ([("пи", "p", "i", ""), ("лот", "ɫ", "o", "t")], "io"),  # ударение не отмечено — как прочёл движок
+    ([("to", "t", "o", "")], "o"),
+])
+def test_an_unstressed_o_is_sung_as_a(word, sung):
+    """Движок окал: «хОрОшО». По-русски так не поют."""
+    line = syllables_of(spoken(*word))
+    assert "".join(_sung(syllable.sound)["nucleus"]["ipa"] for syllable in line) == sung
 
 
 def test_a_foreign_syllable_is_left_to_the_engine():

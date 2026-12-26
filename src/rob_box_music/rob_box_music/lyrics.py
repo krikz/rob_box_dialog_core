@@ -37,9 +37,11 @@ _YO_WORDS = frozenset(
     "прощён прощённый спасённым берёза берёзы пчёлки ёлка ёлочка ещё счёт орёл костёр".split())
 _YO_STEMS = "чёрн тёмн зелён далёк весёл тёпл жёлт твёрд мёртв".split()
 _YO: Mapping[str, str] = {word.replace("ё", "е"): word for word in (*_YO_WORDS, *_YO_STEMS)}
-#: «Тёмный», но «темно» и «темница»: «ё» — только у прилагательных.
+#: «Тёмный», но «темно» и «темница»: «ё» — только у прилагательных, и только в начале слова: «вечерний» — не «чёрный».
+#: Перед ним бывает предлог, спетый слитно, и «не».
 _YO_ADJECTIVE = re.compile(
-    f"({'|'.join(stem.replace('ё', 'е') for stem in _YO_STEMS)})(?=(?:[ыи]й|[ао]я|ое|[ыи]е|ого|ому|ой|ую|ою|[ыи]м|[ыи]х|[ыи]ми)$)")
+    f"^(не|[вкс])?({'|'.join(stem.replace('ё', 'е') for stem in _YO_STEMS)})"
+    "(?=(?:[ыи]й|[ао]я|ое|[ыи]е|ого|ому|ой|ую|ою|[ыи]м|[ыи]х|[ыи]ми)$)")
 
 
 def words_of(verse: Sequence[Tuple[Any, str, bool]]) -> List[Tuple[str, Tuple[Any, ...]]]:
@@ -70,7 +72,7 @@ def _by_letters(text: str) -> str:
     («винооград» — уже ноты), «ё» на месте."""
     word = re.sub(r"[\W\d_]", "", unicodedata.normalize("NFC", text.lower()).translate(_TWINS))
     word = re.sub(r"([аыуэюя])\1+|([еиоё])\2{2,}", r"\1\2", word).removesuffix("ъ")
-    return _YO.get(word) or _YO_ADJECTIVE.sub(lambda stem: _YO[stem.group()], word)
+    return _YO.get(word) or _YO_ADJECTIVE.sub(lambda found: (found[1] or "") + _YO[found[2]], word)
 
 
 def language(words: Sequence[str]) -> str:
