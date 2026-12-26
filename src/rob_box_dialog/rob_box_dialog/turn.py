@@ -2801,13 +2801,15 @@ def voice_trip_plan(engine: "TurnEngine", turn: _Turn, cmd: Command, runnable: S
     return replace(cmd, speech=None)
 
 
-def promise_observation(engine: "TurnEngine", turn: _Turn, runnable: Sequence[ToolCall]) -> None:
-    """Наблюдение (``knowledge.OBSERVE_TOOL``, rob_box_project#6158): робот стоит и смотрит до минуты, ответ модели -
-    после данных. До вызова код говорит обещание «Понаблюдаю.» (``knowledge.OBSERVE_PROMISE``) - промежуточная фраза
-    хода «Секунду, думаю.» тогда не звучит (:func:`progress_due`: ход уже сказал). В тишине (В4) - молча."""
-    if not any(call.tool == kn.OBSERVE_TOOL for call in runnable) or engine.session.snapshot.top("Silence") is not None:
+def promise_look(engine: "TurnEngine", turn: _Turn, runnable: Sequence[ToolCall]) -> None:
+    """Долгий взгляд (``knowledge.LOOK_PROMISES``): наблюдение до минуты (rob_box_project#6158), чтение надписей -
+    секунды; ответ модели - после данных. До вызова код говорит обещание («Понаблюдаю.», «Сейчас прочту.») -
+    промежуточная фраза хода «Секунду, думаю.» тогда не звучит (:func:`progress_due`: ход уже сказал). В тишине
+    (В4) - молча."""
+    promise = next((kn.LOOK_PROMISES[call.tool] for call in runnable if call.tool in kn.LOOK_PROMISES), None)
+    if promise is None or engine.session.snapshot.top("Silence") is not None:
         return
-    engine._say(turn, phrases.text(kn.OBSERVE_PROMISE))
+    engine._say(turn, phrases.text(promise))
 
 
 def unsaid_trips(turn: _Turn, results: Sequence[ActionResult]) -> Sequence[ActionResult]:
@@ -4352,7 +4354,7 @@ class TurnEngine:
             return None
         note_owed(turn, runnable)
         fresh = voice_trip_plan(self, turn, fresh, runnable)  # «Еду в деканат.» звучит до поездки, не после (#5789)
-        promise_observation(self, turn, runnable)  # «Понаблюдаю.» до наблюдения: робот смотрит до минуты (#6158)
+        promise_look(self, turn, runnable)  # «Понаблюдаю.», «Сейчас прочту.» - до долгого взгляда (#6158)
         results = await self._execute(turn, runnable, snap)
         if self._stale(turn, "results"):
             return None

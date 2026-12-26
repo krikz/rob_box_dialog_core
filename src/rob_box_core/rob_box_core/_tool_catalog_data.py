@@ -2545,6 +2545,37 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                          'required': ['node'],
                          'accepts_kwargs': False},
         'skill': ()},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': True,
+        'destructive': False,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'long',
+        'event_source': 'topic:/perception/read/result',
+        'name': 'read_text',
+        'description': 'Прочитать надписи перед роботом: табличку на двери, вывеску, '
+                       'ценник, лист бумаги, подпись на коробке, экран. Для «что тут '
+                       'написано?», «прочитай табличку», «какой это кабинет?». '
+                       'Возвращает texts - дословный текст каждой надписи и на чём '
+                       'она; пустой список - надписей не видно. Читает то, на что '
+                       'робот смотрит сейчас: буквы в три сантиметра - метров с '
+                       'двух-трёх. Не для стихов, сказок и рэпа - их ты сочиняешь '
+                       'сам.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'what': {   'type': 'string',
+                                                        'description': 'Что прочитать, '
+                                                                       'словами '
+                                                                       'человека: '
+                                                                       '«табличка на '
+                                                                       'двери», «синяя '
+                                                                       'коробка»; '
+                                                                       'пусто - всё.',
+                                                        'default': ''}},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {'params': ['what'], 'required': [], 'accepts_kwargs': False},
+        'skill': ()},
     {   'llm_visible': True,
         'operator_visible': False,
         'read_only': False,
