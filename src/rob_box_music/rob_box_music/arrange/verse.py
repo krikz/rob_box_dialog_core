@@ -92,7 +92,7 @@ def syllables_of(items: Sequence[Mapping[str, Any]]) -> Tuple[Syllable, ...]:
     out: List[Syllable] = []
     for word in filter(None, words):
         for item in word:
-            sung = {**_clear(item), "phraseEnd": item is items[-1]}
+            sung = {**clear(item), "phraseEnd": item is items[-1]}
             sound = Sound(str(item["text"]), raw=json.dumps(sung, ensure_ascii=False))
             out.append(Syllable(sound, _accent(word, item), item is word[-1]))
     return tuple(out)
@@ -107,7 +107,7 @@ def _accent(word: Sequence[Mapping[str, Any]], item: Mapping[str, Any]) -> float
     return SHORT_ACCENT if plain.split(" ")[-1] in WEAK_WORDS else WORD_ACCENT  # предлог приклеен: «к тебе»
 
 
-def _clear(item: Mapping[str, Any]) -> Dict[str, Any]:
+def clear(item: Mapping[str, Any]) -> Dict[str, Any]:
     """Русский слог, который разберёт слушатель: слышная «р» и гласный, не съеденный согласными."""
     if not any("а" <= letter <= "я" or letter == "ё" for letter in str(item["text"]).lower()):
         return dict(item)
@@ -175,4 +175,4 @@ def _ending_cost(at: int, steps: int, accent: float) -> float:
     return 1.4 * max(0, rest - room) + 0.3 * max(0, room - rest - 2)
 
 
-__all__ = ["COMMON", "Meter", "STEP", "STRESS_MARK", "Syllable", "line_steps", "syllables_of"]
+__all__ = ["COMMON", "Meter", "STEP", "STRESS_MARK", "Syllable", "clear", "line_steps", "syllables_of"]
