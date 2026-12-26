@@ -96,6 +96,7 @@ def test_reading_is_a_long_query_of_the_perception_owner():
 @pytest.mark.parametrize("text", [
     "что тут написано?", "Робот, прочитай табличку", "прочти надпись на двери", "что там на вывеске",
     "прочитай, что там", "прочитай эту бумажку", "сколько стоит, глянь на ценник", "зачитай это вслух",
+    "Робот, какой это кабинет?", "что это за аудитория",
 ])
 def test_words_about_writing_open_the_reading(text):
     assert READ in _names(text)
