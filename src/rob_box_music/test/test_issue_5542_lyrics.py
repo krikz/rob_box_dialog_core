@@ -27,6 +27,30 @@ def test_a_word_is_spelled_as_the_dictionary_has_it(text, word):
     assert ly.spelling(text) == word
 
 
+@pytest.mark.parametrize("text, word", [
+    ("Но", "но"), ("ночь,", "ночь"), ("в до", "вдо"), ("к.не", "кне"), ("нашъ,", "наш"), ("объятья", "объятья"),
+    ("Bеликий", "великий"), ("Ра́до", "радо"), ("раассвете", "рассвете"), ("Владыыыка", "владыка"), ("ооой", "ой"),
+    ("винооград", "винооград"), ("длиннее", "длиннее"), ("1.Тих", "тих"),
+    # «ё» пишут не всегда
+    ("Темная", "тёмная"), ("темно", "темно"), ("темница", "темница"), ("черный", "чёрный"), ("Ее", "её"),
+    ("звезды", "звёзды"), ("поет", "поёт"), ("все", "все"), ("зелёного", "зелёного"),
+])
+def test_a_russian_word_is_spelled_by_its_letters(text, word):
+    assert ly.spelling(text) == word
+
+
+@pytest.mark.parametrize("text, tongue", [
+    ("Белый снег идёт и тает на крыльце", "ru"),
+    ("ла ла ла ла", "ru"),
+    ("Ой у лузі та ще й при березі", ""),  # украинский
+    ("Ој што ми је мило", ""),  # сербский
+    ("ябълко златна ябълко", ""),  # болгарский: «ъ» — гласная
+    ("Снег идёт snow is falling", "en"),  # перевод вставлен в тот же куплет
+])
+def test_russian_is_seen_by_its_letters(text, tongue):
+    assert ly.language([ly.spelling(word) for word in text.split()]) == tongue
+
+
 @pytest.mark.parametrize("text, tongue", [
     ("silent night holy night all is calm all is bright", "en"),
     ("happy birthday to you happy birthday to you", "en"),
@@ -58,8 +82,8 @@ def test_the_index_knows_which_scores_have_words_to_sing():
     """Хор ищет песню со словами по индексу: читать все ноты каталога ради этого нельзя."""
     rows = [replace(w.score_index_row(material, bars=3, file=f"{at}.json"), material_id=f"pdmx:{at}")
             for at, material in enumerate((score("silent night holy night", "round yon virgin"), score("stille nacht"),
-                                           score(), replace(score(), sung=())))]
+                                           score(), replace(score(), sung=()), score("белый снег идёт")))]
     conn = sqlite3.connect(":memory:")
     w.write_score_index(conn, rows)
     assert conn.execute("SELECT material_id, words FROM score_index ORDER BY material_id").fetchall() == [
-        ("pdmx:0", "en"), ("pdmx:1", ""), ("pdmx:2", ""), ("pdmx:3", "")]
+        ("pdmx:0", "en"), ("pdmx:1", ""), ("pdmx:2", ""), ("pdmx:3", ""), ("pdmx:4", "ru")]

@@ -20,7 +20,8 @@ from rob_box_music.model import Key, PitchEvent
 DICTIONARY = {
     "silent": "s|aɪ1| l|ə0|nt", "night": "n|aɪ1|t", "holy": "h|oʊ1| l|i0|", "all": "|ɔ1|l", "is": "|ɪ1|z",
     "calm": "k|ɑ1|m", "bright": "bɹ|aɪ1|t", "heaven": "h|ɛ1| v|ə0|n", "our": "|aʊ1| |ɝ0|", "every": "|ɛ1| v|ɝ0| |i0|",
-    "blessed": "bl|ɛ1|st", "bah": "b|ɑ1|", "zuzu": "z|u1| z|u0|", "bella": "b|ɛ1| l|ə0|", "ciao": "tʃ|aʊ1|"}
+    "blessed": "bl|ɛ1|st", "bah": "b|ɑ1|", "zuzu": "z|u1| z|u0|", "bella": "b|ɛ1| l|ə0|", "ciao": "tʃ|aʊ1|",
+    "зузу": "z|u1| z|u0|", "снег": "sn|e1|k", "утро": "|u1|t ɾ|o0|", "тёмный": "t|o1|m n|i0|j", "вдом": "vd|o1|m"}
 
 
 def spell(text):
@@ -88,6 +89,24 @@ def test_a_breath_ends_the_syllable():
     assert set(said(sw.worded(replace(song, lead=rest), spell))) == {0.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, *range(9, 16)}
 
 
+@pytest.mark.parametrize("notes, sung", [(sw.LAST_HELD, sw.LAST_HELD), (sw.LAST_HELD + 1, 1), (40, 1)])
+def test_the_last_word_is_not_held_through_the_solo_of_an_instrument(notes, sung):
+    """«Лесник»: слова кончились, а партию дальше играет гитара — голос тянул на ней «э-э-э» до конца песни."""
+    verse = lyric(ENGLISH)
+    start = float(len(verse) - 1)  # «bright» — на своей ноте и на всех, что за ней
+    song = sw.worded(song_with(verse, beats=len(verse) - 1 + notes), spell)
+    assert len([at for at in said(song) if at >= start]) == sung
+
+
+@pytest.mark.parametrize("rest, sung", [(sw.HELD_LONGEST, sw.HELD_LONGEST + 1), (sw.HELD_LONGEST + 1, 1)])
+def test_a_solo_between_the_verses_is_not_a_long_vowel(rest, sung):
+    """«Enter Sandman»: «off to never-never land» и сорок восемь долей гитары до следующей строки."""
+    ends = rest + 1
+    verse = (*lyric("night"), *lyric(ENGLISH, ends))
+    song = sw.worded(song_with(verse, beats=ends + 8), spell)
+    assert len([at for at in said(song) if at < ends]) == sung
+
+
 @pytest.mark.parametrize("text, sung", [
     ("our", ["|aʊ|ɹ"]),  # у словаря два слога, у автора нота
     ("heav'n", ["h|ɛ|vn"]),
@@ -107,8 +126,26 @@ def test_a_word_the_engine_cannot_read_leaves_its_notes_to_the_style():
     assert 1.0 not in said(song) and said(song)[0.0] == "n|aɪ|t" and said(song)[2.0] == "|ɔ|l"
 
 
-@pytest.mark.parametrize("text", ["O bel-la ciao bel-la ciao bel-la ciao ciao ciao", ""])
-def test_words_that_are_not_english_are_not_sung(text):
+def test_russian_words_are_read_by_their_letters():
+    """Предлог слитно, «ё» на месте, а «р» — трелью: одиночный удар языка в пении не слышен."""
+    song = sw.worded(song_with(lyric("Тем-ный снег ут-ро в.дом")), spell)
+    assert [said(song)[float(at)] for at in range(6)] == ["t|o|m", "n|i|j", "sn|e|k", "|u|t", "r|o|", "vd|o|m"]
+
+
+def test_a_preposition_on_its_own_note_does_not_break_its_neighbours():
+    """«В | день»: движок склеил бы предлог со следующим словом, а в общем чтении — с меткой."""
+    song = sw.worded(song_with(lyric("снег в снег к ут-ро")), spell)
+    assert {at: sound for at, sound in said(song).items() if at < 5.0} == {
+        0.0: "sn|e|k", 2.0: "sn|e|k", 4.0: "|u|t"}
+
+
+def test_verses_in_two_languages_are_both_sung():
+    song = sw.worded(song_with(lyric("снег " * 9), lyric(ENGLISH), lyric("bel-la ciao")), spell)
+    assert [said(song, verse)[0.0] for verse in range(len(song.words))] == ["sn|e|k", "|ɔ|l"]
+
+
+@pytest.mark.parametrize("text", ["O bel-la ciao bel-la ciao bel-la ciao ciao ciao", "Ој ут-ро", ""])
+def test_words_in_an_unknown_language_are_not_sung(text):
     song = song_with(lyric(text)) if text else song_with()
     assert sw.worded(song, spell) is song
 
@@ -126,7 +163,7 @@ def test_the_soloist_and_the_doubles_sing_the_words_and_the_others_give_way():
     plan = cp.arrange_choir(song)
     lead = {round(voice.at + note[1], 4): note[3] for voice in plan.voices if voice.group == "lead"
             and not voice.name.startswith("final") for note in voice.clip.notes}
-    assert all(bool(lead[at].raw) == (32.0 <= at < 38.0 or at >= 38.0) for at in lead)
+    assert all(bool(lead[at].raw) == (32.0 <= at < 38.0) for at in lead)
     assert plan.under_lead == cp.WORDS_UNDER and not cp.arrange_choir(replace(song, words=())).under_lead
 
 
