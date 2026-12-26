@@ -321,7 +321,8 @@ name = "rob-box-dialog-core"
 # 0.7.291: зверь подаёт голос в рэпе хором (rob_box_project#5542). arrange.creatures.with_call(план рэпа, зверь): «та-даа» перед первой строкой, после последней и между кусками, где есть место; слов не перебивает. Роботу: пин и заказ guest у рэпа.
 # 0.7.292: клиент модели закрывается (rob_box_station#94). DeepSeekProvider/MiMoProvider.aclose() читал метод AsyncOpenAI.is_closed как признак, считал клиента закрытым и не закрывал никогда. Роботу и колонке: пин, правок не нужно.
 # 0.7.293: снят каркас голосов, которым никто не пользовался (ревизия ADR 26.12). rob_box_llm: tts_provider_registry (TTSProviderRegistry, TTSProviderFactory, register_builtin_tts_providers), ProviderBuilder, TTSHealth, крючки list_voices и healthcheck у BaseTTSProvider и MiniMax, два списка голосов внутри minimax_tts. Звали их только тесты; голоса перечисляет rob_box_dialog_host.tts_voice_registry, адаптер выбирает говорящий. Роботу и колонке менять нечего.
-version = "0.7.293"
+# 0.7.294: из шва «Знакомый» снята подсказка лица (rob_box_harness.identity: FaceSignal, FaceObservation, configure_face_hint, note_face_seen, recent_face_observation[_by_name]) - её звал только тест робота. Имя голоса лицом подтверждает speaker_adapter (FaceSightings, ADR-0130 §2.6). Роботу: тест test_issue_3024 уйти до пина.
+version = "0.7.294"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
