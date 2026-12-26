@@ -64,13 +64,9 @@ def test_without_sections_verses_group_phrases():
     assert track.form.bars_total == 16 and len(track.form.sections) == 2
 
 
-def test_material_without_chords_or_meter_is_refused():
+def test_material_without_chords_is_refused():
     with pytest.raises(ValueError, match="аккорд"):
         song.score_song(replace(scored(), chords=()), seed=1)
-    waltz = scored(DEGREES[:8], sections=(), meter=(3, 4))
-    if kn.TRIPLE_METER_MODE == "unfit":
-        with pytest.raises(ValueError, match="3/4"):
-            song.score_song(waltz, seed=1)
 
 
 _NAMES = ("c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b")

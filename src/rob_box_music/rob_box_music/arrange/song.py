@@ -10,23 +10,27 @@
 Песня из материала партитуры (ADR-0154 PR-7B, :func:`score_song`): «сыграй <произведение>», когда произведение есть в
 индексе партитур, — мелодия автора один раз, куплеты = секции материала (:func:`score_verses`), аккомпанемент — аккорды
 автора арпеджио (фактура ``arp``, ``pad.arp_events``) и басовый голос автора, а не ``core/harmonize``.
+
+Размер у песни свой (:mod:`.song_meter`, rob_box_project#3609): вальс звучит вальсом, в 4/4 его никто не переводит.
 """
 
 from __future__ import annotations
 
 import hashlib
+import math
 import random
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .. import knowledge as kn
-from ..material import MeterMap, Phrase, ScoreMaterial, ScoreSection, bar_beats, meter_map, validate_material
+from ..material import ChordSpan, Phrase, ScoreMaterial, ScoreSection, bar_beats, validate_material
 from ..model import (
-    BEATS_PER_BAR, STEPS_PER_BAR, Form, Harmony, HistoryKey, Hook, Key, Part, PitchEvent, Section, Track, Transition,
+    BEATS_PER_BAR, STEPS_PER_BAR, Form, Grid, Harmony, HistoryKey, Hook, Key, Part, PitchEvent, Track, Transition,
     validate,
 )
 from ..instruments import shifted
-from . import harmony, hook as hooks, mix, pad, rhythm
+from . import harmony, hook as hooks, mix, pad, rhythm, song_meter
+from .song_meter import Count, Span, Verse
 
 #: Песня не стыкуется в DJ-сете; переход — только чтобы трек прошёл валидатор модели.
 SONG_TRANSITION = Transition(8, 4, False)
@@ -45,8 +49,8 @@ class SongMaterial:
 
     ``drums``/``hats`` — рисунки на такт (16 шагов, ``knowledge.SONG_DRUM_SYMBOLS``), пустая строка — без них.
     ``pad_sus`` — длина удара аккорда пэда в долях; ``None`` — аккорд держится всю свою длительность.
-    ``per_bar`` — долей в такте: 3 у песни на три четверти. Такую поёт хор (``arrange.choir.song_of_theme``), а
-    :func:`song_track` откажется: сетка модели — четыре четверти.
+    ``per_bar`` — долей в такте: 3 у песни на три четверти. Рисунков ударных у неё нет (они на 16 шагов): ударные и
+    удары аккорда даёт размер (:mod:`.song_meter`).
     """
 
     melody_id: str
@@ -73,33 +77,48 @@ def verse_count(theme_bars: int) -> int:
     return max(1, min(most, round(kn.SONG_TARGET_BARS / max(theme_bars, 1))))
 
 
-def _events(line: Line, offset: float, sus: Optional[float] = None) -> List[PitchEvent]:
-    out: List[PitchEvent] = []
+def _line_spans(line: Line) -> List[Span]:
+    """Созвучия партии ``harmonize`` за один проход: ``(доля, долей, ноты)``; паузы пропущены."""
+    out: List[Span] = []
     beat = 0.0
     for notes, dur in line:
-        chord = notes if isinstance(notes, tuple) else (notes,)
-        length = min(float(sus), float(dur)) if sus else float(dur)
-        out += [PitchEvent(int(m), offset + beat, length, 2) for m in chord if m is not None]
+        tones = tuple(int(m) for m in (notes if isinstance(notes, tuple) else (notes,)) if m is not None)
+        if tones:
+            out.append((beat, float(dur), tones))
         beat += float(dur)
     return out
 
 
-def _tonal(role: str, synth: str, line: Line, form: Form, theme_beats: float,
-           sus: Optional[float] = None) -> Optional[Part]:
-    events: List[PitchEvent] = []
-    start = 0.0
-    for sec in form.sections:
-        if role in sec.roles:
-            events += _events(line, start, sus)
-        start += theme_beats
+def _events(line: Line, offset: float, sus: Optional[float] = None) -> List[PitchEvent]:
+    return [PitchEvent(m, offset + beat, min(float(sus), dur) if sus else dur, 2)
+            for beat, dur, tones in _line_spans(line) for m in tones]
+
+
+#: Сетка тональной партии песни: её ноты стоят на своих долях, а не на 16-х.
+_FREE = rhythm.grid(())
+
+
+def _part(role: str, synth: str, events: Sequence[PitchEvent], grid: Grid = _FREE) -> Optional[Part]:
+    """Тональная партия из нот: регистр — от нижней до верхней; нот нет — и партии нет."""
     if not events:
         return None
     pitches = [e.midi for e in events]
-    return Part(role, synth, rhythm.grid(()), tuple(events), 0.0, (min(pitches), max(pitches)))
+    return Part(role, synth, grid, tuple(events), 0.0, (min(pitches), max(pitches)))
+
+
+def _tonal(role: str, synth: str, line: Line, verses: Sequence[Verse], sus: Optional[float] = None) -> Optional[Part]:
+    """Партия ``harmonize``: один проход с начала каждого куплета, где роль звучит."""
+    return _part(role, synth, [e for verse in verses if role in verse.roles for e in _events(line, verse.start, sus)])
+
+
+def _drum_part(role: str, grid: Grid) -> Part:
+    """Партия ударной роли; бочка — сэмпл стиля с настоящим низом (``mix.kick_sound``)."""
+    sample = mix.kick_sound(SONG_STYLE).sample if role == "kick" else 0
+    return Part(role, kn.PLAY_SYNTH, grid, None, 0.0, (0, 0), sample)
 
 
 def _drums(drums: str, hats: str) -> Dict[str, Part]:
-    """Рисунки ``harmonize`` → сетки ролей (такт); бочка — сэмпл стиля с настоящим низом (``mix.kick_sound``)."""
+    """Рисунки ``harmonize`` → сетки ролей (такт)."""
     steps: Dict[str, List[int]] = {}
     for pattern in (drums, hats):
         if pattern and len(pattern) != STEPS_PER_BAR:
@@ -108,16 +127,33 @@ def _drums(drums: str, hats: str) -> Dict[str, Part]:
             role = kn.SONG_DRUM_SYMBOLS.get(symbol)
             if role is not None:
                 steps.setdefault(role, []).append(i)
-    kick = mix.kick_sound(SONG_STYLE)
-    return {role: Part(role, kn.PLAY_SYNTH, rhythm.grid(on, accents={0: 3}), None, 0.0, (0, 0),
-                       kick.sample if role == "kick" else 0)
-            for role, on in steps.items()}
+    return {role: _drum_part(role, rhythm.grid(on, accents={0: 3})) for role, on in steps.items()}
 
 
-def _form(theme_bars: int, roles: frozenset) -> Form:
-    plan = kn.SONG_VERSES[verse_count(theme_bars)]
-    return Form(tuple(Section(name, theme_bars, energy, frozenset(sec & roles), False)
-                      for name, energy, sec in plan), kind=kn.FORM_SONG)
+def _meter_drums(verses: Sequence[Verse], count: Count, form: Form) -> Dict[str, Part]:
+    """Ударные такта не на 4/4 (:func:`.song_meter.drum_steps`): рисунок — на всю форму, такты модели его режут."""
+    length = form.bars_total * STEPS_PER_BAR
+    steps = song_meter.drum_steps(verses, count)
+    return {role: _drum_part(role, rhythm.grid(on, length)) for role, on in steps.items()}
+
+
+def _theme_count(material: SongMaterial) -> Count:
+    """Счёт такта темы; партии разной длины или мелодия не в целое число тактов — ``ValueError``."""
+    beats, per_bar = material.beats, int(material.per_bar)
+    if per_bar < 1 or per_bar != material.per_bar:
+        raise ValueError(f"такт {material.per_bar} долей: не целое число четвертей")
+    for name, line in (("bass", material.bass), ("pad", material.pad)):
+        if abs(sum(d for _n, d in line) - beats) > 1e-6:
+            raise ValueError(f"{name}: длина {sum(d for _n, d in line)} долей ≠ мелодии {beats}")
+    if beats % per_bar:
+        raise ValueError(f"мелодия {beats} долей — не целое число тактов")
+    return song_meter.count_of((per_bar, 4))
+
+
+def _theme_verses(beats: float) -> List[Verse]:
+    """Куплеты темы: каждый — вся мелодия (``knowledge.SONG_VERSES``)."""
+    plan = kn.SONG_VERSES[verse_count(math.ceil(beats / BEATS_PER_BAR))]
+    return [Verse(name, energy, roles, i * beats, (i + 1) * beats) for i, (name, energy, roles) in enumerate(plan)]
 
 
 def _voiced_lead(part: Optional[Part], synth: Optional[str], shift: int) -> Optional[Part]:
@@ -136,26 +172,24 @@ def song_track(material: SongMaterial, *, seed: int, deck: str = "A", lead_synth
                lead_shift: int = 0) -> Track:
     """Трек-песня по материалу ``harmonize``; ``ValueError``/``TrackError`` — материал не ложится в модель.
     ``lead_synth``/``lead_shift`` — лид инструмента заказа (:func:`_voiced_lead`)."""
-    if material.per_bar != BEATS_PER_BAR:
-        raise ValueError(f"такт {material.per_bar} долей: сетка песни — {BEATS_PER_BAR}")
-    beats = material.beats
-    theme_bars = int(round(beats / BEATS_PER_BAR))
-    for name, line in (("bass", material.bass), ("pad", material.pad)):
-        if abs(sum(d for _n, d in line) - beats) > 1e-6:
-            raise ValueError(f"{name}: длина {sum(d for _n, d in line)} долей ≠ мелодии {beats}")
-    if theme_bars * BEATS_PER_BAR != beats:
-        raise ValueError(f"мелодия {beats} долей — не целое число тактов")
+    count = _theme_count(material)
+    verses = _theme_verses(material.beats)
+    form = song_meter.verse_form(verses, count)
     synths = {role: random.Random(f"song:{seed}:{role}").choice(kn.SONG_TIMBRES[role]) for role in kn.TONAL_ROLES}
     drums = _drums(material.drums, material.hats)
-    form = _form(theme_bars, frozenset(drums) | set(kn.TONAL_ROLES))
-    tonal = {"lead": _voiced_lead(_tonal("lead", synths["lead"], material.lead, form, beats), lead_synth, lead_shift),
-             "bass": _tonal("bass", synths["bass"], material.bass, form, beats),
-             "pad": _tonal("pad", synths["pad"], material.pad, form, beats, material.pad_sus)}
+    tonal = {"lead": _voiced_lead(_tonal("lead", synths["lead"], material.lead, verses), lead_synth, lead_shift),
+             "bass": _tonal("bass", synths["bass"], material.bass, verses),
+             "pad": _tonal("pad", synths["pad"], material.pad, verses, material.pad_sus)}
+    if not count.square:
+        drums = _meter_drums(verses, count, form)
+        chords = [(verse.start + beat, dur, tones) for verse in verses
+                  for beat, dur, tones in _line_spans(material.pad)]
+        tonal["pad"] = _part("pad", synths["pad"], song_meter.accompany(chords, verses, count))
     # песня без «качания» и без клубного LPF-свипа: mix_parts по форме песни (PR-7)
     parts, track_mix = mix.mix_parts(SONG_STYLE, {**drums, **{r: p for r, p in tonal.items() if p is not None}}, form)
     form = replace(form, sections=tuple(replace(s, roles=frozenset(s.roles & set(parts))) for s in form.sections))
     key = Key(material.root, material.mode)
-    hook = Hook(tuple(_events(material.lead, 0.0)), theme_bars, material.melody_id)
+    hook = Hook(tuple(_events(material.lead, 0.0)), math.ceil(material.beats / BEATS_PER_BAR), material.melody_id)
     sha = hashlib.sha256(repr((material.melody_id, material.bpm, key, sorted(parts.items()))).encode()).hexdigest()[:8]
     track = Track(
         track_id=f"classic:{material.melody_id}:{deck}:{sha}", seed=seed, bpm=material.bpm, key=key, form=form,
@@ -169,23 +203,16 @@ def song_track(material: SongMaterial, *, seed: int, deck: str = "A", lead_synth
 
 # ── Песня из материала партитуры (ADR-0154 PR-7B) ──────────────────────────────────────────────────────────────
 
-def _meter(material: ScoreMaterial) -> MeterMap:
-    mm = meter_map(material.meter)
-    if mm is None:
-        raise ValueError(f"размер {material.meter[0]}/{material.meter[1]} в 4/4 не переводится (ADR-0154 §3.6)")
-    return mm
-
-
-def _piece_bars(material: ScoreMaterial, mm: MeterMap) -> int:
+def _piece_bars(material: ScoreMaterial) -> int:
     end = max(e.beat + e.dur_beats for e in material.melody)
-    return max(1, int(-(-end // mm.bar)))
+    return max(1, math.ceil(end / bar_beats(material.meter) - 1e-6))
 
 
 def score_verses(material: ScoreMaterial) -> List[Tuple[str, int, int]]:
     """Куплеты песни ``(имя, первый такт, тактов)`` в тактах материала: секции партитуры по порядку (такты до первой
     — «intro»); без секций — фразы подряд, пока куплет не наберёт ``knowledge.SONG_SCORE_VERSE_BARS`` тактов (без
     фраз — по столько тактов). Покрывают пьесу от первого такта до последней ноты."""
-    end = _piece_bars(material, _meter(material))
+    end = _piece_bars(material)
     marks = {s.bar: s.name for s in sorted(material.sections, key=lambda s: s.bar) if s.bar < end}
     if not marks:
         step = kn.SONG_SCORE_VERSE_BARS
@@ -200,8 +227,9 @@ def score_verses(material: ScoreMaterial) -> List[Tuple[str, int, int]]:
     return [(marks[b], b, e - b) for b, e in zip(starts, starts[1:] + [end])]
 
 
-def _club(material: ScoreMaterial, mm: MeterMap, events) -> List[PitchEvent]:
-    return [PitchEvent(e.midi, *mm.note(e.beat, e.dur_beats), e.accent) for e in events]
+def _notes(events: Sequence[PitchEvent]) -> List[PitchEvent]:
+    """Ноты автора на его долях и полной длины: лига через тактовую черту держится."""
+    return [PitchEvent(e.midi, e.beat, e.dur_beats, e.accent) for e in events]
 
 
 def _octave_into(midi: int, register: Tuple[int, int]) -> int:
@@ -212,15 +240,13 @@ def _octave_into(midi: int, register: Tuple[int, int]) -> int:
     return midi
 
 
-def _chord_spans(material: ScoreMaterial, mm: MeterMap, register: Tuple[int, int]
-                 ) -> List[Tuple[float, float, Tuple[int, ...]]]:
-    """Аккорды автора → ``(доля клуба, долей, обращение)`` на сетке 16-х: обращение — ближайшее к предыдущему
-    (голосоведение), аккорд без тонов (``other``) — прима."""
-    out: List[Tuple[float, float, Tuple[int, ...]]] = []
+def _chord_spans(material: ScoreMaterial, register: Tuple[int, int]) -> List[Span]:
+    """Аккорды автора → ``(доля, долей, обращение)`` на сетке 16-х: обращение — ближайшее к предыдущему
+    (голосоведение), аккорд без тонов (``other``) — прима. Аккорд звучит до своего конца, сколько бы тактов ни занял."""
+    out: List[Span] = []
     step = BEATS_PER_BAR / STEPS_PER_BAR
     for c in material.chords:
-        start, dur = mm.note(c.beat, c.dur_beats)
-        start, beats = round(start / step) * step, round(dur / step) * step
+        start, beats = round(c.beat / step) * step, round(c.dur_beats / step) * step
         pcs = tuple((c.root_pc + i) % 12 for i in kn.CHORD_INTERVALS[c.quality])[:3]
         options = harmony.voicings(pcs, register)
         if beats <= 0 or not options:
@@ -234,58 +260,68 @@ def _chord_spans(material: ScoreMaterial, mm: MeterMap, register: Tuple[int, int
     return out
 
 
-def _score_bass(material: ScoreMaterial, mm: MeterMap, spans, register: Tuple[int, int]) -> List[PitchEvent]:
+def _score_bass(material: ScoreMaterial, spans: Sequence[Span], register: Tuple[int, int]) -> List[PitchEvent]:
     """Басовый голос автора в регистре баса песни; голоса нет — прима аккорда автора на его длину."""
     if material.bass:
-        return [replace(e, midi=_octave_into(e.midi, register)) for e in _club(material, mm, material.bass)]
+        return [replace(e, midi=_octave_into(e.midi, register)) for e in _notes(material.bass)]
     return [PitchEvent(_octave_into(min(v), register), b, d, 2) for b, d, v in spans]
 
 
-def _sliced(events: Sequence[PitchEvent], form: Form, role: str) -> List[PitchEvent]:
-    """События роли только в секциях, где роль звучит; нота не переходит за конец формы."""
-    out, start = [], 0.0
-    total = form.bars_total * BEATS_PER_BAR
-    for sec in form.sections:
-        end = start + sec.bars * BEATS_PER_BAR
-        if role in sec.roles:
-            out += [replace(e, dur_beats=min(e.dur_beats, total - e.beat)) for e in events if start <= e.beat < end]
-        start = end
-    return out
+def _sliced(events: Sequence[PitchEvent], verses: Sequence[Verse], role: str) -> List[PitchEvent]:
+    """События роли в куплетах, где роль звучит; нота не переходит за конец песни."""
+    end = verses[-1].end
+    heard = [(verse.start, verse.end) for verse in verses if role in verse.roles]
+    return [replace(e, dur_beats=min(e.dur_beats, end - e.beat)) for e in events
+            if any(first <= e.beat < last for first, last in heard)]
 
 
-def _score_form(verses: List[Tuple[str, int, int]], mm: MeterMap) -> Form:
-    """Секции песни по куплетам материала; состав — строки ``knowledge.SONG_VERSES``: первый куплет — тема над
-    аккомпанементом, последний — полный состав, средние — со вторым составом."""
-    rows = kn.SONG_VERSES[min(len(verses), max(kn.SONG_VERSES))]
-    out, total = [], 0
-    for i, (name, bar, bars) in enumerate(verses):
-        row = rows[0] if i == 0 else rows[-1] if i == len(verses) - 1 else rows[min(1, len(rows) - 1)]
-        end = int(-(-(bar + bars) * mm.club // BEATS_PER_BAR))
-        club = end - total
-        if club <= 0:
-            continue
-        if total + club > kn.SONG_MAX_BARS:
-            break
-        out.append(Section(name, club, row[1], row[2], False))
-        total += club
-    return Form(tuple(out), kind=kn.FORM_SONG)
+def _score_plan(material: ScoreMaterial, count: Count) -> List[Verse]:
+    """Куплеты материала в долях; состав — строки ``knowledge.SONG_VERSES``: первый куплет — тема над аккомпанементом,
+    последний — полный состав, средние — со вторым составом."""
+    found = score_verses(material)
+    rows = kn.SONG_VERSES[min(len(found), max(kn.SONG_VERSES))]
+    out = []
+    for i, (name, bar, bars) in enumerate(found):
+        row = rows[0] if i == 0 else rows[-1] if i == len(found) - 1 else rows[min(1, len(rows) - 1)]
+        out.append(Verse(name, row[1], row[2], bar * count.bar, (bar + bars) * count.bar))
+    return song_meter.fitting(out)
 
 
 def from_bar(material: ScoreMaterial, bar: int) -> ScoreMaterial:
     """Материал с такта ``bar`` (такты исходного размера): ноты, аккорды, фразы и секции раньше него отброшены,
-    остальное сдвинуто к началу — песня начинается с главного мотива."""
+    остальное сдвинуто к началу — песня начинается с главного мотива. Аккорд, что начался раньше и ещё звучит, остаётся:
+    без него аккомпанемент молчал бы до следующего."""
     if bar <= 0:
         return material
     shift = bar * bar_beats(material.meter)
 
+    def heard(c: ChordSpan) -> ChordSpan:
+        beat = max(0.0, c.beat - shift)
+        return replace(c, beat=beat, dur_beats=c.beat + c.dur_beats - shift - beat)
+
     def notes(events):
         return tuple(replace(e, beat=e.beat - shift) for e in events if e.beat >= shift)
     return replace(material, melody=notes(material.melody), bass=notes(material.bass),
-                   chords=tuple(replace(c, beat=c.beat - shift) for c in material.chords if c.beat >= shift),
+                   chords=tuple(heard(c) for c in material.chords if c.beat + c.dur_beats > shift + 1e-6),
                    phrases=tuple(Phrase(p.bar - bar, p.bars, p.relation, p.repeats)
                                  for p in material.phrases if p.bar >= bar),
                    sections=tuple(ScoreSection(s.name, s.bar - bar, s.bars, s.origin)
                                   for s in material.sections if s.bar >= bar))
+
+
+def _score_accompaniment(spans: Sequence[Span], verses: Sequence[Verse], count: Count,
+                         form: Form) -> Tuple[List[PitchEvent], Dict[str, Part]]:
+    """Пэд и ударные песни из материала: такт в рисунок 4/4 — арпеджио 16-ми и ``knowledge.SONG_SCORE_DRUMS``, прочие
+    размеры — удары своего такта (:mod:`.song_meter`)."""
+    if count.square:
+        return list(pad.arp_events(SONG_STYLE.arp_order, spans)), _drums(kn.SONG_SCORE_DRUMS, kn.SONG_SCORE_HATS)
+    return song_meter.accompany(spans, verses, count), _meter_drums(verses, count, form)
+
+
+def _score_bpm(material: ScoreMaterial) -> int:
+    """Темп автора, без метронома — обычный для размера (``knowledge.SONG_METER_BPM``); в пределах тракта."""
+    bpm = material.bpm or kn.SONG_METER_BPM.get(material.meter, kn.SONG_SCORE_BPM)
+    return max(kn.BPM_RANGE[0], min(kn.BPM_RANGE[1], int(round(bpm))))
 
 
 def score_song(material: ScoreMaterial, *, seed: int, deck: str = "A", references: Sequence[str] = (),
@@ -293,38 +329,33 @@ def score_song(material: ScoreMaterial, *, seed: int, deck: str = "A", reference
                match_min: float = kn.CLASSIC_REF_MATCH_MIN) -> Track:
     """Песня по материалу партитуры (ADR-0154 PR-7B): мелодия автора один раз (``knowledge.SONG_MAX_BARS``),
     куплеты — :func:`score_verses`, пэд — аккорды автора арпеджио (``pad.arp_events``, порядок ``Style.arp_order``
-    стиля песни), бас — голос автора; темп и тональность — материала. Размер не переводится в 4/4, нет аккордов или
-    трек не прошёл валидатор — ``ValueError``/``TrackError`` (вызывающий берёт RTTTL-песню).
+    стиля песни) или ударами такта (:mod:`.song_meter`), бас — голос автора; размер, темп и тональность — материала. Нет
+    аккордов или трек не прошёл валидатор — ``ValueError``/``TrackError`` (вызывающий берёт RTTTL-песню).
 
     ``references`` — RTTTL того же произведения: узнаваемость — тот же ``hook.for_theme``, что у DJ-трека (голос
     главного мотива становится мелодией, песня — с его такта); мотива эталона в голосах нет — ``HookError``
     (тоже ``ValueError``): материал не годится. Порог узнаваемости — ``match_min`` (одиночная пьеса, ADR-0157 §8 В1)."""
     validate_material(material)
+    count = song_meter.count_of(material.meter)
     material, anchor = hooks.for_theme(material, references, match_min)
     material = from_bar(material, anchor or 0)
-    mm = _meter(material)
-    spans = _chord_spans(material, mm, kn.SONG_SCORE_PAD)
+    spans = _chord_spans(material, kn.SONG_SCORE_PAD)
     if not spans:
         raise ValueError("у материала нет аккордов — аккомпанемент не из чего строить")
-    form = _score_form(score_verses(material), mm)
+    verses = _score_plan(material, count)
+    form = song_meter.verse_form(verses, count)
     synths = {role: random.Random(f"song:{seed}:{role}").choice(kn.SONG_TIMBRES[role]) for role in kn.TONAL_ROLES}
-    pad_events = pad.arp_events(SONG_STYLE.arp_order, spans)
-    lines = {"lead": _club(material, mm, material.melody), "pad": list(pad_events),
-             "bass": _score_bass(material, mm, spans, kn.SONG_REGISTERS["bass"])}
-    tonal = {}
-    for role, events in lines.items():
-        notes = _sliced(events, form, role)
-        if notes:
-            pitches = [e.midi for e in notes]
-            grid = rhythm.grid(range(STEPS_PER_BAR)) if role == "pad" else rhythm.grid(())
-            tonal[role] = Part(role, synths[role], grid, tuple(notes), 0.0, (min(pitches), max(pitches)))
-    if "lead" in tonal:
-        tonal["lead"] = _voiced_lead(tonal["lead"], lead_synth, lead_shift)
-    drums = _drums(kn.SONG_SCORE_DRUMS, kn.SONG_SCORE_HATS)
+    pad_events, drums = _score_accompaniment(spans, verses, count, form)
+    lines = {"lead": _notes(material.melody), "pad": pad_events,
+             "bass": _score_bass(material, spans, kn.SONG_REGISTERS["bass"])}
+    grids = {"pad": rhythm.grid(range(STEPS_PER_BAR))} if count.square else {}
+    found = {role: _part(role, synths[role], _sliced(events, verses, role), grids.get(role, _FREE))
+             for role, events in lines.items()}
+    found["lead"] = _voiced_lead(found["lead"], lead_synth, lead_shift)
+    tonal = {role: part for role, part in found.items() if part is not None}
     parts, track_mix = mix.mix_parts(SONG_STYLE, {**drums, **tonal}, form)
     form = replace(form, sections=tuple(replace(s, roles=frozenset(s.roles & set(parts))) for s in form.sections))
-    key = material.key
-    bpm = max(kn.BPM_RANGE[0], min(kn.BPM_RANGE[1], int(round((material.bpm or kn.SONG_SCORE_BPM) * mm.tempo_ratio))))
+    key, bpm = material.key, _score_bpm(material)
     hook = Hook(tuple(tonal["lead"].pitches), form.bars_total, material.material_id)
     sha = hashlib.sha256(repr((material.material_id, bpm, key, sorted(parts.items()))).encode()).hexdigest()[:8]
     track = Track(

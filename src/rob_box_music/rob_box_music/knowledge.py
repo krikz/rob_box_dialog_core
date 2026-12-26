@@ -2832,12 +2832,20 @@ SONG_SCORE_VERSE_BARS = 8
 SONG_SCORE_DRUMS = "X...o...X...o..."
 SONG_SCORE_HATS = "-.-.-.-.-.-.-.-."
 SONG_SCORE_BPM = 100
+#: Темп пьесы без метронома, четвертей в минуту: медиана темпа партитур каталога в этом размере (PDMX, 139 549 строк,
+#: 26.12.2026; размеры от тысячи партитур). Нет в таблице — :data:`SONG_SCORE_BPM`: такова медиана 4/4, 3/4 и 2/4.
+SONG_METER_BPM: Mapping[Tuple[int, int], int] = {(2, 2): 120, (4, 2): 130, (3, 2): 176, (6, 4): 210, (3, 8): 82,
+                                                 (6, 8): 120, (9, 8): 120, (12, 8): 113}
+#: Удар аккорда в «ум-па-па» (такт не на 4/4, ``arrange.song_meter.accompany``) — доля единицы такта: оба «па» слышны
+#: порознь, спад ``warmpad`` их связывает. Близко к удару ``harmonize`` (0.4 доли), который владелец слушал.
+SONG_STAB_SHARE = 0.5
 #: Коридор арпеджио пэда песни из материала: внутри ``SONG_REGISTERS["pad"]``, под мелодией (архив: лид p1 56).
 SONG_SCORE_PAD: Tuple[int, int] = (55, 76)
 
 __all__ += [
     "FORM_CLUB", "FORM_SONG", "SONG_DRUM_SYMBOLS", "SONG_KEY_FIT_MIN", "SONG_MAX_BARS", "SONG_REGISTERS",
-    "SONG_SCORE_BPM", "SONG_SCORE_DRUMS", "SONG_SCORE_PAD", "SONG_SCORE_HATS", "SONG_SCORE_VERSE_BARS", "SONG_TARGET_BARS",
+    "SONG_METER_BPM", "SONG_SCORE_BPM", "SONG_SCORE_DRUMS", "SONG_SCORE_PAD", "SONG_SCORE_HATS", "SONG_SCORE_VERSE_BARS",
+    "SONG_STAB_SHARE", "SONG_TARGET_BARS",
     "SONG_HEARD", "SONG_ROLE_LEVEL_DB", "SONG_TIMBRES", "SONG_VERSES", "SYNTH_OCTAVE_DROP",
     "SYNTH_ROOT_LIFT", "synth_lift_semitones",
 ]

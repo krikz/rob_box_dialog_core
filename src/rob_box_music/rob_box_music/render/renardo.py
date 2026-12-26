@@ -43,7 +43,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from .. import knowledge as kn
 from ..arrange.mix import alternate_pan, duck_envelope, file_gain, section_arc, voice_amp
-from ..model import (BEATS_PER_BAR, SAMPLE_ROLES, STEPS_PER_BAR, Part, Stereo, Track, roles_at_bar, sounding,
+from ..model import (BEATS_PER_BAR, SAMPLE_ROLES, STEPS_PER_BAR, Form, Part, Stereo, Track, roles_at_bar, sounding,
                      validate)
 from .program import Program
 
@@ -186,13 +186,15 @@ def _note_delay(role: str, offsets: Sequence[int], opts: Sequence[str], bpm: int
     return [f"delay={_list(_num(_delay_beats(ms, bpm)) for ms in offsets)}"]
 
 
-def _stereo(st: Optional[Stereo], hits: Optional[Sequence[bool]], bpm: int) -> List[str]:
-    """Аргументы ширины: ``hits`` — удары свёрнутого рисунка ударной роли, ``None`` — тональная роль."""
+def _stereo(st: Optional[Stereo], hits: Optional[Sequence[bool]], bpm: int, short: bool = False) -> List[str]:
+    """Аргументы ширины: ``hits`` — удары свёрнутого рисунка ударной роли, ``None`` — тональная роль; ``short`` —
+    список сторон свернуть до периода."""
     if st is None:
         return []
     opts = []
     if hits is not None and st.pan:
-        opts.append(f"pan={_list(_num(p) for p in alternate_pan(hits, st.pan, st.first))}")
+        sides = alternate_pan(hits, st.pan, st.first)
+        opts.append(f"pan={_list(_num(p) for p in (_period(sides) if short else sides))}")
     elif st.voices == 2:
         haas = _delay_beats(st.haas_ms, bpm)
         opts += [f"pan=(({_num(-st.pan)}, {_num(st.pan)}),)", f"pshift=((0, {_num(st.detune)}),)"]
@@ -207,7 +209,8 @@ def _tail(track: Track, role: str, part: Part, accents: Sequence[int], varied: b
     amplify = _amplify(track, role, accents, varied, gains)
     if len(set(amplify)) > 1:
         opts.append(f"amplify={_list(_num(a) for a in amplify)}")
-    return opts + _stereo(st, hits, track.bpm) + _lpf(track, role) + _hpf(track, role)
+    long = track.form.song and track.form.bar_beats != BEATS_PER_BAR  # рисунок бывает длиной во всю форму (#3609)
+    return opts + _stereo(st, hits, track.bpm, short=long) + _lpf(track, role) + _hpf(track, role)
 
 
 def _delay_beats(offset_ms: int, bpm: int) -> float:
@@ -215,14 +218,18 @@ def _delay_beats(offset_ms: int, bpm: int) -> float:
 
 
 def _drum_fold(cells: Sequence[Optional[tuple]], active: Sequence[bool],
-               bars_total: int) -> Tuple[List[Optional[tuple]], Optional[List[float]]]:
+               form: Form) -> Tuple[List[Optional[tuple]], Optional[List[float]]]:
     """Рисунок ``play()`` с периодом — степенью двойки шагов (фаза слоёв; санитайзер v1 #1803 его бы достроил).
 
     Секции с разными рисунками (вид build ↔ drop, PR-7) складываются в период формы (48 тактов — не степень
     двойки). Тогда рисунок — объединение ударов на наибольшем периоде-степени двойки, а удары, которых в секции
-    нет, глушит ``amplify`` 0: второй список — усиления на всю форму (акцент удара или 0)."""
+    нет, глушит ``amplify`` 0: второй список — усиления на всю форму (акцент удара или 0).
+
+    У песни период любой (вальс — три такта модели, #3609): она не стыкуется, её форма встаёт на долю, кратную своей
+    длине, а период рисунка форму делит."""
+    bars_total = form.bars_total
     pattern = _fold(cells, active, bars_total)
-    if not len(pattern) & (len(pattern) - 1):
+    if form.song or not len(pattern) & (len(pattern) - 1):
         return pattern, None
     period = max(b for b in range(1, bars_total + 1) if bars_total % b == 0 and not b & (b - 1)) * STEPS_PER_BAR
     union: List[Optional[tuple]] = [None] * period
@@ -238,7 +245,7 @@ def _drum_line(slot: str, role: str, part: Part, track: Track) -> str:
     steps = part.grid.steps
     total = track.form.bars_total * STEPS_PER_BAR
     cells = [(st.accent, st.offset_ms) if st.on else None for st in steps * (total // len(steps))]
-    pattern, gains = _drum_fold(cells, _active_steps(track, role), track.form.bars_total)
+    pattern, gains = _drum_fold(cells, _active_steps(track, role), track.form)
     symbol = part.play_symbol
     accents = [c[0] for c in pattern if c]
     full = [c[0] if c else 0 for c in pattern]
@@ -263,7 +270,7 @@ def _pack_drum_line(slot: str, role: str, part: Part, track: Track) -> str:
     info = kn.SAMPLE_CATALOG[part.synth_or_sample]
     total = track.form.bars_total * STEPS_PER_BAR
     cells = [(st.accent, st.offset_ms) if st.on else None for st in part.grid.steps * (total // len(part.grid.steps))]
-    pattern, gains = _drum_fold(cells, _active_steps(track, role), track.form.bars_total)
+    pattern, gains = _drum_fold(cells, _active_steps(track, role), track.form)
     starts = sorted({0} | {i for i, c in enumerate(pattern) if c})
     durs, delays = _pack_timing(pattern, starts, track.bpm)
     folded = _period(_pack_amplify(pattern, gains, starts, total))
@@ -544,7 +551,7 @@ def render(track: Track, deck: str) -> Program:
         code="\n".join(lines) + "\n", track_id=track.track_id, deck=deck, bpm=track.bpm,
         form_beats=float(track.form.bars_total * BEATS_PER_BAR), slots=slots,
         synths=frozenset(tonal), samples=frozenset(drums), sample_files=frozenset(files),
-        arc=section_arc(track.form, track.bpm),
+        arc=section_arc(track.form, track.bpm), bar_beats=track.form.bar_beats,
     )
 
 
