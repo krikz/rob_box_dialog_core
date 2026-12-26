@@ -89,7 +89,7 @@ def test_neutral_command_emotion_changes_nothing(emotion):
 def test_command_emotion_colours_speaking_and_done():
     assert ex.merge(ex.reflex("speaking"), "speaking", "happy").emotion == "happy"
     assert ex.merge(ex.reflex("done"), "done", "sad").emotion == "sad"
-    assert ex.merge(ex.reflex("done"), "done", "sleepy").emotion == "sleep"
+    assert ex.merge(ex.reflex("done"), "done", "sleepy").emotion == "sleepy"
     assert ex.merge(ex.reflex("done"), "done", "police_lights").emotion == "police_lights"
 
 
