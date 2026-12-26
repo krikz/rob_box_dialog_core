@@ -101,10 +101,9 @@ class _Facts:
 
 
 def _playing(title: str) -> MusicStateMemory:
-    """Имя — как у живого плеера: снимок, затем ``/voice/music/form`` (``observe_track_name``)."""
+    """Имя — как у живого плеера: в фактах ``dj`` снимка."""
     memory = MusicStateMemory()
-    memory.observe_state(MusicPlayerState("playing", track_id="t-1", ts=10.0))
-    memory.observe_track_name(title)
+    memory.observe_state(MusicPlayerState("playing", track_id="t-1", ts=10.0, dj_info={"title": title}))
     return memory
 
 
