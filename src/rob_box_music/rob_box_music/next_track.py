@@ -8,12 +8,13 @@
 «следующий вопрос», «смени песню на Катюшу», «давай следующую повеселее».
 
 :func:`asks_next` — вся реплика об этом; :func:`next_route` — путь хода, когда идёт сет: заказ собирает код, модель не
-нужна.
+нужна. Пока сет ждёт конца заказанной песни, та же просьба — «вернись к сету» (:func:`asks_back`,
+``knowledge.BACK_SPEECH``): модель на неё рассказывала, что сет вернётся сам.
 """
 
 from __future__ import annotations
 
-from typing import Dict, FrozenSet, Tuple
+from typing import Dict, FrozenSet, Mapping, Tuple
 
 from . import knowledge as kn
 from .source import _is_word, _phrase
@@ -25,30 +26,32 @@ NEXT_ROUTE = "next:track"
 _SPARE = "spare"
 
 
-def _lexicon() -> Dict[Tuple[str, ...], str]:
-    """Запись речи (слова подряд) → вид ``NEXT_SPEECH``."""
-    out = {tuple(entry.split()): kind for kind, entries in kn.NEXT_SPEECH.items() for entry in entries}
+def _lexicon(speech: Mapping[str, Tuple[str, ...]]) -> Dict[Tuple[str, ...], str]:
+    """Запись речи (слова подряд) → вид таблицы ``speech``."""
+    out = {tuple(entry.split()): kind for kind, entries in speech.items() for entry in entries}
     topic = kn.EDIT_TOPIC
     for entry in (*topic.address, *topic.fillers, *topic.lead_skip, *kn.LAYER_SPEECH["spare"]):
         out.setdefault(tuple(entry.split()), _SPARE)
     return out
 
 
-_LEXICON = _lexicon()
-_LONGEST = max(len(entry) for entry in _LEXICON)
+_NEXT = _lexicon(kn.NEXT_SPEECH)
+_BACK = _lexicon({**kn.BACK_SPEECH, _SPARE: kn.BACK_SPEECH[_SPARE] + tuple(
+    entry for kind in (_SPARE, "track", "music", "this") for entry in kn.NEXT_SPEECH[kind])})
 
 
-def _kinds(text: str) -> FrozenSet[str]:
-    """Виды слов реплики, длинная запись побеждает; есть чужое слово — пусто."""
+def _kinds(text: str, lexicon: Mapping[Tuple[str, ...], str]) -> FrozenSet[str]:
+    """Виды слов реплики по таблице ``lexicon``, длинная запись побеждает; есть чужое слово — пусто."""
     words = [token for token in _phrase(text).tokens if _is_word(token)]
+    longest = max(map(len, lexicon))
     out = set()
     at = 0
     while at < len(words):
-        sizes = range(min(_LONGEST, len(words) - at), 0, -1)
-        size = next((size for size in sizes if tuple(words[at : at + size]) in _LEXICON), 0)
+        sizes = range(min(longest, len(words) - at), 0, -1)
+        size = next((size for size in sizes if tuple(words[at : at + size]) in lexicon), 0)
         if not size:
             return frozenset()
-        out.add(_LEXICON[tuple(words[at : at + size])])
+        out.add(lexicon[tuple(words[at : at + size])])
         at += size
     return frozenset(out)
 
@@ -59,7 +62,7 @@ def asks_next(text: str) -> bool:
     следующий» — о человеке. Вопрос («какой следующий трек?») — не просьба."""
     if asks(text):
         return False
-    kinds = _kinds(text)
+    kinds = _kinds(text, _NEXT)
     if "track" in kinds:
         return bool(kinds & {"next", "other", "leave"})
     if "vague" in kinds:
@@ -67,10 +70,17 @@ def asks_next(text: str) -> bool:
     return "next" in kinds or ("leave" in kinds and bool(kinds & {"music", "this"}))
 
 
-def next_route(text: str, in_set: bool) -> str:
+def asks_back(text: str) -> bool:
+    """Вся реплика — просьба вернуться к сету: «вернись к сету», «продолжай сет», «хватит этой песни, верни сет». Сет
+    должен быть назван: «вернись» бывает о езде, «продолжай» — о рассказе."""
+    return not asks(text) and {"back", "set"} <= _kinds(text, _BACK)
+
+
+def next_route(text: str, in_set: bool, waits: bool = False) -> str:
     """Путь хода «следующий трек» (:data:`NEXT_ROUTE`) или «»: идёт сет, и вся реплика об этом. Без сета следующего
-    трека нет — что поставить, решает модель."""
-    return NEXT_ROUTE if in_set and asks_next(text) else ""
+    трека нет — что поставить, решает модель. ``waits`` — сет ждёт конца заказанной песни: «вернись к сету» — та же
+    просьба."""
+    return NEXT_ROUTE if (in_set or waits) and asks_next(text) or waits and asks_back(text) else ""
 
 
-__all__ = ["NEXT_ROUTE", "asks_next", "next_route"]
+__all__ = ["NEXT_ROUTE", "asks_back", "asks_next", "next_route"]

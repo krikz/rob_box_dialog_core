@@ -7,7 +7,7 @@
 import pytest
 
 from rob_box_music import knowledge as kn
-from rob_box_music.next_track import NEXT_ROUTE, asks_next, next_route
+from rob_box_music.next_track import NEXT_ROUTE, asks_back, asks_next, next_route
 from rob_box_music.render_mode import render_route
 from rob_box_music.track_edit import edit_route
 
@@ -44,9 +44,37 @@ def test_other_words_are_left_to_the_model(text):
     assert not asks_next(text) and next_route(text, in_set=True) == ""
 
 
-def test_the_tables_do_not_fight():
+@pytest.mark.parametrize("text", [
+    "Робот, вернись к сету", "верни сет", "верни сэт обратно", "давай обратно сет", "вернись к диджей сету",
+    "продолжай сет", "Робот, продолжай диджейский сет", "давай дальше сет", "хватит, вернись к сету",
+    "хватит этой песни, вернись к сету", "надоела эта песня, верни сет", "вернись к вечеринке, пожалуйста",
+    "ладно, верни диджей-сет", "ну всё, поехали обратно в сет", "можешь вернуться к своему сету?",
+])
+def test_the_set_that_waits_is_called_back(text):
+    """Прогон 26.12: сет ждал конца «Калинки», на «вернись к сету» модель сказала, что он вернётся сам."""
+    assert asks_back(text) and next_route(text, in_set=False, waits=True) == NEXT_ROUTE
+    assert not asks_next(text) and next_route(text, in_set=True) == ""  # сет играет: возвращаться неоткуда
+
+
+@pytest.mark.parametrize("text", [
+    "вернись", "Робот, вернись на базу", "вернись к столу", "продолжай", "продолжай рассказывать", "дальше",
+    "верни музыку", "верни бас", "не возвращайся к сету", "когда вернёшься к сету?", "а сет вернётся?",
+    "после песни вернись к сету", "доиграй и вернись к сету", "вернись к сету про космос", "продолжай сет на рок",
+    "вернись к сету и сделай погромче", "расскажи дальше про сет", "сет", "поставь сет", "",
+])
+def test_the_set_is_not_called_back_by_other_words(text):
+    """Мутация: не требовать слова «сет» — «вернись на базу» и «продолжай» увели бы песню с деки."""
+    assert not asks_back(text) and next_route(text, in_set=False, waits=True) == ""
+
+
+def test_the_next_track_calls_the_waiting_set_too():
+    assert next_route("Робот, следующий трек", in_set=False, waits=True) == NEXT_ROUTE
+
+
+@pytest.mark.parametrize("speech", [kn.NEXT_SPEECH, {**kn.BACK_SPEECH, "next": kn.NEXT_SPEECH["spare"]}])
+def test_the_tables_do_not_fight(speech):
     """Слово стоит в одной таблице: иначе его смысл решал бы порядок таблиц."""
-    words = [word for entries in kn.NEXT_SPEECH.values() for word in entries]
+    words = [word for entries in speech.values() for word in entries]
     assert len(words) == len(set(words))
     assert all(word == word.lower() and "ё" not in word for word in words)
 
