@@ -78,6 +78,11 @@ _SAME_PLACE = 0.7
 _WAVE = 0.35  # разброс цен от зерна: другой ритм при равных
 #: Русская «р» у движка — один удар языка, и в пении она пропадает: «утро» слышно как «уто». Короткая трель слышна.
 _TAP, _TRILL = "ɾ", {"ipa": "r", "dur": 0.07}
+#: «П», «т» и «к» движок произносит по-английски, с придыханием: «по степи» слышно как «к тебе». По-русски — без него.
+_PLAIN = frozenset("ptk")
+#: Мягкость движок показывает коротким «й» за твёрдой согласной: «п-йи». Язык у него умеет и мягкую артикуляцию, тогда
+#: «й» лишнее. «Ч» и «щ» мягкие сами. «Й» настоящее («семья») — без длительности.
+_SOFT_GLIDE, _SOFT_ALREADY = {"ipa": "j", "dur": 0.025}, frozenset(("tʃ", "ʃ"))
 #: Согласные русского слога занимают не больше этой доли времени от прошлого гласного: «пусть все» не съедает гласные.
 _ONSET_SHARE = 0.5
 
@@ -108,11 +113,27 @@ def _accent(word: Sequence[Mapping[str, Any]], item: Mapping[str, Any]) -> float
 
 
 def clear(item: Mapping[str, Any]) -> Dict[str, Any]:
-    """Русский слог, который разберёт слушатель: слышная «р» и гласный, не съеденный согласными."""
+    """Русский слог, который разберёт слушатель: согласные — по-русски (:func:`_pronounced`), и гласный ими не съеден.
+
+    Товарищ Шифу сравнил 26.12 на слух: «однозначно лучше». «О» без ударения оставлено как есть: с «а» («малако») ни он,
+    ни распознаватель речи разницы не слышат."""
     if not any("а" <= letter <= "я" or letter == "ё" for letter in str(item["text"]).lower()):
         return dict(item)
-    clear = {part: [_TRILL if sound["ipa"] == _TAP else sound for sound in item[part]] for part in ("onset", "coda")}
-    return {**item, **clear, "onsetShare": _ONSET_SHARE}
+    return {**item, **{part: _pronounced(item[part]) for part in ("onset", "coda")}, "onsetShare": _ONSET_SHARE}
+
+
+def _pronounced(sounds: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    """Согласные подряд: «р» — трелью, глухие взрывные — без придыхания, мягкие — мягко, а не с «й»."""
+    out: List[Mapping[str, Any]] = []
+    for sound in sounds:
+        if out and dict(sound) == _SOFT_GLIDE:
+            if out[-1]["ipa"] not in _SOFT_ALREADY:
+                out[-1] = {**out[-1], "palatalized": True}
+        elif sound["ipa"] == _TAP:
+            out.append(_TRILL)
+        else:
+            out.append({**sound, "aspirated": False} if sound["ipa"] in _PLAIN else sound)
+    return out
 
 
 def line_steps(line: Sequence[Syllable], meter: Meter, chance: random.Random, like: Sequence[int] = (),
