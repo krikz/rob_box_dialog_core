@@ -82,7 +82,7 @@ REASON_WORDS = {
     "provider_down": "сервис генерации не отвечает",
     "rejected": "сервис генерации отклонил заказ",
     "timeout": "генерация не уложилась по времени",
-    "no_material": "мелодии для живой версии у меня нет",
+    "no_material": "мелодии для кавера у меня нет",
     "theme_cache": "под тему хватает сочинённого раньше",
     # тему не назвал человек и по ней в кэше ничего — сначала сочинённое раньше в том же стиле (Шифу 29.10 «давай В»)
     "style_cache": "по теме сочинённого нет — беру сочинённое раньше в том же стиле",
@@ -1258,7 +1258,7 @@ def _cover_options(ask: SourceAsk, ctx: SourceContext, work: CoverWork) -> Tuple
     if not reason:
         out.append(Option(f"{GENERATE}:cover:{kn.COVER_MODEL}", {
             "live": 1.0, "asked": 1.0 if (ask.generated or ask.fresh) else 0.0, "cost": model.credits_per_task,
-            "wait_s": kn.COVER_WAIT_S}, f"живая версия: кавер нашей мелодии ({style or work.instrument})"))
+            "wait_s": kn.COVER_WAIT_S}, f"кавер нашей мелодии ({style or work.instrument})"))
     return out, reason
 
 
@@ -1427,31 +1427,32 @@ def _excuse(route: Route, tail: str = ".") -> str:
 
 
 def _cover_what(work: CoverWork, ask: SourceAsk) -> str:
-    """«на ситаре» / «в стиле «оркестр»» — чем будет живая версия (из таблиц, не от LLM)."""
+    """«на ситаре» / «в стиле «оркестр»» — чем будет кавер (из таблиц, не от LLM)."""
     ins = kn.INSTRUMENTS.get(work.instrument)
     style = kn.GEN_STYLES.get(cover_style_key(work, ask))
     return f"на {ins.prepositional}" if ins else f"в стиле «{style.name}»" if style else ""
 
 
 def cover_note(route: Route) -> str:
-    """Фраза пути пьесы с кавером (В4, ADR-0148: от кода): мост — «живую готовлю, через ~N с, а пока своя»; кавера
-    нет из-за денег/сервиса — «живую сейчас не сделаю: <причина>»; нашей мелодии нет — «»."""
+    """Фраза пути пьесы с кавером (В4, ADR-0148: от кода): мост — «готовлю кавер, через ~N с, а пока играю сам»;
+    кавера нет из-за денег/сервиса — «кавер сейчас не сделаю: <причина>»; нашей мелодии нет — «». Кавер — запись:
+    «живой» версией его не зовут, «вживую» у робота — свой живой код (rob_box_project#6949)."""
     work = route.work
     if work is None or route.ask.vocal:
         return ""
-    what = " ".join(p for p in ("Живую версию", _cover_what(work, route.ask)) if p)
+    what = " ".join(p for p in ("кавер", _cover_what(work, route.ask)) if p)
     if route.kind == GENERATE:
-        return f"{what} готовлю — секунд через {int(kn.COVER_WAIT_S)}, а пока своя."
+        return f"Готовлю {what} — секунд через {int(kn.COVER_WAIT_S)}, а пока играю сам."
     if route.kind == SYNTH and work.material and route.gen_reason:
         words = REASON_WORDS.get(route.gen_reason, route.gen_reason)
-        return f"{what} {'сделать не вышло' if route.failed else 'сейчас не сделаю'}: {words}."
+        return f"{what[0].upper()}{what[1:]} {'сделать не вышло' if route.failed else 'сейчас не сделаю'}: {words}."
     return ""
 
 
 def cover_failed_text(work: CoverWork, reason: str) -> str:
     """Генерация кавера упала, мост доигрывает (В3): фраза кода с причиной, без тихой подмены."""
     name = f" «{work.said}»" if work.said else ""
-    return f"Живой версии{name} не будет: {REASON_WORDS.get(reason, reason)}."
+    return f"Кавера{name} не будет: {REASON_WORDS.get(reason, reason)}."
 
 
 def cover_rejected_text(work: CoverWork, others: bool) -> str:
@@ -1465,7 +1466,7 @@ def cover_ready_text(work: CoverWork, ask: SourceAsk) -> str:
     """Кавер сгенерирован и встал на деку вместо моста."""
     tail = _cover_what(work, ask)
     name = f" «{work.said}»" if work.said else ""
-    return f"А вот живая версия{name}{' ' + tail if tail else ''}."
+    return f"А вот и кавер{name}{' ' + tail if tail else ''}."
 
 
 #: Причины, о которых синтез-запас молчит: генерации нет совсем или её выключили (просили своё).
