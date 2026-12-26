@@ -511,6 +511,10 @@ VOICE_PLAIN_NOT_WITH: Tuple[str, ...] = ("с", "со", "про", "о", "об")
 #: Стебель, которым реплика называет Химеру. Тот же, что в :data:`SOUND_STEMS` (группа ``sound``): нового списка нет,
 #: ``has_word`` ловит «химерой» / «химеру» / «химера».
 CHIMERA_STEM = "химер"
+#: Тело движка → голос каталога (``rob_box_dialog_host.tts_voice_registry``): им читается рэп, который просят «химерой»
+#: (:func:`rob_box_dialog.rap_ask.chimera_voice`, rob_box_project#5542). Голос робота от такой просьбы не меняется.
+CHIMERA_VOICES: Mapping[str, str] = MappingProxyType({
+    "male": "chimera_male", "female": "chimera_female", "child": "chimera_child"})
 #: Голосовые движки, которые зовут своим именем без слова «голос» (#5492, слово Шифу 11.12: «говори химерой детским
 #: … или химера — тогда включится химера мужской»). Основа открывает ту же команду Tier-1, что «голос*»
 #: (``grammar._voice``): кроме неё в реплике — только слова имени голоса и :data:`VOICE_FILLER`. «Скажи химерой
@@ -4737,6 +4741,11 @@ PERFORM_BACKING_START_S: float = MUSIC_START_WAIT_S
 #: микрофон после речи + окно ответа ``REPLY_WINDOW_S`` (одно окно с вопросом об имени).
 PERFORM_ASK_PHRASE_S = 4.0
 PERFORM_ASK_WAIT_S: float = PERFORM_ASK_PHRASE_S + IDENTITY_MIC_GRACE_S + REPLY_WINDOW_S
+#: Рэп без подложки держит свой такт (акапелла, rob_box_project#5542): темп петли битбокса — в такт на 90 ударах влезают
+#: 93 % строк рэпа робота (замер 26.12.2026, 119 строк). Следующий куплет встаёт на ближайшую половину такта: сетки
+#: никто не слышит, и ждать целый такт незачем.
+RAP_BPM = 90.0
+RAP_GRID_BEATS = 2.0
 #: Причины отказа подложки (остальные — ``error``); у каждой, кроме ``busy``, фраза ``perform.no_backing.{reason}``.
 #: ``busy`` — без фразы: человек ответил «нет» на «выключить и зачитать?» или музыка успела встать — читаем под неё.
 PERFORM_NO_BACKING_REASONS: Tuple[str, ...] = ("quota", "network", "timeout", "busy")
@@ -5563,9 +5572,13 @@ class SingForm:
 SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
     "live": SingForm(closed_tools=("generate_music", "request_music"), needs_perform=True, backings=SYNTH_BACKINGS),
     # «зачитай рэп под битбокс» (rob_box_project#5542): то же, а подложку назвал человек. Играет другая музыка — как у
-    # любой подложки, вопрос «выключить и зачитать?».
+    # любой подложки, вопрос «выключить и зачитать?». «Зачитай рэп химерой» — сюда же: голос и бит одного горла.
     "live_beatbox": SingForm(closed_tools=("generate_music", "request_music"), needs_perform=True,
                              backings=("beatbox",)),
+    # «зачитай рэп акапелла», «… без бита» (rob_box_project#5542): подложки нет, такт рэп держит сам
+    # (``plan.perform``: :data:`RAP_BPM`).
+    "live_acapella": SingForm(closed_tools=("generate_music", "request_music"), needs_perform=True, kinds=("rap",),
+                              backings=("none",)),
     "live_over": SingForm(closed_tools=("generate_music", "request_music"), needs_perform=True, backings=("none",)),
     "generate": SingForm(needs_tool="generate_music",
                          kinds=tuple(k for k in PERFORM_KINDS if k not in SING_PERFORM_KINDS)),
@@ -5822,18 +5835,23 @@ def creature_form(creature: str) -> SingForm:
                     tool_values=(("creature", (creature,)), ("call", calls)), perform_closed=form.perform_closed)
 
 
-def _asked_voice_family(text: str, head: str) -> str:
+def _asked_voice_family(text: str, head: str, over_music: bool = False) -> str:
     """Семья по голосу, которого просят слова реплики: битбокс (:func:`beatbox_asked`) идёт первым, за ним — битбокс
-    подложкой под чтение робота и голос существа Химеры (:func:`creature_asked`); ничего из этого — ``""``. ``head`` —
-    голова пути: петь на живом решил хост, на пустом это должны сказать слова. У хора свой битбокс: «спой хором
-    нирвану под битбокс» — хор."""
+    подложкой под чтение робота, рэп без подложки и рэп голосом Химеры (:mod:`rob_box_dialog.rap_ask`), голос существа
+    Химеры (:func:`creature_asked`); ничего из этого — ``""``. ``head`` — голова пути: петь на живом решил хост, на
+    пустом это должны сказать слова. У хора свой битбокс: «спой хором нирвану под битбокс» — хор."""
     from rob_box_dialog.beatbox_ask import over_beatbox, performs_over_beatbox  # noqa: PLC0415 — импортирует knowledge
     from rob_box_dialog.choir_ask import choir_asked  # noqa: PLC0415 — choir_ask импортирует knowledge
+    from rob_box_dialog.rap_ask import acapella_rap, chimera_rap  # noqa: PLC0415 — импортирует knowledge
 
     if beatbox_asked(text):
         return "beatbox"
     if (over_beatbox(text) if head else performs_over_beatbox(text)) and not choir_asked(text):
         return "live_beatbox"
+    if acapella_rap(text):
+        return "live_acapella"
+    if chimera_rap(text):  # играет музыка — она и есть подложка, как у ``live_over``
+        return "live_over" if over_music else "live_beatbox"
     return "creature" if creature_asked(text) else ""
 
 
@@ -5848,7 +5866,9 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
     пением не считается, а схема тула без семьи остаётся ``call``. «Покажи химеру» глагола нет — семья пуста.
     Просьба о битбоксе (:func:`beatbox_asked`) на пустом и на живом маршруте — семья ``beatbox`` (#5492): «спой
     битбокс» хост считает пением, а «зачитай битбокс» — нет, звучать должен один и тот же номер. Битбокс подложкой
-    («зачитай рэп под битбокс», :mod:`rob_box_dialog.beatbox_ask`) — семья ``live_beatbox`` (#5542). Генерацию
+    («зачитай рэп под битбокс», :mod:`rob_box_dialog.beatbox_ask`) — семья ``live_beatbox`` (#5542), и рэп голосом
+    Химеры («зачитай рэп химерой», :mod:`rob_box_dialog.rap_ask`) — она же; «зачитай рэп акапелла» — семья
+    ``live_acapella``. Генерацию
     («сгенерируй песню про битбокс») и правку играющего семья не перебивает. Просьба голосом существа Химеры
     (:func:`creature_asked`: «зачитай что-нибудь аллигатором», «спой птицей») на тех же маршрутах — семья
     ``creature`` (#5542); битбокс идёт первым. Просьба спеть хором (:func:`rob_box_dialog.choir_ask.choir_asked`) —
@@ -5863,7 +5883,7 @@ def sing_family(route: str, over_music: bool = False, text: str = "") -> str:
         return head
     if head == PLAY_ROUTE:
         return sing_family("", over_music, text) or "piece"
-    voice = _asked_voice_family(text, head) if head in ("", "live") else ""
+    voice = _asked_voice_family(text, head, over_music) if head in ("", "live") else ""
     if voice:
         return voice
     if choir_asked(text):
