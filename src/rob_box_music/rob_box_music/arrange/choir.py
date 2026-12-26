@@ -18,13 +18,15 @@ from itertools import filterfalse
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from .. import knowledge as kn
-from ..material import PitchEvent, ScoreMaterial, bar_beats
+from ..lyrics import verses_language
+from ..material import PitchEvent, ScoreMaterial, SungPart, bar_beats
 from .hook import reference_contours
 from .hook import voices as voices_of
 from .song import SongMaterial
 from .theme_align import best_match, pitches
 
 Note = Tuple[float, float, float]  # (миди, доля, длина в долях)
+Lyric = Tuple[float, str, bool]  # (доля ноты, слог под ней, кончилось ли слово)
 
 
 @dataclass(frozen=True)
@@ -57,8 +59,13 @@ THEME_SECONDS = 25.0
 THEME_TARGET_SECONDS = 30.0
 #: Партия ведёт песню, если занята хотя бы в такой доле тактов.
 LEAD_BARS = 0.4
+#: Одноголосная партитура: поющая линия — вся мелодия, если в ней хотя бы такая доля её нот.
+WHOLE_LINE = 0.9
 #: Рингтон узнаётся в двух голосах почти одинаково — разница меньше этой; тогда ведёт партия, а не общая мелодия.
 THEME_TIE = 0.1
+#: Слова на весь хор пишут один раз — под одной партией. Солист без своих берёт их, если на его ноты приходится хотя бы
+#: такая доля слогов.
+SHARED_WORDS = 0.9
 #: Проходов темы → чем они отличаются: ``quiet`` — солист и бас, ``full`` — подпевки, ``break`` — без солиста.
 THEME_PASSES: Mapping[int, Tuple[str, ...]] = {
     2: ("quiet", "loud"), 3: ("quiet", "full", "loud"), 4: ("quiet", "full", "break", "loud"),
@@ -81,6 +88,8 @@ class ChoirSong:
     pulse: float = 1.0  # долей в одном ударе такта: 6/8 — полторы
     lead: Tuple[Note, ...] = ()  # партия, которая ведёт песню (:func:`lead_voice`); пусто — ведёт мелодия
     theme_bar: int = 0  # с какого такта в ней тема
+    lyrics: Tuple[Tuple[Lyric, ...], ...] = ()  # слоги под нотами ``lead``, по куплетам
+    words: Tuple[Tuple[Tuple[float, Sound], ...], ...] = ()  # они же звуками: (доля ноты, слог) (``score_words``)
 
     @property
     def bars(self) -> int:
@@ -217,8 +226,10 @@ def one_voice(material: ScoreMaterial) -> bool:
 def lead_voice(material: ScoreMaterial, references: Sequence[str] = ()) -> Tuple[Line, int]:
     """Партия, которая ведёт песню, и такт, где в ней тема; пусто — ведёт общая мелодия.
 
-    Тему узнают рингтоны того же произведения ``references``. Без них: партитуру, которую поют, ведёт её верхняя
-    поющая линия, остальные — первая партия; нет её среди голосов или голос один (:func:`one_voice`) — общая мелодия.
+    Тему узнают рингтоны того же произведения ``references``. Она не у певцов — «Stand By Me» узнают по басу, «Sweet
+    Child O' Mine» по гитаре, — а слова есть: ведёт партия со словами. Без рингтонов: партитуру, которую поют, ведёт её
+    верхняя поющая линия, а молчит она почти всю песню — партия со словами; остальные — первая партия; нет её среди
+    голосов или голос один (:func:`one_voice`) — общая мелодия.
     """
     parts, per_bar = _whole(material), bar_beats(material.meter)
     bars = LEAD_BARS * (material.melody[-1].beat // per_bar + 1)
@@ -229,11 +240,53 @@ def lead_voice(material: ScoreMaterial, references: Sequence[str] = ()) -> Tuple
     sung = [part.events for part in material.sung]
     lines = [*sung, *(parts[voice.name] for voice in material.voices)]
     theme = _theme_in((*filter(busy, lines), parts["melody"], parts["bass"], *filterfalse(busy, lines)), references)
+    worded = [part.events for part in material.sung if verses_language(part.verses) and busy(part.events)]
     if theme is None:
-        first = () if one_voice(material) else (*sung[:1], parts.get("part:0", ()))
-        return next(filter(busy, first), ()), 0
+        return next(filter(busy, _first_lines(material, parts, worded)), ()), 0
     line, beat = theme
-    return () if line == parts["melody"] else line, max(0, int(beat // per_bar))
+    if worded and line not in sung:
+        return worded[0], 0
+    return line if line in sung or line != parts["melody"] else (), max(0, int(beat // per_bar))
+
+
+def _first_lines(material: ScoreMaterial, parts: Mapping[str, Line], worded: Sequence[Line]) -> Sequence[Line]:
+    """Кому вести песню, темы которой никто не знает, по порядку; голос один — только ему, если он поёт её всю."""
+    top = [part.events for part in material.sung[:1]]
+    if one_voice(material):
+        return [line for line in top if len(line) >= WHOLE_LINE * len(parts["melody"])]
+    return (*top, *worded, parts.get("part:0", ()))
+
+
+def _half_bars(material: ScoreMaterial, notes: Iterable[Sequence[Note]]
+               ) -> Tuple[Tuple[float, float, Tuple[int, ...]], ...]:
+    """Аккорды материала по полтакта, терция — та, что звучит в ``notes``."""
+    half, key = bar_beats(material.meter) / 2, (material.key.root, material.key.mode)
+    heard, silence = _heard(notes, half), [0.0] * 12
+    out = []
+    for span in material.chords:
+        size = max(1, round(span.dur_beats / half))
+        beats = span.dur_beats / size
+        for step in range(size):
+            at = span.beat + step * beats
+            weights = heard.get(int((at + beats / 2) // half), silence)
+            out.append((at, beats, _heard_chord(weights, span.root_pc, span.quality, key)))
+    return tuple(out)
+
+
+def _lyrics(material: ScoreMaterial, lead: Line) -> Tuple[Tuple[Lyric, ...], ...]:
+    """Слоги под нотами поющей партии ``lead``, по куплетам; своих у неё нет — слова той, что поёт в том же ритме."""
+    beats = {event.beat for event in lead}
+
+    def shared(part: SungPart) -> bool:
+        places = [part.events[note].beat for note, _text, _last in part.verses[0]]
+        return sum(place in beats for place in places) >= SHARED_WORDS * len(places)
+
+    own = next((part for part in material.sung if part.events == lead), None)
+    if own is None:
+        return ()
+    part = own if own.verses else next(filter(shared, (part for part in material.sung if part.verses)), own)
+    return tuple(tuple((float(part.events[note].beat), text, last) for note, text, last in words)
+                 for words in part.verses)
 
 
 def song_of_score(material: ScoreMaterial, references: Sequence[str] = ()) -> ChoirSong:
@@ -246,16 +299,7 @@ def song_of_score(material: ScoreMaterial, references: Sequence[str] = ()) -> Ch
     melody, bass = line(parts["melody"]), line(material.bass)
     lines = tuple(line(parts[voice.name]) for voice in material.voices)
     lead, theme_bar = lead_voice(material, references)
-    key = (material.key.root, material.key.mode)
-    half, chords = per_bar / 2, []
-    heard, silence = _heard((*lines, bass, melody), half), [0.0] * 12
-    for span in material.chords:
-        size = max(1, round(span.dur_beats / half))
-        beats = span.dur_beats / size
-        for step in range(size):
-            at = span.beat + step * beats
-            weights = heard.get(int((at + beats / 2) // half), silence)
-            chords.append((at, beats, _heard_chord(weights, span.root_pc, span.quality, key)))
+    chords = _half_bars(material, (*lines, bass, melody))
     if one_voice(material):  # петь его вдвоём незачем
         bass = tuple((36 + tones[0], at, beats) for at, beats, tones in chords)
     count, unit = material.meter
@@ -263,8 +307,9 @@ def song_of_score(material: ScoreMaterial, references: Sequence[str] = ()) -> Ch
     bpm = material.bpm or kn.SONG_METER_BPM.get(material.meter, kn.SONG_SCORE_BPM)
     if lead:  # верх партитуры — теперь подголосок
         lines = (*lines, melody)
-    return ChoirSong(float(bpm), per_bar, *key, melody, bass, lines, tuple(chords),
-                     tuple((p.bar, p.bars, p.repeats) for p in material.phrases), pulse, line(lead), theme_bar)
+    return ChoirSong(float(bpm), per_bar, material.key.root, material.key.mode, melody, bass, lines, chords,
+                     tuple((p.bar, p.bars, p.repeats) for p in material.phrases), pulse, line(lead), theme_bar,
+                     _lyrics(material, lead))
 
 
 def song_of_theme(material: SongMaterial) -> ChoirSong:

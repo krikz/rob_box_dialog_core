@@ -12,7 +12,8 @@ from dataclasses import replace
 import pytest
 
 from rob_box_music.arrange.choir import BASS_RANGE, BODIES, NAH, ChoirPlan
-from rob_box_music.arrange.choir_form import WORDS_UNDER, Form, Part, bass_line, raised, sing_form
+from rob_box_music.arrange.choir_form import Form, Part, bass_line, raised, sing_form
+from rob_box_music.arrange.choir_parts import WORDS_UNDER
 from rob_box_music.arrange.new_song import SongText, new_form
 from rob_box_music.arrange.tune import CHORUS, VERSE, SungLine, notes_of, semitones, tune
 from rob_box_music.arrange.verse import COMMON, STRESS_MARK, Syllable, line_steps, syllables_of

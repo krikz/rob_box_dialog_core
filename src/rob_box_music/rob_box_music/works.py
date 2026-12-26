@@ -34,6 +34,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from .knowledge import (CATEGORY_ARTISTS, DEFAULT_HOOKS, EMPTY_TITLES, KEY_MODE_STEMS, KEY_NOTE_WORDS,
                         KEY_SIGN_WORDS, KEY_TITLE_MODES, KNOWN_VIEWS_FLOOR, KNOWN_VIEWS_FULL, LICENSE_STOP_LIST,
                         PIECE_LONG_BEATS, ROOTS, TAG_WORK_TYPE, THEMES, TITLE_EXACT, TITLE_PARTIAL)
+from .lyrics import sung_language
 from .material import ScoreMaterial, license_usable, song_meter
 from .rtttl import consensus_order
 
@@ -409,10 +410,10 @@ _SCORE_INDEX_SCHEMA = """
 CREATE TABLE IF NOT EXISTS score_index (material_id TEXT PRIMARY KEY, title TEXT NOT NULL, composer TEXT NOT NULL,
     genres TEXT NOT NULL, rating REAL, n_ratings INTEGER, n_views INTEGER, complexity INTEGER, meter TEXT NOT NULL,
     bpm INTEGER, key TEXT NOT NULL, keysig TEXT, bars INTEGER NOT NULL, license TEXT NOT NULL,
-    phrase_count INTEGER NOT NULL, hook_phrase_bar INTEGER, file TEXT NOT NULL);
+    phrase_count INTEGER NOT NULL, hook_phrase_bar INTEGER, file TEXT NOT NULL, words TEXT NOT NULL DEFAULT '');
 """
 _SCORE_COLUMNS = ("material_id", "title", "composer", "genres", "rating", "n_ratings", "n_views", "complexity",
-                  "meter", "bpm", "key", "keysig", "bars", "license", "phrase_count", "hook_phrase_bar", "file")
+                  "meter", "bpm", "key", "keysig", "bars", "license", "phrase_count", "hook_phrase_bar", "file", "words")
 
 
 @dataclass(frozen=True)
@@ -436,6 +437,7 @@ class ScoreIndexRow:
     bpm: Optional[int] = None
     keysig: Optional[str] = None  # ключевые знаки партитуры ("2 sharps"), не вывод анализатора; ``key`` — вывод
     hook_phrase_bar: Optional[int] = None  # такт самой повторяемой фразы — кандидат в хук (Н9)
+    words: str = ""  # язык слов, которые хор споёт (``lyrics.sung_language``, rob_box_project#5542); пусто — слов нет
 
 
 def score_index_row(m: ScoreMaterial, *, bars: int, file: str, genres: str = "", n_ratings: Optional[int] = None,
@@ -445,7 +447,7 @@ def score_index_row(m: ScoreMaterial, *, bars: int, file: str, genres: str = "",
     return ScoreIndexRow(m.material_id, m.title, m.composer, f"{m.meter[0]}/{m.meter[1]}",
                          f"{ROOTS[m.key.root]} {m.key.mode}", bars, m.license, len(m.phrases), file, genres,
                          m.stats.rating, n_ratings, m.stats.n_views, m.stats.complexity, m.bpm, keysig,
-                         best.bar if best else None)
+                         best.bar if best else None, sung_language(m))
 
 
 def write_score_index(conn: sqlite3.Connection, rows: Iterable[ScoreIndexRow]) -> Tuple[int, List[Tuple[str, str]]]:

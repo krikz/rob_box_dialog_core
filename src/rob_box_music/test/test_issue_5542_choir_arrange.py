@@ -231,6 +231,12 @@ def test_score_is_cut_on_a_phrase_border():
     assert cp.cut_at(song, cp.lead_of(song), 45.0) == 18
 
 
+def test_a_border_too_early_does_not_make_the_song_a_scrap():
+    """Девять тактов — 18 секунд: такой кусок песней не назовёшь, поётся до положенных сорока пяти."""
+    song = tune(*(LOW,) * 40, phrases=((0, 9, 1), (9, 31, 1)))
+    assert cp.cut_at(song, cp.lead_of(song), 45.0) == 22
+
+
 @pytest.mark.parametrize("tail", [12, 17])
 def test_song_that_fits_the_limit_is_sung_to_its_last_note(tail):
     """«День Победы», «Прощание славянки»: громкая середина — ещё не конец песни."""
@@ -396,6 +402,8 @@ def test_long_song_is_sung_from_just_before_its_theme():
     lead = cp.lead_of(song)
     assert cp.late_start(song, lead) == 16
     assert [cp.late_start(replace(song, theme_bar=bar), lead) for bar in (6, 8)] == [0, 4]
+    # «Токката и фуга»: рингтон узнан в последних тактах — от них до конца 16 секунд, и поётся песня с начала
+    assert [cp.late_start(replace(song, theme_bar=bar), lead) for bar in (27, 32)] == [23, 0]
     assert (cp.from_bar(song, 16).theme_bar, cp.arrange_choir(song).song.bars) == (4, 24)
     short = tune(*WHOLE[:30])
     assert cp.late_start(replace(short, theme_bar=20), cp.lead_of(short)) == 0
