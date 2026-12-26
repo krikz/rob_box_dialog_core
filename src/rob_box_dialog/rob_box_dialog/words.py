@@ -32,6 +32,7 @@ from rob_box_dialog.knowledge import (
     INTRO_NOT_A_NAME,
     KNOWN_FIRST_NAMES,
     LISTEN_ONLY_FORMS,
+    MUSIC_CANCEL_WORDS,
     MUSIC_OFF_FILLER,
     MUSIC_OFF_NEAR,
     MUSIC_OFF_NEGATION,
@@ -772,11 +773,13 @@ def asks_robot_to_act(text: str, wake_words: Optional[Sequence[str]] = None) -> 
 @dataclass(frozen=True)
 class StopScope:
     """Охват ясного стопа (таблица ``knowledge.STOP_SCOPE``): после стоп-слова названа речь робота
-    («хватит читать»), названа музыка, которую погасить («хватит музыки»), есть оговорка «музыку оставь»."""
+    («хватит читать»), названа музыка, которую погасить («хватит музыки»), есть оговорка «музыку оставь». ``singing`` —
+    из речи названо пение («хватит петь»): петь может и трек плеера."""
 
     speech: bool = False
     music: bool = False
     keep_music: bool = False
+    singing: bool = False
 
 
 NO_SCOPE = StopScope()
@@ -812,19 +815,19 @@ def stop_scope(rest: str) -> Tuple[StopScope, str]:
     Оговорка в остатке тоже оставляет музыку: «спой другую, а музыку оставь» → оставить музыку, «спой другую, а
     музыку оставь» (просьба целиком — LLM)."""
     text = rest or ""
-    speech = music = keep = False
+    speech = music = keep = singing = False
     parts = clauses(text, STOP_SCOPE.joins)
     for n, clause in enumerate(parts):
         parsed = _clause_scope(tuple(token for token, _, _ in clause))
         if parsed is None:
             tail = text[clause[0][1]:] if n else text
             keep = keep or _kept_later(parts[n + 1:])
-            return StopScope(speech, music, keep), tail.strip(" ,.!?;:-–—")
+            return StopScope(speech, music, keep, singing), tail.strip(" ,.!?;:-–—")
         named, kept = parsed
-        speech = speech or "speech" in named
+        speech, singing = speech or "speech" in named, singing or "singing" in named
         keep = keep or kept
         music = music or ("music" in named and not kept)  # с оговоркой названная музыка — что оставить
-    return StopScope(speech, music, keep), ""
+    return StopScope(speech, music, keep, singing), ""
 
 
 def clauses(text: str, joins: Sequence[str]) -> Tuple[Tuple[Span, ...], ...]:
@@ -862,10 +865,10 @@ def music_off_rest(text: str) -> Optional[str]:
 
 
 def _asks_music_off(tokens: Sequence[str]) -> bool:
-    """В части есть форма ``MUSIC_OFF_WORDS``/``MUSIC_MUTE_WORDS`` без «не» перед ней и объект музыки не дальше
-    ``MUSIC_OFF_NEAR`` слов; форма ``MUSIC_MUTE_WORDS`` («заглуши») - и без объекта, если прочие слова части служебные
-    или объекты музыки («всё, заглушил»)."""
-    return _off_near_object(tokens, (*MUSIC_OFF_WORDS, *MUSIC_MUTE_WORDS)) is not None or any(
+    """В части есть форма ``MUSIC_OFF_WORDS``/``MUSIC_MUTE_WORDS``/``MUSIC_CANCEL_WORDS`` без «не» перед ней и объект
+    музыки не дальше ``MUSIC_OFF_NEAR`` слов; форма ``MUSIC_MUTE_WORDS`` («заглуши») - и без объекта, если прочие слова
+    части служебные или объекты музыки («всё, заглушил»)."""
+    return _off_near_object(tokens, (*MUSIC_OFF_WORDS, *MUSIC_MUTE_WORDS, *MUSIC_CANCEL_WORDS)) is not None or any(
         t in MUSIC_MUTE_WORDS and not (i and tokens[i - 1] in MUSIC_OFF_NEGATION)
         and all(o == t or o in MUSIC_OFF_FILLER or _music_object(o) for o in tokens) for i, t in enumerate(tokens))
 
@@ -979,6 +982,8 @@ def _clause_scope(tokens: Sequence[str]) -> Optional[Tuple[FrozenSet[str], bool]
             return None
         found[role or "stem"].update((what,) if what else ())
         i += 1
+    if "singing" in found["verb"]:
+        found["verb"].add("speech")  # пение — тоже голос робота: «хватит петь рэп»
     if not found["complement"] <= found["verb"]:
         return None
     return frozenset(found["stem"] | found["verb"]), keep
@@ -986,10 +991,11 @@ def _clause_scope(tokens: Sequence[str]) -> Optional[Tuple[FrozenSet[str], bool]
 
 def _stop_object(token: str) -> Tuple[str, str]:
     """``(объект стопа — ключ STOP_SCOPE.objects, роль слова: stem/verb/complement)`` или ``("", "")``: слово с основы
-    объекта; глагол — кроме повелительной формы («говори», «играй» — новая просьба); дополнение («рэп»)."""
+    объекта или целиком («хор»); глагол — кроме повелительной формы («говори», «играй» — новая просьба); дополнение
+    («рэп»)."""
     imperative = token.endswith(STOP_SCOPE.imperative_endings)
     for what, obj in STOP_SCOPE.objects.items():
-        if token.startswith(obj.stems):
+        if token in obj.forms or token.startswith(obj.stems):
             return what, "stem"
         if token.startswith(obj.verbs) and not imperative:
             return what, "verb"

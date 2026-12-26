@@ -27,6 +27,9 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from rob_box_dialog.knowledge import MUSIC_PREPARING, MUSIC_SONG
+from rob_box_dialog.session import MusicStateRef
+
 #: Снимок ``/voice/music/state`` (``MusicPlayerState``): ``ts``, ``track_id``, ``stops_at``, ``finished_track_id``,
 #: ``dj``, ``dj_info``, ``is_playing(now)``.
 MusicPlayerState = Any
@@ -41,6 +44,15 @@ ENDED_STOPPED = "stopped"    # остановлен (стоп, watchdog, idle-TT
 ENDED_REPLACED = "replaced"  # вместо него запущен другой трек
 
 UNNAMED_TRACK = "без названия"
+
+
+def music_ref(snapshot: MusicPlayerState) -> MusicStateRef:
+    """Снимок плеера → музыка сессии (``SessionSnapshot.music``): по ней решают грамматика, стоп и срез тулов."""
+    info = snapshot.dj_info or {}
+    return MusicStateRef(
+        "playing" if snapshot.is_playing() else "idle", track_id=snapshot.track_id,
+        title=str(info.get("title") or "") or None, dj=bool(snapshot.dj), song=info.get("content") == MUSIC_SONG,
+        preparing=str(info.get(MUSIC_PREPARING) or ""))
 
 
 @dataclass(frozen=True)
@@ -120,7 +132,7 @@ class MusicStateMemory:
         """Раздел ``music_state`` снимка хода: снимок владельца плеера — единственный источник (трек библиотеки
         генераций тоже на деке, ADR-0158 PR-2)."""
         current = _now(now)
-        return dict(self._playback_attrs(current) + self._last_ended_attrs(current))
+        return dict(self._playback_attrs(current) + self._preparing_attrs() + self._last_ended_attrs(current))
 
     def _playback_attrs(self, now: float) -> List[Tuple[str, str]]:
         snap = self._snapshot
@@ -144,6 +156,11 @@ class MusicStateMemory:
             attrs.append(("ends_in_s", str(left)))
         attrs.append(("dj", dj))
         return attrs + _set_attrs(snap)
+
+    def _preparing_attrs(self) -> List[Tuple[str, str]]:
+        """Заказ, который ещё готовится: на «где песня?» модель не заказывает её второй раз, а «отмени» есть чему."""
+        name = (self._snapshot.dj_info or {}).get(MUSIC_PREPARING) if self._snapshot is not None else None
+        return [(MUSIC_PREPARING, str(name))] if name else []
 
     def _effective_last_ended(self, now: float) -> Optional[EndedTrack]:
         """Последний замолчавший трек, включая «доиграл, а idle не дошёл».
@@ -197,6 +214,7 @@ def after_stop(section: Optional[Mapping[str, str]]) -> Dict[str, str]:
     убирается, ``playing=no``, играющий трек - в ``last_track`` (остановлен, только что). Раздел уже «не играет» - как
     есть."""
     data = dict(section or {})
+    data.pop(MUSIC_PREPARING, None)  # стоп отменил и заказ, который готовился
     if data.get("playing") != "yes":
         return data
     track = data.get("track")
@@ -237,4 +255,5 @@ __all__ = [
     "EndedTrack",
     "MusicStateMemory",
     "RECENT_END_WINDOW_S",
+    "music_ref",
 ]

@@ -72,6 +72,10 @@ class MusicStateRef:
     title: Optional[str] = None
     #: Играющий трек — часть сета диджея. Кадр ``DJ`` есть только у Личности, а сет спрашивают и из чата.
     dj: bool = False
+    #: На деке поют: хор, битбокс или песня. «Хватит петь» тогда — о ней.
+    song: bool = False
+    #: Заказ, который ещё готовится и зазвучит сам (хор, битбокс), — его название; нет такого — пусто.
+    preparing: str = ""
 
 
 @dataclass(frozen=True)
@@ -122,6 +126,12 @@ class SessionSnapshot:
         """Музыка звучит: играющий трек в снимке плеера или кадр диджея. Единственная проверка «играет» диалога v2:
         срез тулов, путь пения и ворота искажённого вейка (``address.decide_in_session``) читают её отсюда."""
         return self.top("DJ") is not None or self.music.state == "playing"
+
+    @property
+    def music_ahead(self) -> bool:
+        """Музыка звучит или зазвучит сама, когда доготовится: стопу есть что гасить. Робот пообещал хор и замолчал, а
+        «стоп» в этой тишине раньше не делал ничего — через минуту хор всё-таки вступал (rob_box_project#5542)."""
+        return self.music_playing or bool(self.music.preparing)
 
     @property
     def set_playing(self) -> bool:

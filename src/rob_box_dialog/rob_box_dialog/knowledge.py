@@ -300,14 +300,15 @@ MUSIC_WEAK_VERB_STEMS: Tuple[str, ...] = ("включи", "поставь", "в�
 @dataclass(frozen=True)
 class StopObject:
     """Что гасит ясный стоп, названное словом после него (:data:`STOP_SCOPE`): ``stems`` — основы, слово начинается с
-    одной из них; ``verbs`` — основы глаголов, у которых повелительная форма (окончание из
-    ``StopScopeWords.imperative_endings``: «говори», «читай», «играй») — новая просьба после стопа, а не объект;
-    ``complements`` — основы дополнений, покрытые только рядом с глаголом объекта в той же части («читать рэп»): без
-    глагола слово объектом не считается («хватит рэпа» — это может быть и трек плеера)."""
+    одной из них; ``forms`` — слова целиком: основа «хор» цепляла бы «хорошо»; ``verbs`` — основы глаголов, у которых
+    повелительная форма (окончание из ``StopScopeWords.imperative_endings``: «говори», «читай», «играй») — новая просьба
+    после стопа, а не объект; ``complements`` — основы дополнений, покрытые только рядом с глаголом объекта в той же
+    части («читать рэп»): без глагола слово объектом не считается («хватит рэпа» — это может быть и трек плеера)."""
 
     stems: Tuple[str, ...] = ()
     verbs: Tuple[str, ...] = ()
     complements: Tuple[str, ...] = ()
+    forms: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -330,13 +331,17 @@ class StopScopeWords:
 #: Одна таблица охвата стопа (n811 «Робот, хватит читать, а музыку оставь»: ``stop_all`` глушил и музыку, а
 #: остаток «читать, а музыку оставь» уходил в LLM новой просьбой — новый рэп с новой подложкой). Речь робота: читать,
 #: зачитывать, говорить, болтать, рассказывать, петь; стихи, сказки, вслух; «рэп» — только при глаголе речи («читать
-#: рэп»): голое «хватит рэпа» может быть и про трек плеера. Музыка — основы :data:`MUSIC_STEMS` без повелительных
-#: (на «й»: играй/сыграй/поиграй — это заказ «хватит, сыграй другую», а не объект) и глагол «играть».
+#: рэп»): голое «хватит рэпа» может быть и про трек плеера. Петь — тоже речь, но отдельной строкой: хор и песня звучат
+#: с деки, и «хватит петь» под ними — о них (``grammar._ends_song``). Музыка — основы :data:`MUSIC_STEMS` без
+#: повелительных (на «й»: играй/сыграй/поиграй — это заказ «хватит, сыграй другую», а не объект), «песен», хор и глагол
+#: «играть».
 STOP_SCOPE = StopScopeWords(
     objects=MappingProxyType({
         "speech": StopObject(stems=("стих", "сказк", "сказок", "вслух"),
-                             verbs=("чита", "зачитыв", "говор", "болта", "рассказ", "петь"), complements=("рэп",)),
-        "music": StopObject(stems=tuple(s for s in MUSIC_STEMS if not s.endswith("й")), verbs=("игра",)),
+                             verbs=("чита", "зачитыв", "говор", "болта", "рассказ"), complements=("рэп",)),
+        "singing": StopObject(verbs=("петь",)),
+        "music": StopObject(stems=(*(s for s in MUSIC_STEMS if not s.endswith("й")), "песен"), verbs=("игра",),
+                            forms=("хор", "хора", "хору", "хором", "хоров")),
     }),
     keep=(("оставь",), ("оставьте",), ("не", "трогай"), ("не", "выключай"), ("не", "глуши"), ("не", "останавливай"),
           ("не", "отключай"), ("пусть", "играет")),
@@ -431,9 +436,13 @@ MUSIC_OFF_KIND = "music_off"
 #: Фразы Tier-1 стопа музыки (решение Шифу 05.11: «всегда что-то говорить, разные вариации»): ``music_off``,
 #: ``stop_all`` под музыкой и стоп без вейка (``address.MUSIC_STOP_UNWOKEN``) говорят вариант ключа кодом без повтора
 #: подряд (``turn.music_stop_phrase``, ``phrases.Picker``). Музыку погасили - :data:`MUSIC_STOP_SAID`; играть было
-#: нечему - :data:`MUSIC_STOP_QUIET` («И так тихо»); отказ тула - его фраза (``music.stop_fail``).
+#: нечему - :data:`MUSIC_STOP_QUIET` («И так тихо»), а отменили заказ, который ещё готовился
+#: (:data:`ORDER_CANCELLED_FIELD`), - :data:`ORDER_CANCELLED_SAID`; отказ тула - его фраза (``music.stop_fail``).
 MUSIC_STOP_SAID = "music.stop_said"
 MUSIC_STOP_QUIET = "music.stop_quiet"
+ORDER_CANCELLED_SAID = "music.order_cancelled"
+#: Поле результата стопа: заказ, который готовился и зазвучал бы сам (хор, битбокс), отменён.
+ORDER_CANCELLED_FIELD = "order_cancelled"
 #: Вид Tier-1 команды → звучит ли её исполнение. В SILENCED (§6.3) грамматика отдаёт только незвучащие виды:
 #: стоп, тишина, её снятие, громкость, новая сессия (сброс снимает и тишину, §7.1). Смена голоса звучит —
 #: «Говорю голосом X» говорит код по результату ``set_voice`` (:data:`VOICE_DONE`). ``stop_speech`` — «хватит читать/говорить/петь»,
@@ -1353,11 +1362,15 @@ MUSIC_OFF_WORDS: Tuple[str, ...] = (
 #: форма :data:`MUSIC_OFF_WORDS` и рядом с ней (не дальше :data:`MUSIC_OFF_NEAR` слов, в той же части фразы) объект
 #: музыки - стоп музыки кодом. Объект - основы музыки охвата стопа (``STOP_SCOPE.objects["music"]``: «музыку», «бит»,
 #: «песню», «трек») без голой основы «сет» («сеть», #4297) и слова целиком :data:`MUSIC_OFF_OBJECT_FORMS` («сет»
-#: формами, «её», «это»). «Не» прямо перед формой («музыку не выключай») - не просьба (:data:`MUSIC_OFF_NEGATION`).
+#: формами, хор, «её», «это»). «Не» прямо перед формой («музыку не выключай») - не просьба
+#: (:data:`MUSIC_OFF_NEGATION`). Заказ, который ещё готовится, гасят так же: «отмени песню»
+#: (:data:`MUSIC_CANCEL_WORDS`).
 #: Части фразы до этой - только служебные :data:`MUSIC_OFF_FILLER` («теперь и музыку выключай»), иначе решает LLM, как
 #: раньше («расскажи сказку и выключи музыку»); части после - остаток, новая просьба («выключи бит и спой»).
 MUSIC_OFF_OBJECT_STEMS: Tuple[str, ...] = tuple(s for s in STOP_SCOPE.objects["music"].stems if s != "сет")
-MUSIC_OFF_OBJECT_FORMS: Tuple[str, ...] = (*MUSIC_SET_FORMS, "ее", "его", "это", "эту", "этот")
+MUSIC_OFF_OBJECT_FORMS: Tuple[str, ...] = (
+    *MUSIC_SET_FORMS, *STOP_SCOPE.objects["music"].forms, "ее", "его", "это", "эту", "этот")
+MUSIC_CANCEL_WORDS: Tuple[str, ...] = ("отмени", "отмените", "отменяй", "отменяйте")
 MUSIC_OFF_NEAR = 2
 MUSIC_OFF_NEGATION: Tuple[str, ...] = ("не",)
 MUSIC_OFF_FILLER: Tuple[str, ...] = (*GRAMMAR_FILLER, *STOP_LEAD_WORDS, "теперь", "тогда", "тоже", "пожалуйста")
@@ -2573,7 +2586,8 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     # стоп - не запуск: «Выключил музыку», а не «Включаю музыку» класса action.media. Тул сказал, что играть
     # было нечему (``was_playing=False``, живой прогон 26.10 20:57:50: ``stop track_id=None``) - так и говорим.
     "stop_music": MappingProxyType({
-        "done": ByData(("was_playing", STOPPED_EARLIER_FIELD), {(False, None): "music.stop_idle"}, "music.stop_ok"),
+        "done": ByData(("was_playing", STOPPED_EARLIER_FIELD, ORDER_CANCELLED_FIELD), {
+            (False, None, None): "music.stop_idle", (False, None, True): ORDER_CANCELLED_SAID}, "music.stop_ok"),
         "rejected": "music.stop_fail",
     }),
     # стоп сета - то же, что стоп музыки, а не «Включаю музыку.» старта; платная генерация - фраза ожидания
@@ -4741,6 +4755,9 @@ PERFORM_OVER_TOOLS: Tuple[str, ...] = ("request_music",)
 #: (24.12 12:53Z) и рэп 40 с поверх заказанной «Firestarter» (21.12 09:18Z).
 MUSIC_SONG = "song"
 MUSIC_PIECE = "piece"
+#: Поле ``dj`` снимка плеера: название заказа, который ещё готовится и зазвучит сам (хор, битбокс;
+#: rob_box_project#5542). Готовить нечего - поля нет.
+MUSIC_PREPARING = "preparing"
 #: outro подложки: музыка снимается на ближайшем такте после речи — запас на такт при 60 BPM; речь вышла длиннее
 #: подложки — она продлевается по ``nearly_finished``.
 PERFORM_OUTRO_S = 4.0

@@ -8,7 +8,8 @@
 * «хватит/стоп» (``stop``) — речь на границе предложения (≤ 3 с, tts_node), выступление дочитывает предложение и
   снимает бит на такте, музыка по снимку; режим тишины НЕ включается (В20, Шифу 22.10). ``stop_motion`` «хватит»
   шлёт по-прежнему: В20 оставил это открытым вопросом («не затронуто»), здесь поведение не меняется;
-* «замолчи/помолчи» (``silence``) — то же, что «хватит», без музыки и движения; тишину кладёт ход (§6.3);
+* «замолчи/помолчи» (``silence``) — то же, что «хватит», без музыки и движения; тишину кладёт ход (§6.3). Заказ,
+  который готовится в тишине, отменяет и оно: после «помолчи» робот не запевает;
 * «хватит читать/говорить/петь», «…а музыку оставь» (``stop_speech``) — речь и выступление, как «хватит»;
   плеер музыки и движение — нет;
 * оговорка «музыку оставь» (``args.keep_music`` любого вида: «стой, а музыку оставь» — ``stop_all``) — плеер музыки
@@ -49,17 +50,24 @@ def survives(cls: str) -> bool:
 
 
 def stop_music_calls(snapshot: SessionSnapshot) -> Tuple[ToolCall, ...]:
-    """Стоп музыки по снимку: идёт сет (кадр ``DJ``) — ``dj_set(stop)`` и ``stop_music``, играет трек —
-    ``stop_music``."""
+    """Стоп музыки по снимку: идёт сет (кадр ``DJ``) — ``dj_set(stop)`` и ``stop_music``, играет трек или готовится
+    заказ — ``stop_music``."""
     if snapshot.top("DJ") is not None:
         return ToolCall("dj_set", {"action": "stop"}), ToolCall("stop_music", {})
-    return (ToolCall("stop_music", {}),) if snapshot.music.state == "playing" else ()
+    return (ToolCall("stop_music", {}),) if snapshot.music_ahead else ()
 
 
 def stops_music(command: Tier1Command) -> bool:
     """Гасит ли Tier-1 команда плеер музыки: стоп всего — да, если человек не оставил музыку («стой, а музыку оставь»,
     ``args.keep_music``); «выключи музыку» под музыкой (``music_off``, #4349) — да; стоп речи и тишина — нет."""
     return command.kind == kn.MUSIC_OFF_KIND or (command.kind == "stop_all" and not command.args.get("keep_music"))
+
+
+def music_calls(command: Tier1Command, snapshot: SessionSnapshot) -> Tuple[ToolCall, ...]:
+    """Тулы стопа музыки на команду. «Помолчи» играющую музыку не гасит, но заказу, который готовится в тишине, запеть
+    после него не даёт."""
+    hushed = command.kind == "silence" and not snapshot.music_playing and not command.args.get("keep_music")
+    return stop_music_calls(snapshot) if hushed or stops_music(command) else ()
 
 
 @dataclass(frozen=True)
@@ -97,7 +105,7 @@ def interrupt_for(command: Optional[Tier1Command], text: str, snapshot: SessionS
     return Interrupt(policy=HALT if halt else STOP, kind=command.kind,
                      speech_boundary="now" if halt else "as_requested", perform=HALT if halt else STOP,
                      stop_motion=command.kind == "stop_all",
-                     music=stop_music_calls(snapshot) if stops_music(command) else (),
+                     music=music_calls(command, snapshot),
                      keep_backing=bool(command.args.get("keep_music")), cancel_actions=cancel, keep=_ALL - cancel)
 
 
@@ -136,5 +144,5 @@ class TurnsInFlight:
             return sum(1 for f, _ in self._items if not f.done())
 
 
-__all__ = ["HALT", "Interrupt", "NO_INTERRUPT", "NONE", "STOP", "TurnsInFlight", "interrupt_for", "on_interrupt",
-           "stop_music_calls", "stops_music", "survives"]
+__all__ = ["HALT", "Interrupt", "NO_INTERRUPT", "NONE", "STOP", "TurnsInFlight", "interrupt_for", "music_calls",
+           "on_interrupt", "stop_music_calls", "stops_music", "survives"]
