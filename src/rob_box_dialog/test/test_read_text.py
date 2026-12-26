@@ -118,10 +118,11 @@ def test_a_command_with_the_reading_is_valid():
     assert validate(cmd, [READ]) == cmd
 
 
-def test_prompt_says_to_repeat_the_writing_word_for_word():
-    """Тул назван словами, а не именем: у продукта без него имя учило бы звать то, чего нет (#1810)."""
-    [rule] = [rule for rule in kn.PROMPT_RULES if rule.key == "read"]
-    assert "reading tool" in rule.text and "exactly as written" in rule.text and READ not in rule.text
+def test_the_tool_itself_says_to_repeat_the_writing_word_for_word():
+    """Правила в промпте нет: оно ехало бы в каждом ходе, а описание тула - только там, где тул виден."""
+    description = get_tool(READ).description
+    assert "слово в слово, без догадок" in description and "Список пуст" in description
+    assert not [rule for rule in kn.PROMPT_RULES if rule.key == "read"]
 
 
 # -- ход: обещание, чтение, ответ по прочитанному -----------------------------------------------------------------
