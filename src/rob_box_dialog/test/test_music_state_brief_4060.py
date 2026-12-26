@@ -11,11 +11,9 @@ def _snap(dj_info, track_id="gen48211:00:A", ts=100.0):
                            dj_info=dj_info, is_playing=lambda now=None: True)
 
 
-def _track(dj_info, name=None):
+def _track(dj_info):
     memory = MusicStateMemory()
     memory.observe_state(_snap(dj_info))
-    if name:
-        memory.observe_track_name(name)
     return memory.section(now=101.0)["track"]
 
 
@@ -30,7 +28,3 @@ def test_snapshot_without_the_description_falls_back_to_the_title_then_to_unname
     assert _track({"title": "космос · 120 BPM"}) == "космос · 120 BPM"
     assert _track({"brief": "", "title": ""}) == UNNAMED_TRACK
     assert _track({}) == UNNAMED_TRACK
-
-
-def test_name_from_the_form_topic_still_wins():
-    assert _track({"brief": "«Ночной город», синтвейв"}, name="Имя темы") == "Имя темы"

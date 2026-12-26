@@ -6,16 +6,14 @@ cleanup-флаг или живы TTS-батчи. Живой прогон 28.09 2
 «Сейчас играет клубный трек». Теперь источник один — то, что публикует
 плеер:
 
-* ``/voice/music/state`` (:class:`MusicPlayerState`) — играет/нет,
-  ``track_id``, ``stops_at`` (конечный трек), DJ, ``finished_track_id``;
-* ``/voice/music/form`` — имя играющей темы (``track``): в снимке только
-  непрозрачный ``track_id``, имя плеер кладёт в соседний топик в том же
-  ``publish_music_state()``.
+``/voice/music/state`` (:class:`MusicPlayerState`) — играет/нет, ``track_id``,
+``stops_at`` (конечный трек), DJ, ``finished_track_id`` и факты трека в ``dj``.
 
 Чтобы на «что ты сейчас включал?» модель могла честно ответить «минуту
 назад играл X», :class:`MusicStateMemory` помнит последний трек, который
-перестал звучать: как (доиграл / остановлен / сменён другим) и когда.
-Это не эвристика — переход «играл → не играет» виден в самих снимках.
+перестал звучать: его имя, как он замолчал (доиграл / остановлен / сменён
+другим) и когда. Это не эвристика — переход «играл → не играет» виден в
+самих снимках. Имя — из снимка, пока трек играл: ``idle`` его уже не несёт.
 
 Раздел — данные (словарь), текст из него строит ``context.build_context``; снимок плеера — любой объект с полями
 ``MusicPlayerState`` (``rob_box_dialog_host.music_player_state``): пакет чистый и rob_box_voice не импортирует.
@@ -68,18 +66,14 @@ class EndedTrack:
 class MusicStateMemory:
     """Последний снимок плеера + память о последнем замолчавшем треке.
 
-    Кормится из двух колбэков ноды: :meth:`observe_state` — на каждый
-    ``/voice/music/state``, :meth:`observe_track_name` — на каждый
-    ``/voice/music/form``. Плеер публикует их парой (сначала state, потом
-    form), поэтому имя нового трека приходит ПОСЛЕ снимка с его
-    ``track_id`` — смена трека обнуляет имя, form его заполняет.
+    Кормится :meth:`observe_state` — на каждый ``/voice/music/state``.
     """
 
     def __init__(self) -> None:
         self._snapshot: Optional[MusicPlayerState] = None
         self._playing = False
         self._track_id: Optional[str] = None
-        self._name: Optional[str] = None
+        self._title: Optional[str] = None  # как назван играющий трек
         self._last_ended: Optional[EndedTrack] = None
 
     @property
@@ -89,11 +83,6 @@ class MusicStateMemory:
     @property
     def last_ended(self) -> Optional[EndedTrack]:
         return self._last_ended
-
-    @property
-    def track_name(self) -> Optional[str]:
-        """Имя играющего сейчас трека (``None`` — тишина или имени нет)."""
-        return self._name if self._playing else None
 
     def observe_state(
         self, snapshot: MusicPlayerState, now: Optional[float] = None
@@ -105,20 +94,14 @@ class MusicStateMemory:
         if self._playing and (not playing or track_changed):
             self._last_ended = EndedTrack(
                 track_id=self._track_id,
-                name=self._name,
+                name=self._title,
                 how=self._ended_how(snapshot, playing),
                 at=at,
             )
-        if not playing or track_changed:
-            self._name = None
+        self._title = _track_title(snapshot.dj_info or {}) if playing else None
         self._snapshot = snapshot
         self._playing = playing
         self._track_id = snapshot.track_id if playing else None
-
-    def observe_track_name(self, name: Optional[str]) -> None:
-        """Принять имя темы из ``/voice/music/form`` (только пока играет)."""
-        if self._playing and isinstance(name, str) and name:
-            self._name = name
 
     def _ended_how(self, snapshot: MusicPlayerState, playing: bool) -> str:
         if playing:
@@ -142,8 +125,7 @@ class MusicStateMemory:
         dj = "on" if snap.dj else "off"
         if not snap.is_playing(now):
             return [("playing", "no"), ("dj", dj)]
-        title = self._name or _track_title(snap.dj_info)
-        attrs = [("playing", "yes"), ("track", title)]
+        attrs = [("playing", "yes"), ("track", _track_title(snap.dj_info))]
         stops_at = snap.stops_at
         started, length = snap.dj_info.get("started_at"), snap.dj_info.get("length_s")
         if stops_at is None and isinstance(started, (int, float)) and isinstance(length, (int, float)):
@@ -179,7 +161,7 @@ class MusicStateMemory:
         ):
             return EndedTrack(
                 track_id=self._track_id,
-                name=self._name,
+                name=self._title,
                 how=ENDED_FINISHED,
                 at=snap.stops_at,
             )
