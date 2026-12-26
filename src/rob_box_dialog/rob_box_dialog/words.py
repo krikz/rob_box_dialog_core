@@ -141,6 +141,8 @@ def wake_addresses(text: str, wake_words: Optional[Sequence[str]] = None) -> boo
     """Зовёт ли вейк робота (rob_box_project#6124): во фразе короче ``knowledge.WAKE_EDGE_PHRASE_WORDS`` слов - вейк
     где угодно (:func:`has_wake_word`); в длинной - только вейк, задевающий первые или последние
     ``knowledge.WAKE_EDGE_WORDS`` слов: «…и робот впервые испытал одиночество…» посреди рассказа - не обращение.
+    Имя дважды подряд - обращение где угодно: «ладно, спасибо, что заметил, робокс, робокс, а ты меня помнишь?»
+    (микрофон склеил разговор людей и зов, 25.12 15:24Z); рассказ о роботе имя не удваивает.
     Пустая таблица вейков - режим «без вейка»: всё адресовано."""
     tokens = _TOKEN.findall(text or "")
     words = _wake_table(wake_words)
@@ -148,10 +150,13 @@ def wake_addresses(text: str, wake_words: Optional[Sequence[str]] = None) -> boo
         return has_wake_word(text, wake_words)
     joined = " ".join(tokens)
     tail = len(tokens) - _kn.WAKE_EDGE_WORDS
+    before: Tuple[str, int] = ("", -1)  # предыдущий вейк и где он кончился
     for match in _pattern(words, _RIGHT).finditer(joined):
         first, last = joined.count(" ", 0, match.start()), joined.count(" ", 0, match.end())
-        if first < _kn.WAKE_EDGE_WORDS or last >= tail:
+        word = match.group(0).lower()
+        if first < _kn.WAKE_EDGE_WORDS or last >= tail or before == (word, match.start() - 1):
             return True
+        before = (word, match.end())
     return False
 
 

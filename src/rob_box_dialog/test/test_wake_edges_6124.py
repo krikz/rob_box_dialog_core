@@ -96,6 +96,26 @@ def test_a_two_word_wake_counts_by_where_it_touches_the_edge():
     assert not wake_addresses(middle, WAKES)
 
 
+@pytest.mark.parametrize("call", [
+    "ну ладно спасибо что заметил робокс робокс а ты меня вообще помнишь или уже нет",
+    "мы тут сидим чай пьём и болтаем Робот, робот, а включи нам что-нибудь новогоднее пожалуйста",
+])
+def test_the_name_said_twice_is_a_call_even_in_the_middle(call):
+    """Микрофон склеил разговор людей и зов: «…да, робокс, робокс, похоже, ты не помнишь…» осталось фоном (25.12
+    15:24Z). В замере за две недели имя в середине длинной фразы - 34 раза, дважды подряд - один, и это был зов."""
+    assert _words(call) >= kn.WAKE_EDGE_PHRASE_WORDS
+    assert wake_addresses(call, WAKES)
+    assert isinstance(decide(_heard(call), Backlog(), WAKES), Addressed)
+
+
+@pytest.mark.parametrize("story", [
+    "вчера показывали кино и там один робот робота чинил прямо посреди дороги в поле",  # рассказ: формы разные
+    "вчера показывали кино и там один робот а потом другой робот чинили дорогу посреди поля",  # не подряд
+])
+def test_two_robots_of_a_story_are_not_a_call(story):
+    assert not wake_addresses(story, WAKES)
+
+
 def test_without_a_wake_table_everything_is_addressed():
     """Режим «без вейка» (пустая таблица) - как у ``has_wake_word``: всё адресовано."""
     assert wake_addresses(STORIES[0], [])
