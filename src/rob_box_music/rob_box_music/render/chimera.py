@@ -1,8 +1,9 @@
-"""Задания движку голоса Химеры (rob_box_project#5542): план хора → ``chimera render notes|beatbox``.
+"""Задания движку голоса Химеры (rob_box_project#5542): план хора → ``chimera render notes|beatbox|creature-score``.
 
 Движок поёт каждую партию отдельной записью; одинаковые партии и такты битбокса — одно задание (:func:`plan_jobs`).
 «Другой певец» (``Clip.tint``) — запись выше и быстрее на столько полутонов, сведение растягивает её обратно: высота и
-темп возвращаются, а голосовой тракт остаётся крупнее. Звук и запуск процессов — у робота.
+темп возвращаются, а голосовой тракт остаётся крупнее. Партию зверя пишет :mod:`.creatures`. Звук и запуск процессов —
+у робота.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from typing import Dict, Tuple
 
 from ..arrange.choir import Beat, ChoirPlan, ChoirSong, Clip, Sound
 from ..arrange.choir_beat import engine_bpm
+from ..arrange.creatures import CREATURES
+from .creatures import Speed, creature_score
 
 #: Секунд до первой доли в записи партии и до первого удара в записи битбокса.
 VOICE_LEAD_S = 0.4
@@ -24,21 +27,23 @@ MIN_NOTE_BEATS = 0.02
 
 @dataclass(frozen=True)
 class VoiceJob:
-    """Одна запись: ``notes`` — ноты JSON-ом (``spec``), ``beatbox`` — рисунок в ``args``."""
+    """Одна запись: ``notes`` — ноты JSON-ом (``spec``), ``creature-score`` — события зверя, ``beatbox`` — рисунок в
+    ``args``. ``speed`` — с какой скоростью сведение играет запись (:func:`.creatures.speeds`), пусто — как есть."""
 
     key: str
-    kind: str  # notes | beatbox
+    kind: str  # notes | beatbox | creature-score
     args: Tuple[str, ...]
     spec: str = ""
+    speed: Speed = ()
 
     @property
     def wav(self) -> str:
         """Куда движок пишет звук, от папки записей."""
-        return f"{self.key}.wav" if self.kind == "notes" else f"{self.key}/pattern.wav"
+        return f"{self.key}.wav" if self.spec else f"{self.key}/pattern.wav"
 
     def command(self) -> Tuple[str, ...]:
         """Аргументы ``chimera`` при рабочей папке записей."""
-        head = (f"{self.key}.json", self.key) if self.kind == "notes" else (self.key,)
+        head = (f"{self.key}.json", self.key) if self.spec else (self.key,)
         return ("render", self.kind, *head, *self.args, "--float")
 
 
@@ -57,7 +62,10 @@ def _key(kind: str, *parts: object) -> str:
 
 
 def clip_job(clip: Clip, bpm: float) -> VoiceJob:
-    """Партия → ноты движку подряд, между ними паузы (высота 0)."""
+    """Партия → ноты движку подряд, между ними паузы (высота 0); партия зверя — события."""
+    if clip.body in CREATURES:
+        events, speed = creature_score(clip, 60.0 / bpm, VOICE_LEAD_S)
+        return VoiceJob(_key("creature", events, speed), "creature-score", (), events, speed)
     size = 2 ** (clip.tint / 12)
     notes, syllables, clock = [], [], 0.0
     ordered = sorted(clip.notes, key=lambda note: note[1])

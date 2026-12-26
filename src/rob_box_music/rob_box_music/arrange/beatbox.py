@@ -153,7 +153,7 @@ def _groove(style: str) -> Groove:
     return known
 
 
-def _chosen(style: str, seed: int, bars: int) -> _Set:
+def chosen_set(style: str, seed: int, bars: int) -> _Set:
     groove, chance = _groove(style), random.Random(seed)
     root, bass = chance.choice(groove.roots), chance.choice(groove.bass)
     riffs, solos = (tuple(chance.sample(options, len(options))) for options in (groove.riffs, SOLOS))
@@ -284,7 +284,7 @@ def stages(style: str, seconds: float = ROUTINE_SECONDS) -> List[Stage]:
     return [(kind, count * half) for kind, count in rows]
 
 
-def _laid(chosen: _Set, rows: Sequence[Stage]) -> Tuple[List[Voice], List[Beat], List[Tuple[int, float, float]]]:
+def laid(chosen: _Set, rows: Sequence[Stage]) -> Tuple[List[Voice], List[Beat], List[Tuple[int, float, float]]]:
     voices: List[Voice] = []
     beats: List[Beat] = []
     levels: List[Tuple[int, float, float]] = []
@@ -302,16 +302,16 @@ def routine(style: str = "groove", seconds: float = ROUTINE_SECONDS, seed: int =
     """Номер битбоксера: около ``seconds`` секунд и выкрик под конец. То же зерно — тот же номер."""
     rows = stages(style, seconds)
     bars = sum(count for _kind, count in rows)
-    chosen = _chosen(style, seed, bars)
-    return finished(chosen.song, bars, *_laid(chosen, rows), STYLES["band"])
+    chosen = chosen_set(style, seed, bars)
+    return finished(chosen.song, bars, *laid(chosen, rows), STYLES["band"])
 
 
 def rap_loop(style: str = "groove", seed: int = 0, bars: int = LOOP_BARS) -> ChoirPlan:
     """Петля под рэп: ``bars`` тактов, последний ведёт в первый. Вторая половина — с подпевками."""
-    chosen = _chosen(style, seed, bars)
-    voices, beats, levels = _laid(chosen, (("rap", bars // 2), ("rap_pads", bars - bars // 2)))
+    chosen = chosen_set(style, seed, bars)
+    voices, beats, levels = laid(chosen, (("rap", bars // 2), ("rap_pads", bars - bars // 2)))
     return ChoirPlan(chosen.song, bars, tuple(voices), tuple(beats), tuple(levels))
 
 
-__all__ = ["GHOST_DB", "GROOVES", "Groove", "HITS_DB", "LOOP_BARS", "PER_BAR", "ROUTINE_SECONDS", "SOLOS", "hit_gains",
-           "rap_loop", "routine", "stages"]
+__all__ = ["GHOST_DB", "GROOVES", "Groove", "HITS_DB", "LOOP_BARS", "PER_BAR", "ROUTINE_SECONDS", "SOLOS", "Stage",
+           "chosen_set", "hit_gains", "laid", "rap_loop", "routine", "stages"]

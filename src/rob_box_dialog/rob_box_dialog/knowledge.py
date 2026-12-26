@@ -5840,6 +5840,7 @@ def _asked_voice_family(text: str, head: str, over_music: bool = False) -> str:
     подложкой под чтение робота, рэп без подложки и рэп голосом Химеры (:mod:`rob_box_dialog.rap_ask`), голос существа
     Химеры (:func:`creature_asked`); ничего из этого — ``""``. ``head`` — голова пути: петь на живом решил хост, на
     пустом это должны сказать слова. У хора свой битбокс: «спой хором нирвану под битбокс» — хор."""
+    from rob_box_dialog.beast_ask import beast_singer  # noqa: PLC0415 — импортирует knowledge
     from rob_box_dialog.beatbox_ask import over_beatbox, performs_over_beatbox  # noqa: PLC0415 — импортирует knowledge
     from rob_box_dialog.choir_ask import choir_asked  # noqa: PLC0415 — choir_ask импортирует knowledge
     from rob_box_dialog.rap_ask import acapella_rap, chimera_rap  # noqa: PLC0415 — импортирует knowledge
@@ -5852,7 +5853,7 @@ def _asked_voice_family(text: str, head: str, over_music: bool = False) -> str:
         return "live_acapella"
     if chimera_rap(text):  # играет музыка — она и есть подложка, как у ``live_over``
         return "live_over" if over_music else "live_beatbox"
-    return "creature" if creature_asked(text) else ""
+    return "creature" if creature_asked(text) and not beast_singer(text) else ""
 
 
 def sing_family(route: str, over_music: bool = False, text: str = "") -> str:

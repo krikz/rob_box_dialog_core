@@ -6,7 +6,7 @@ beat}`` про аллигатора, само существо не прозву
 
 Форма решает структурой (ADR-0148), как у битбокса: просьба голосом существа — семья ``creature``; тул Химеры
 обязателен, действие — ``call``, в перечнях остаются названное существо и его вызовы, выступления в схеме нет, заказ
-музыки закрыт.
+музыки закрыт. Глагол пения просит не крик, а мелодию: это семья ``choir`` (:mod:`rob_box_dialog.beast_ask`).
 """
 
 import pytest
@@ -44,7 +44,6 @@ def _offered(text: str, form):
 ASKED = [
     (HEARD, "аллигатор"),
     ("Робот, скажи что-нибудь птицей", "птица"),
-    ("спой слоном", "слон"),
     ("робот говори химера аллигатор", "аллигатор"),  # живой ход 12.12 08:16Z: рык тогда прозвучал
     ("химера аллигатор", "аллигатор"),
     ("изобрази птицу", "птица"),
@@ -53,7 +52,6 @@ ASKED = [
     ("покажи слона", "слон"),
     ("скажи как аллигатор", "аллигатор"),
     ("робот порычи как аллигатор", "аллигатор"),
-    ("пой как птица", "птица"),
     ("порычи крокодилом", "аллигатор"),
     ("порычи что нибудь аллигатором", "аллигатор"),
     ("голосом аллигатора скажи привет", "аллигатор"),
@@ -71,6 +69,13 @@ ASKED = [
 def test_a_request_in_a_creature_voice_is_recognised(text, creature):
     assert kn.creature_asked(text) == creature, text
     assert kn.sing_family("", text=text) == "creature", text
+
+
+@pytest.mark.parametrize("text", ["спой слоном", "пой как птица", "пропой мелодию аллигатором"])
+def test_a_singing_verb_asks_the_creature_for_a_tune(text):
+    """Слово Шифу 26.12: «попросил пропеть мелодию аллигатором, но он этого не умеет»."""
+    assert kn.creature_asked(text)
+    assert kn.sing_family("", text=text) == kn.sing_family("live:song", text=text) == "choir"
 
 
 NOT_ASKED = [
@@ -110,7 +115,7 @@ def test_talk_about_a_creature_is_not_a_request_for_its_voice(text):
 
 def test_the_family_wins_on_an_empty_and_a_live_route_and_beatbox_goes_first():
     assert kn.sing_family("", text=HEARD) == "creature"
-    assert kn.sing_family("live:song", text="спой слоном") == "creature"
+    assert kn.sing_family("live:song", text="скажи слоном") == "creature"
     assert kn.sing_family("live:rap", over_music=True, text="зачитай рэп аллигатором") == "creature"
     assert kn.sing_family("generate:song:V6", text="сгенерируй песню и спой слоном") == "generate"
     assert kn.sing_family("edit:rap+faster", text="скажи птицей") == "edit"
