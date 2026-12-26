@@ -620,18 +620,19 @@ class _OpenAICompatibleProvider(LLMProvider):
         return
 
     async def aclose(self) -> None:
-        # Idempotent — safe to call multiple times from ``finally`` blocks.
-        # The underlying client exposes either ``is_closed`` (real
-        # AsyncOpenAI) or ``closed`` (fake / test doubles). Without the
-        # guard, a second ``aclose()`` after the client has already been
-        # closed raises RuntimeError, which masks the real exception in
-        # teardown paths.
-        already_closed: bool = (
-            getattr(self._client, "is_closed", False)
-            or getattr(self._client, "closed", False)
-        )
-        if not already_closed:
+        # Idempotent — safe to call multiple times from ``finally`` blocks:
+        # a second ``close()`` raises RuntimeError and masks the real exception.
+        if not _is_closed(self._client):
             await self._client.close()
+
+
+def _is_closed(client: Any) -> bool:
+    """``AsyncOpenAI.is_closed`` — метод, у заглушек бывает и признак, и ``closed``.
+
+    Прочитанный как признак, метод всегда истинен: клиент считался закрытым и не закрывался никогда, а его соединения
+    убирала сборка мусора — в чужом цикле, «Event loop is closed» (rob_box_station#94)."""
+    closed = getattr(client, "is_closed", getattr(client, "closed", False))
+    return bool(closed() if callable(closed) else closed)
 
 
 def _thinking_label(kwargs: Mapping[str, Any]) -> str:

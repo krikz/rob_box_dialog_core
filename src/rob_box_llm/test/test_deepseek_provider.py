@@ -163,10 +163,8 @@ class _FakeOpenAIClient:
         self._is_closed = False
         self.close_calls = 0
 
-    @property
     def is_closed(self) -> bool:
-        # Mirrors ``openai.AsyncOpenAI.is_closed`` — the real provider relies
-        # on this attribute to make ``aclose`` idempotent.
+        # Mirrors ``openai.AsyncOpenAI.is_closed``: a method, not a property.
         return self._is_closed
 
     async def close(self) -> None:
@@ -712,7 +710,7 @@ def test_provider_name_is_set():
 def test_aclose_closes_client():
     p, c = _make_deepseek()
     asyncio.run(p.aclose())
-    assert c.is_closed is True
+    assert c.is_closed()
     assert c.close_calls == 1
 
 
@@ -723,7 +721,7 @@ def test_aclose_is_idempotent():
     asyncio.run(p.aclose())
     # Second call must be a no-op — no RuntimeError, no extra close().
     asyncio.run(p.aclose())
-    assert c.is_closed is True
+    assert c.is_closed()
     assert c.close_calls == 1
 
 
@@ -739,8 +737,16 @@ def test_aclose_is_noop_when_client_already_closed():
         await p.aclose()
 
     asyncio.run(_simulate())
-    assert c.is_closed is True
+    assert c.is_closed()
     assert c.close_calls == 1
+
+
+def test_aclose_closes_the_real_sdk_client():
+    """``AsyncOpenAI.is_closed`` is a method: read as a flag it said «closed» and the client stayed open."""
+    p = DeepSeekProvider(base_url="https://example.invalid", api_key="x")
+    assert not p._client.is_closed()
+    asyncio.run(p.aclose())
+    assert p._client.is_closed()
 
 
 # ---------------------------------------------------------------------------

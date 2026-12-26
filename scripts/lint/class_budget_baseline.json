@@ -8,7 +8,7 @@
   },
   "classes": {
     "src/rob_box_llm/rob_box_llm/providers/deepseek.py:_OpenAICompatibleProvider": {
-      "wmc": 82,
+      "wmc": 81,
       "methods": 9
     },
     "src/rob_box_llm/rob_box_llm/providers/minimax_tts.py:MiniMaxTTSProvider": {
