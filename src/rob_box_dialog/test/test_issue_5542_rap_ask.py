@@ -8,9 +8,10 @@
 import pytest
 
 from rob_box_dialog import knowledge as kn
+from rob_box_dialog.address import VOICE
 from rob_box_dialog.command import Command, Form, Performance
-from rob_box_dialog.rap_ask import acapella_rap, chimera_rap, chimera_voice
-from rob_box_dialog.turn import asked_voice
+from rob_box_dialog.rap_ask import acapella_rap, chimera_rap, chimera_voice, rap_order
+from rob_box_dialog.turn import _Turn, asked_voice, user_text
 
 ACAPELLA = (
     "зачитай рэп акапелла", "зачитай акапеллу рэп", "акапельно зачитай рэп", "зачитай рэп а капелла", "рэп без бита",
@@ -76,6 +77,26 @@ def test_other_words_about_chimera_go_the_way_they_went(route, text, family):
 ])
 def test_the_body_is_named_by_the_person(text, voice):
     assert chimera_voice(text) == voice
+
+
+@pytest.mark.parametrize("text, order", [
+    ("Робот, зачитай рэп химерой про кота", "Робот, зачитай рэп про кота"),
+    ("прочитай рэп голосом женской химеры про енота.", "прочитай рэп про енота."),
+    ("химерой зачитай рэп про енота", "зачитай рэп про енота"),
+    ("зачитай рэп химерой про химеру", "зачитай рэп про химеру"),  # тема остаётся темой
+    ("зачитай рэп химерой про детскую химеру", "зачитай рэп про детскую химеру"),
+    ("зачитай рэп про мужской голос", "зачитай рэп про мужской голос"), ("расскажи про химеру", "расскажи про химеру"),
+    ("", ""),
+])
+def test_the_model_does_not_take_the_voice_for_a_theme(text, order):
+    """Набор №27: «зачитай рэп химерой про кота» — «я зову его химерой — наполовину он»."""
+    assert rap_order(text) == order
+
+
+def test_only_the_model_hears_the_order_without_the_voice():
+    turn = _Turn("t1", 0, "зачитай рэп химерой про кота", VOICE, deadline=None)
+    assert user_text(turn) == "зачитай рэп про кота"
+    assert chimera_voice(turn.text) == "chimera_male", "голос код берёт из реплики, как она сказана"
 
 
 def test_the_voices_are_those_of_the_catalog():

@@ -130,7 +130,7 @@ from rob_box_dialog.heard import (HEARD_MARK, STOP_REASK_REASON, should_reask_st
                                   stop_reask_phrase)
 from rob_box_dialog.interrupt import Interrupt, interrupt_for, music_calls, stops_music
 from rob_box_dialog.music_state import after_stop
-from rob_box_dialog.rap_ask import chimera_voice
+from rob_box_dialog.rap_ask import chimera_voice, rap_order
 from rob_box_dialog.respond import (ActionResult, asks, audible, chooses, classed, failed, join, outcome_emotion,
                                     phrase_from_result, reconcile_stops)
 from rob_box_dialog.second_ask import song_and_words
@@ -438,11 +438,12 @@ def user_text(turn: "_Turn") -> str:
 
 
 def _user_words(turn: "_Turn") -> str:
-    """Реплика хода без пометок о песне и о цели (:func:`user_text`)."""
+    """Реплика хода без пометок о песне и о цели (:func:`user_text`). Рэп голосом Химеры — без её имени: голос выбрал
+    код, а модель принимала его за тему (:func:`rob_box_dialog.rap_ask.rap_order`)."""
     if turn.source == kn.STOP_REPLY_SOURCE:
         return kn.STOP_REPLY_NOTE.format(text=turn.text)
     if not turn.heard:
-        return turn.text
+        return rap_order(turn.text)
     return "\n".join(kn.SPEAKER_TAG.format(who=who, text=text) for who, text in turn.heard)
 
 

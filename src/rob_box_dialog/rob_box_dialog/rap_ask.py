@@ -3,14 +3,15 @@
 * «зачитай рэп акапелла», «… без бита» — читает робот, подложки нет (:func:`acapella_rap`). «Акапелла» — слово хора, и
   просьба уходила в хор; на «без бита» форма хода бит всё равно ставила.
 * «зачитай рэп химерой», «… детской химерой» — читает голос Химеры (:func:`chimera_rap`, :func:`chimera_voice`). Раньше
-  такая просьба требовала от ``chimera_perform`` пения, которого в поставке нет, и рэпа не было вовсе.
+  такая просьба требовала от ``chimera_perform`` пения, которого в поставке нет, и рэпа не было вовсе. Модель видит
+  заказ без этих слов (:func:`rap_order`).
 
 Слова — таблицами, без модели и регулярок (ADR-0148).
 """
 
 from __future__ import annotations
 
-from typing import FrozenSet, Mapping, Sequence, Tuple
+from typing import FrozenSet, List, Mapping, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.words import name_tokens, without_forms
@@ -39,6 +40,10 @@ _BODY_STEMS: Mapping[str, Tuple[str, ...]] = {
     "child": ("детск", "ребен", "мальчи", "девочк", "малыш"),
     "female": ("женск", "женщин", "девуш", "девич"),
 }
+#: Слова о голосе Химеры, кроме её имени: «голосом детской химеры».
+_VOICE_STEMS: Tuple[str, ...] = ("голос", "мужск", *(stem for stems in _BODY_STEMS.values() for stem in stems))
+#: «Рэп про химеру» — это тема, а не голос.
+_THEME_LEADS: FrozenSet[str] = frozenset(("про", "о", "об", "обо"))
 
 
 def acapella_rap(text: str) -> bool:
@@ -65,6 +70,32 @@ def chimera_voice(text: str) -> str:
     return kn.CHIMERA_VOICES[next(named, "male")]
 
 
+def rap_order(text: str) -> str:
+    """Заказ рэпа для модели: голос Химеры из него вычеркнут. Его уже выбрал код (:func:`chimera_voice`), а модель
+    принимала его за тему: «зачитай рэп химерой про кота» — «я зову его химерой — наполовину он» (набор №27, 26.12).
+    «Рэп химерой про химеру» тему сохраняет; просьба без Химеры — как сказана."""
+    if not chimera_rap(text):
+        return text
+    kept: List[str] = []
+    for word in text.split():
+        if not _bare(word).startswith(kn.CHIMERA_STEM):
+            kept.append(word)
+            continue
+        end = len(kept)
+        while end and _bare(kept[end - 1]).startswith(_VOICE_STEMS):
+            end -= 1
+        if end and _bare(kept[end - 1]) in _THEME_LEADS:
+            kept.append(word)
+        else:
+            del kept[end:]
+    return " ".join(kept)
+
+
+def _bare(word: str) -> str:
+    """Слово без знаков препинания, строчными."""
+    return " ".join(name_tokens(word))
+
+
 def _rap_asked(tokens: Sequence[str]) -> bool:
     """Рэп назван, и его просят прочитать."""
     words = set(tokens)
@@ -75,4 +106,4 @@ def _rap_asked(tokens: Sequence[str]) -> bool:
 
 
 __all__ = ["ACAPELLA_FORMS", "BARE_WORDS_MAX", "NO_BACKING_FORMS", "PLAY_VERBS", "RAP_VERBS", "RAP_WORDS",
-           "acapella_rap", "chimera_rap", "chimera_voice"]
+           "acapella_rap", "chimera_rap", "chimera_voice", "rap_order"]
