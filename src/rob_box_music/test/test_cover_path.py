@@ -67,7 +67,7 @@ def test_sitar_is_another_key_so_it_generates_and_bridges_with_our_synth():
     route = choose_route(source_ask("сыграй полёт валькирий на ситаре"), RICH, DET, piece=True, work=SITAR)
     assert route.id == "generate:cover:V6"
     assert gaps("сыграй полёт валькирий на ситаре", RICH, SITAR)[0] >= kn.CHOOSER_CLEAR_GAP  # кавер > синтез кодом
-    assert route_note(route) == "Живую версию на ситаре готовлю — секунд через 50, а пока своя."
+    assert route_note(route) == "Готовлю кавер на ситаре — секунд через 50, а пока играю сам."
 
 
 def test_new_one_asked_skips_the_cache():
@@ -92,7 +92,7 @@ def test_no_money_no_cover_candidate_and_the_synth_says_why(ctx, reason):
     options, why = source_candidates(source_ask("сыграй полёт валькирий на ситаре"), ctx, True, SITAR)
     assert {o.id for o in options} == {"synth:piece"} and why == reason
     route = choose_route(source_ask("сыграй полёт валькирий на ситаре"), ctx, DET, piece=True, work=SITAR)
-    assert route_note(route) == f"Живую версию на ситаре сейчас не сделаю: {kn_words(reason)}."
+    assert route_note(route) == f"Кавер на ситаре сейчас не сделаю: {kn_words(reason)}."
 
 
 def kn_words(reason):
@@ -106,14 +106,14 @@ def test_star_wars_theme_is_a_cover_of_our_material_not_gated_by_public_domain()
     assert ids(text, RICH, STARWARS) == {"synth:piece", "generate:cover:V6"}
     route = choose_route(source_ask(text), RICH, DET, piece=True, work=STARWARS)
     assert route.id == "generate:cover:V6" and gaps(text, RICH, STARWARS)[0] >= kn.CHOOSER_CLEAR_GAP
-    assert route_note(route) == "Живую версию в стиле «оркестр» готовлю — секунд через 50, а пока своя."
+    assert route_note(route) == "Готовлю кавер в стиле «оркестр» — секунд через 50, а пока играю сам."
 
 
 def test_star_wars_without_money_plays_our_synth_and_says_why():
     poor = SourceContext(cover_ready=True, balance=0.0, day_left=120.0)
     route = choose_route(source_ask("сыграй главную тему звёздных войн"), poor, DET, piece=True, work=STARWARS)
     assert route.id == "synth:piece"
-    assert route_note(route) == "Живую версию в стиле «оркестр» сейчас не сделаю: на счёте генерации нет кредитов."
+    assert route_note(route) == "Кавер в стиле «оркестр» сейчас не сделаю: на счёте генерации нет кредитов."
 
 
 def test_no_melody_of_ours_no_cover_and_no_excuse():
@@ -151,10 +151,10 @@ def test_sing_with_a_piece_the_code_picked_is_not_a_named_song():
 
 def test_phrases_are_built_by_code():
     ask = SourceAsk()
-    assert cover_failed_text(VALKYRIES, "timeout") == "Живой версии «Полёт валькирий» не будет: генерация не " \
-                                                      "уложилась по времени."
-    assert cover_ready_text(SITAR, ask) == "А вот живая версия «Полёт валькирий» на ситаре."
-    assert cover_ready_text(VALKYRIES, ask) == "А вот живая версия «Полёт валькирий» в стиле «оркестр»."
+    assert cover_failed_text(VALKYRIES, "timeout") == "Кавера «Полёт валькирий» не будет: генерация не уложилась " \
+                                                      "по времени."
+    assert cover_ready_text(SITAR, ask) == "А вот и кавер «Полёт валькирий» на ситаре."
+    assert cover_ready_text(VALKYRIES, ask) == "А вот и кавер «Полёт валькирий» в стиле «оркестр»."
     assert cover_note(choose_route(ask, RICH, DET, piece=True, work=VALKYRIES)) == ""  # из кэша — фраза кэша
 
 
@@ -183,8 +183,8 @@ def test_cover_texts_never_read_mojibake():
 
     garbled = CoverWork("CyÐep Ð³yÐ", "pdmx:Qm", spoken="")
     half = CoverWork("In the hall of the mountain-king / Ð.ÐÑÐг: Ð ÐеÑеÑе", "pdmx:Qm2")
-    assert cover_failed_text(garbled, "timeout").startswith("Живой версии не будет: ")
-    assert cover_failed_text(half, "timeout").startswith("Живой версии «In the hall of the mountain-king» не будет")
+    assert cover_failed_text(garbled, "timeout").startswith("Кавера не будет: ")
+    assert cover_failed_text(half, "timeout").startswith("Кавера «In the hall of the mountain-king» не будет")
     assert source.cover_rejected_text(garbled, True).startswith("Эту пьесу сервис не взял")
     assert source.named_song_text(garbled).startswith("Спеть это не могу")
     assert source.cover_and_vocal_text(garbled).startswith("Это так не сделаю")

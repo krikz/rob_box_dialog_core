@@ -26,6 +26,6 @@ def test_the_piece_is_named_once_and_without_excuses(played, said):
 
 
 def test_what_is_known_about_the_way_comes_first():
-    note = "Живую версию на ситаре готовлю — секунд через 50, а пока своя."
+    note = "Готовлю кавер на ситаре — секунд через 50, а пока играю сам."
     data = {"source_note": note, "played": {"title": "Калинка", "source": "rtttl"}}
     assert launch_text("Включаю музыку.", data) == f"{note} Ставлю «Калинка»."
