@@ -23,6 +23,8 @@ SONG_COPIES = 16
 #: Строк в куплете и в припеве.
 LINES = 4
 MOODS, PACES = ("major", "minor"), ("slow", "medium", "fast")
+#: Из готового текста в песню — столько знаков: в неё входит двенадцать строк.
+GIVEN_CHARS = 2000
 SECTIONS = ("verse", "chorus", "second")
 
 _POET = """\
@@ -186,10 +188,20 @@ def _words(line: str) -> List[_Word]:
     return [_Word.of(word) for word in _WORD.findall(line)]
 
 
-def song_request(said: str, topic: str = "", foot: Foot = TROCHEE) -> Ask:
-    """Просьба о песне: фраза человека целиком и тема, если код её расслышал."""
+def song_request(said: str, topic: str = "", foot: Foot = TROCHEE, given: str = "") -> Ask:
+    """Просьба о песне: фраза человека целиком и тема, если код её расслышал. ``given`` — текст, из которого песня:
+    робот его только что читал."""
     heard = f"Просьба человека (распознана с голоса, слова могли исказиться): «{said.strip()}»."
-    return Ask(foot.system, heard + (f" Тема песни: {topic}." if topic else ""), SONG_SCHEMA, temperature=1.0)
+    return Ask(foot.system, heard + (f" Тема песни: {topic}." if topic else "") + _given(given), SONG_SCHEMA,
+               temperature=1.0)
+
+
+def _given(text: str) -> str:
+    """Готовый текст в просьбе: песня — он же, а не другая на его тему."""
+    return "" if not text.strip() else (
+        "\nПесня — вот этот рассказ, робот только что его читал. Переложи его, а не сочиняй другой: те же герои, "
+        "события и шутки по порядку, а слова — в размере и с рифмой. Не влезло всё — оставь главное.\n"
+        f"«{text.strip()[:GIVEN_CHARS]}»")
 
 
 def read_song(answer: Optional[Mapping[str, Any]]) -> Optional[SongText]:
@@ -296,21 +308,22 @@ def stressed(text: SongText, answer: Optional[Mapping[str, Any]]) -> SongText:
     return replace(text, verse=verse, chorus=chorus, second=second)
 
 
-def editor_request(said: str, songs: Sequence[SongText]) -> Ask:
-    """Вопрос редактору: какая из песен лучше отвечает просьбе."""
+def editor_request(said: str, songs: Sequence[SongText], given: str = "") -> Ask:
+    """Вопрос редактору: какая из песен лучше отвечает просьбе; из готового текста ``given`` — какая ближе к нему."""
     texts = [f"{number}. «{song.title}»\n" + "\n".join((*song.verse, *song.chorus, *song.second))
              for number, song in enumerate(songs, 1)]
-    asked = f"Просьба: «{said.strip()}».\n\n" + "\n\n".join(texts).replace(STRESS_MARK, "")
+    asked = f"Просьба: «{said.strip()}».{_given(given)}\n\n" + "\n\n".join(texts).replace(STRESS_MARK, "")
     return Ask(EDITOR_SYSTEM, asked, EDITOR_SCHEMA)
 
 
-def write_song(ask: AskAll, said: str, topic: str = "") -> Optional[SongText]:
-    """Песня по просьбе: поэты разом, потом ударения и редактор разом. ``None`` — модель не ответила ни одной песней."""
-    poets = [song_request(said, topic, FEET[number % len(FEET)]) for number in range(SONG_COPIES)]
+def write_song(ask: AskAll, said: str, topic: str = "", given: str = "") -> Optional[SongText]:
+    """Песня по просьбе: поэты разом, потом ударения и редактор разом. ``given`` — готовый текст, который надо спеть.
+    ``None`` — модель не ответила ни одной песней."""
+    poets = [song_request(said, topic, FEET[number % len(FEET)], given) for number in range(SONG_COPIES)]
     songs = [song for song in map(read_song, ask(poets)) if song]
     if not songs:
         return None
-    answers = ask([*map(stress_request, songs), editor_request(said, songs)])
+    answers = ask([*map(stress_request, songs), editor_request(said, songs, given)])
     songs = [stressed(song, answer) for song, answer in zip(songs, answers)]
     order = [number for number in (answers[-1] or {}).get("order") or () if isinstance(number, int)]
     costs = [song_cost(song) + _BEHIND * (order.index(number) if number in order else len(songs))
