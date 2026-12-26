@@ -360,6 +360,28 @@ def test_tweak_gate_does_not_wake_ordinary_speech_under_music(text):
     assert slipped_wake_rest(text, music_playing=True) is None, text
 
 
+@pytest.mark.parametrize("text", [
+    "следующий трек", "следующую песню давай", "другую мелодию", "переключи трек", "переключи на следующий трек",
+    "пропусти эту песню", "скипни трек", "смени музыку", "поменяй песню пожалуйста",
+])
+def test_the_next_track_wakes_after_a_slipped_wake_under_music_only(text):
+    """rob_box_project#6949: «Робот, следующий трек» говорят поверх музыки, где вейк и слышится «роботы». Без музыки
+    «следующий трек» просить не у кого."""
+    for slip in ("роботы", "работа", "рада"):
+        assert slipped_wake_rest(f"{slip} {text}", music_playing=True) == text
+        assert slipped_wake_rest(f"{slip} {text}") is None
+
+
+@pytest.mark.parametrize("text", [
+    "роботы следующего поколения", "роботы следующий раз сыграют песню", "роботы следующий", "роботы другие песни",
+    "роботы сменили музыку", "роботы пропустили трек", "роботы пропусти меня", "роботы переключи свет",
+    "роботы смени тему", "работа сменная", "рада другой музыкант пришёл",
+])
+def test_a_story_about_robots_does_not_ask_for_the_next_track(text):
+    """Мутация: искать вещь в любом месте фразы — «следующий раз сыграют песню» будило бы."""
+    assert slipped_wake_rest(text, music_playing=True) is None
+
+
 @pytest.mark.parametrize("text", ["роботы ускорь темп", "работа замедли", "рада громче", "роботы добавь бит"])
 def test_tweak_gate_needs_a_robot_wake_word_in_the_table(text):
     assert slipped_wake_rest(text, ["тарс"], music_playing=True) is None
