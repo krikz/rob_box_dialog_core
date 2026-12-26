@@ -598,6 +598,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     ``people`` — имена и клички знакомых лиц (:func:`known_people`): поиск человека не по ним - нарушение.
     ``goal`` — цель маршрута (rob_box_project#6270): не в ходе на остановке; ``goal_done`` — сделанное по цели:
     только пока идёт вереница с целью (``goal_open``, :func:`goal_running`).
+    ``text`` — реплика для выбора семьи пения (:func:`sung_words`): семья, чьего тула у продукта нет, не выбирается.
     Имена — только голосов звучащего провайдера (``grammar.own_voices``): голос реплики модель берёт из его каталога, а
     имя голоса другого провайдера («Антон» — и голос Яндекса, и человек) форму не открывает."""
     names = tuple(name for entry in own_voices(voices) for name in entry if name)
@@ -611,13 +612,29 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
         needs_speech=(speech_asked(turn.text) or bool(turn.song_note)) and turn.source not in kn.SPEECH_FREE_SOURCES,
         on_route=turn.source in kn.STOP_SOURCES,
         abilities=abilities_asked(turn.text),
-        text=turn.text,
+        text=sung_words(turn.text, sing, snapshot),
         trip_offer=trips_offered(turn, snapshot),
         waypoints=waypoints,
         people=people,
         goal=turn.source not in kn.STOP_SOURCES,
         goal_done=goal_open,
     )
+
+
+def own_tools(snapshot: SessionSnapshot) -> FrozenSet[str]:
+    """Тулы, которые есть у агента сессии при владельцах продукта (``agents.tools_for``)."""
+    return frozenset(tools_for(agent_spec(snapshot.agent), snapshot.owners))
+
+
+def sung_words(text: str, sing: str, snapshot: SessionSnapshot) -> str:
+    """Реплика хода для формы пения (``Form.text``); пусто, если семье, которую она выбирает
+    (``knowledge.sing_family``: Химера, существо, битбокс, хор), нужен тул, которого у продукта нет - форму тогда
+    решает один путь хоста. Колонка поёт Химерой своим тулом и ``chimera_perform`` не имеет: на «скажи химерой, что
+    всё готово» форма требовала этот тул, и верный ответ модели был нарушением ``sing_route`` на каждом повторе
+    (krikz/rob_box_station, проверка договора с ядром 26.12.2026)."""
+    form = kn.SING_FORMS.get(kn.sing_family(sing, bool(sing) and snapshot.music_playing, text))
+    needed = form.needs_tool if form is not None else ""
+    return text if not needed or needed in own_tools(snapshot) else ""
 
 
 def known_waypoints(ports: Any) -> Optional[Tuple[str, ...]]:
@@ -776,7 +793,7 @@ def sound_owed(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command) -> bool:
         return False
     if cmd.speech or cmd.ask is not None or cmd.perform is not None or cmd.passed:
         return False
-    return bool(cmd.actions) and all(a.tool in kn.SILENT_DONE_TOOLS for a in cmd.actions)
+    return bool(cmd.actions) and all(a.tool in kn.WORDLESS_TOOLS for a in cmd.actions)
 
 
 def catalog_owed(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command) -> str:
@@ -1742,8 +1759,9 @@ def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) ->
     fresh = switched_theme(log, snapshot, turn, fresh)  # просьба сменить тему сета - действием кода (#4347)
     fresh = their_photos(engine, log, turn, fresh)  # «пришли их» без id (#4505)
     fresh = corrected_ambulance(log, turn, fresh)  # сирена/мигалка: ambulance → police_lights (#4694)
-    fresh = asked_siren(log, turn, fresh)  # названный звук и мигалка, которых модель не заказала (#5020)
-    fresh = shown_with_speech(log, turn, fresh)  # «расскажи и покажи»: сцена, которую модель забыла (#5094)
+    own = own_tools(snapshot)  # звук и сцену, которых у продукта нет, код не заказывает
+    fresh = asked_siren(log, turn, fresh, own)  # названный звук и мигалка, которых модель не заказала (#5020)
+    fresh = shown_with_speech(log, turn, fresh, own)  # «расскажи и покажи»: сцена, которую модель забыла (#5094)
     fresh = dictated_fact(log, turn, fresh)  # диктовка факта без тула модели (#5128)
     names = foreign_keys(engine.log.window(exclude=turn.turn_id), turn, fresh, snapshot)
     fresh = unnamed_without_retry(log, turn, fresh, names, last)
@@ -1877,25 +1895,27 @@ def corrected_ambulance(log: Any, turn: "_Turn", cmd: Command) -> Command:
     return replace(cmd, actions=actions)
 
 
-def asked_siren(log: Any, turn: "_Turn", cmd: Command) -> Command:
-    """Названный звук и сцена мигалки, которых в команде нет, — вызовами кода (#5020).
+def asked_siren(log: Any, turn: "_Turn", cmd: Command, own: Collection[str]) -> Command:
+    """Названный звук и сцена мигалки, которых в команде нет, — вызовами кода (#5020), если тул есть у продукта
+    (``own``).
 
     «Сирену и мигалку» модель закрывала одной анимацией: звук ``robot_alert`` не звучал, шаг
     n903 краснел ``PATTERN_MISS`` на ``play_sound``. Слова модели не подменяются.
     """
-    fresh, done = siren_ask.with_asked(turn.text, cmd, turn.acted)
+    fresh, done = siren_ask.with_asked(turn.text, cmd, turn.acted, own)
     if done:
         log.info(f"{LOG_MARK} сирена/мигалка: код добавил {done} turn={turn.turn_id}")
     return fresh
 
 
-def shown_with_speech(log: Any, turn: "_Turn", cmd: Command) -> Command:
-    """Сцена показа, которую составная просьба назвала, а команда не заказала (#5094).
+def shown_with_speech(log: Any, turn: "_Turn", cmd: Command, own: Collection[str]) -> Command:
+    """Сцена показа, которую составная просьба назвала, а команда не заказала (#5094), если тул есть у продукта
+    (``own``).
 
     «Расскажи анекдот и покажи анимацию» модель закрывала речью без ``play_animation``: сцена не
     зажигалась. Слова модели не подменяются, анекдот код не сочиняет.
     """
-    fresh, done = speech_show.with_show(turn.text, cmd, turn.acted)
+    fresh, done = speech_show.with_show(turn.text, cmd, turn.acted, own)
     if done:
         log.info(f"{LOG_MARK} составная просьба: код добавил {done} turn={turn.turn_id}")
     return fresh
@@ -2367,8 +2387,9 @@ async def _close_invalid(engine: "TurnEngine", turn: _Turn, invalid: Invalid, sn
         return None
     invalid = replace(invalid, salvage=theme_switch.salvage_with_switch(
         engine.session.snapshot.top("DJ") is not None, turn.text, invalid.salvage, turn.acted))
-    invalid = replace(invalid, salvage=siren_ask.salvage_with_asked(turn.text, invalid.salvage, turn.acted))
-    invalid = replace(invalid, salvage=speech_show.salvage_with_show(turn.text, invalid.salvage, turn.acted))
+    own = own_tools(snap)
+    invalid = replace(invalid, salvage=siren_ask.salvage_with_asked(turn.text, invalid.salvage, turn.acted, own))
+    invalid = replace(invalid, salvage=speech_show.salvage_with_show(turn.text, invalid.salvage, turn.acted, own))
     invalid = replace(invalid, salvage=fact_dictation.salvage_with_dictated(turn.text, invalid.salvage, turn.acted))
     log.warning(f"{LOG_MARK} невалидная команда {why} → допустимых действий {len(invalid.salvage)}, итог скажет код")
     if action_chain.runs_as_chain(invalid.salvage):  # повтор не помог - вереница с планом кода (ADR-0165 §3)

@@ -240,7 +240,7 @@ class Form:
     (``tools_view.library_asked``, #5093): ``memory_save`` вне среза и вне команды. Запись памяти таким ходом не
     исполняет поиск, и нарушение своё (``VIOLATION_LIBRARY_REQUEST``), не ``tool_not_available``: мост по тому срез
     расширяет. ``needs_speech`` — реплика просит говорить (``tools_view.speech_asked``, #5094): ход нельзя закрыть
-    только тем, чего не слышно (``SILENT_DONE_TOOLS``, ``INAUDIBLE_TOOLS``, одно лицо). Нарушение своё
+    только тем, в чём нет слов (``WORDLESS_TOOLS``, одно лицо). Нарушение своё
     (``VIOLATION_SPEECH_ASKED``). Поле не в ``FORM_FIELDS``: схему не закрывает, речь рядом с тихой анимацией законна.
     ``abilities`` — человек спросил, что робот умеет (``tools_view.abilities_asked``, #5538): ответ — рассказ об
     умениях, «включаю музыку» и «ищу в интернете» в нём — описание, а не обещание действия; гарды обещаний музыки,
@@ -253,7 +253,8 @@ class Form:
     sing_over: bool = False
     backing: bool = True
     speech_required: bool = False
-    #: Реплика хода: «химер» в живом пении переводит форму в семью ``chimera`` (#5074). Пусто — как раньше.
+    #: Реплика хода: «химер» в живом пении переводит форму в семью ``chimera`` (#5074). Пусто — форму решает один путь
+    #: хоста: реплики нет или у продукта нет тула, который нужен её семье (``turn.sung_words``).
     #: В равенстве формы не участвует: тесты и сброс хода сравнивают поля решения, не текст реплики.
     text: str = field(default="", compare=False)
     library: bool = False
@@ -1254,18 +1255,16 @@ def _sing_route_name(form: Form) -> str:
 
 
 def _speechless(cmd: Command) -> bool:
-    """Ход нечем услышать: нет речи, вопроса и выступления, а действия — только тихие
-    (``knowledge.SILENT_DONE_TOOLS``: ``play_sound``, ``play_animation``) либо неслышимые
-    (``INAUDIBLE_TOOLS``). Звук, который слышно, и любой тул вне этих множеств просьбу говорить исполняют."""
+    """В ответе нет слов: ни речи, ни вопроса, ни выступления, а действия — только звук и показ
+    (``knowledge.WORDLESS_TOOLS``). Любой другой тул просьбу говорить исполняет: и тот, что говорит сам."""
     if cmd.speech or cmd.ask is not None or cmd.perform is not None:
         return False
-    heard = set(kn.SILENT_DONE_TOOLS) | set(kn.INAUDIBLE_TOOLS)
-    return all(a.tool in heard for a in cmd.actions)
+    return all(a.tool in kn.WORDLESS_TOOLS for a in cmd.actions)
 
 
 def _check_speech_asked(cmd: Command, form: Form) -> None:
     """Просьба говорить (``Form.needs_speech``): одна мигалка, один звук или одно лицо — не ответ. Правка идущего
-    выступления — не новая просьба, форма её не судит. Слышимое действие вне тихих множеств и речь — законны."""
+    выступления — не новая просьба, форма её не судит. Действие вне ``WORDLESS_TOOLS`` и речь — законны."""
     if not form.needs_speech or cmd.edit_pending or not _speechless(cmd):
         return
     raise _Bad(kn.VIOLATION_SPEECH_ASKED, "просили рассказать — нужен текст или звук, одна мигалка не ответ")
