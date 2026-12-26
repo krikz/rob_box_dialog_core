@@ -14,18 +14,11 @@ from typing import Dict, List, Mapping, Sequence, Tuple
 from .choir import (
     DOO, HEY, LA, OOH, ChoirPlan, ChoirSong, Note, Sound, SungNote, Voice, bass_notes, moved, pads, scat_words, sung_by)
 from .choir_parts import (
-    STYLES, ChoirStyle, Section, finished, harmony, loud_part, other_lines, quiet_part, section_beats, sung_voice)
+    STYLES, ChoirStyle, Section, finished, harmony, loud_part, other_lines, quiet_part, section_beats, sung_voice,
+    words_forward)
 
 Chord = Tuple[float, float, Tuple[int, ...]]  # (доля, длина, звуки 0..11: первым — основной тон)
 
-#: Песня со словами: насколько солист громче обычного, а остальные тише, дБ. Без этого слова тонут в хоре:
-#: распознаватель речи на полном миксе не слышал ни одного, с этим — слышит строчки целиком.
-WORDS_DB: Mapping[str, float] = {"lead": 5.0, "voices": -3.0, "bass": -2.0}
-WORDS_BEAT_DB = -4.0
-#: Дубли, которые поют те же слова вместе с солистом, — ещё тише: их согласные смазывают его согласные.
-WORDS_DOUBLES_DB = -3.5
-#: Пока солист поёт, остальные тише ещё на столько дБ (низ — нет); в паузах между строчками — в полный голос.
-WORDS_UNDER: Tuple[Tuple[str, float], ...] = (("kit", 12.0), ("hats", 14.0), ("voices", 8.0), ("bass", 12.0))
 #: Мелодия без слов: вступление — первый голос и второй под ним — и подголосок под словами, дБ.
 INTRO_DB, TUNE_DB = (0.0, -3.0), -3.0
 
@@ -205,22 +198,7 @@ def sing_form(form: Form, style: str = "band") -> ChoirPlan:
             voices += quiet_part(song, section, sung, low, chosen)
     beats, levels = section_beats(song, sections)
     plan = finished(song, sections[-1].last, voices, beats, levels, chosen)
-    return _words_forward(plan) if form.lyric else plan
-
-
-def _words_forward(plan: ChoirPlan) -> ChoirPlan:
-    """Солист вперёд, хор и битбокс назад — чтобы разобрать слова. Последний аккорд — без слов, он в полный голос."""
-    end = plan.bars * plan.song.per_bar
-    voices = tuple(voice if voice.at >= end else replace(voice, level_db=voice.level_db + _words_db(voice))
-                   for voice in plan.voices)
-    levels = tuple((bar, kit, hats) if bar >= plan.bars else (bar, kit + WORDS_BEAT_DB, hats + WORDS_BEAT_DB)
-                   for bar, kit, hats in plan.beat_levels)
-    return replace(plan, voices=voices, beat_levels=levels, under_lead=WORDS_UNDER)
-
-
-def _words_db(voice: Voice) -> float:
-    doubles = voice.group == "voices" and any(sound.raw for *_note, sound in voice.clip.notes)
-    return WORDS_DB.get(voice.group, 0.0) + (WORDS_DOUBLES_DB if doubles else 0.0)
+    return words_forward(plan) if form.lyric else plan
 
 
 __all__ = ["Chord", "Form", "HALVES", "ORDERS", "Part", "USUAL", "bass_line", "laid_out", "raised", "sing_form"]

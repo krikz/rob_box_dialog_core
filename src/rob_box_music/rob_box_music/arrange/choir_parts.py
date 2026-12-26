@@ -17,6 +17,7 @@ from .choir import (AAH, BODIES, DOO, HEY, LA, OOH, THEME_PASSES, THEME_SECONDS,
                     ChoirSong, Clip, Note, Sound, SungNote, Voice, bass_notes, bass_words, clip_of, folded, moved,
                     octave_for, pads, riff_words, scat_words, solo_words, sung_by, within)
 from .choir_beat import beat_bar, has_beat
+from .choir_lines import whole_end, whole_start
 
 #: Песня не длиннее LONGEST секунд поётся целиком; из длинной — SCORE, если припева не слышно, а с припевом — от
 #: SHORTEST до LONGEST, припева — CHORUS.
@@ -33,6 +34,14 @@ LATE_ENTRY_SECONDS, INTRO_SECONDS = 12.0, 10.0
 HOLE_BEATS = 16.0
 #: Нота на столько полутонов ниже середины соседей (стольких долей в обе стороны) — уже не мелодия.
 DIP, DIP_BEATS = 15, 8.0
+#: Песня со словами: насколько солист громче обычного, а остальные тише, дБ. Без этого слова тонут в хоре:
+#: распознаватель речи на полном миксе не слышал ни одного, с этим — слышит строчки целиком.
+WORDS_DB: Mapping[str, float] = {"lead": 5.0, "voices": -3.0, "bass": -2.0}
+WORDS_BEAT_DB = -4.0
+#: Дубли, которые поют те же слова вместе с солистом, — ещё тише: их согласные смазывают его согласные.
+WORDS_DOUBLES_DB = -3.5
+#: Пока солист поёт, остальные тише ещё на столько дБ (низ — нет); в паузах между строчками — в полный голос.
+WORDS_UNDER: Tuple[Tuple[str, float], ...] = (("kit", 12.0), ("hats", 14.0), ("voices", 8.0), ("bass", 12.0))
 
 
 def choir_style(genres: str, bpm: float) -> str:
@@ -182,10 +191,11 @@ def _theme_plan(song: ChoirSong, style: ChoirStyle) -> ChoirPlan:
     count = min(max(round(THEME_TARGET_SECONDS / song.seconds(song.bars)), min(THEME_PASSES)), max(THEME_PASSES))
     kinds = THEME_PASSES[count]
     melody, start = _pass_melody(song)
-    clips = _theme_clips(song, melody, start, style.theme)
+    verses = [_theme_clips(song, melody, start, with_words(style.theme, verse)) for verse in song.words or ((),)]
     voices, beats, levels = [], [], []
     for turn, kind in enumerate(kinds):
         first = turn * song.bars
+        clips = verses[(turn - kinds[:turn].count("break")) % len(verses)]  # в проигрыше куплет не сменился
         voices += [Voice(f"{kind}{first}_{place.clip}", clips[place.clip], first * song.per_bar + start,
                          place.group, place.level_db, place.pan, place.wet) for place in _PASS_VOICES[kind]]
         kit, last, hats, kit_db, hats_db = _PASS_BEATS[kind]
@@ -217,7 +227,7 @@ _SECTION_DB = {"intro": (-10, -30), "riff": (-1, -8), "quiet": (-9, -16), "build
 
 def cut_at(song: ChoirSong, lead: Sequence[Note], seconds: float) -> int:
     """Сколько тактов петь: песня не длиннее :data:`LONGEST_SECONDS` — целиком; из длинной — до конца первого припева,
-    а нет его — до границы фразы не дальше ``seconds``.
+    а нет его — до границы фразы от :data:`SHORTEST_SECONDS` до ``seconds``.
 
     Припев — громкий кусок (:func:`_energies`) от двух окон, который кончается не раньше :data:`SHORTEST_SECONDS`.
     """
@@ -232,7 +242,8 @@ def cut_at(song: ChoirSong, lead: Sequence[Note], seconds: float) -> int:
             break
     if song.bars <= longest:
         return song.bars
-    borders = [bar for bar, _bars, _repeats in song.phrases if first <= bar <= longest]
+    borders = [bar for bar, _bars, _repeats in song.phrases
+               if first <= bar <= longest and song.seconds(bar) >= SHORTEST_SECONDS]
     return max(borders, default=max(2, longest // 2 * 2))
 
 
@@ -283,9 +294,9 @@ def _without_holes(lead: Sequence[Note], melody: Sequence[Note]) -> List[Note]:
 
 def late_start(song: ChoirSong, lead: Sequence[Note]) -> int:
     """С какого такта петь: солист вступает позже :data:`LATE_ENTRY_SECONDS` — вступление режется. Из длинной песни
-    поётся кусок, и отсчёт — от темы: без неё песню не узнать."""
+    поётся кусок, и отсчёт — от темы: без неё песню не узнать. Тема под самый конец — песня с начала."""
     entry = int(next((at for _midi, at, _beats in lead if at >= 0), 0.0) // song.per_bar)
-    if song.seconds(song.bars) > LONGEST_SECONDS:
+    if song.seconds(song.bars) > LONGEST_SECONDS and song.seconds(song.bars - song.theme_bar) >= SHORTEST_SECONDS:
         entry = max(entry, song.theme_bar)
     if song.seconds(entry) <= LATE_ENTRY_SECONDS:
         return 0
@@ -298,14 +309,16 @@ def from_bar(song: ChoirSong, first: int) -> ChoirSong:
         return song
     start = first * song.per_bar
 
-    def later(notes: Sequence[Note]) -> Tuple[Note, ...]:
-        return tuple((midi, at - start, beats) for midi, at, beats in notes if at >= start)
+    def later(rows: Sequence[tuple], place: int = 1) -> tuple:
+        """Что начинается с доли ``start`` и дальше, счёт — от неё; доля в строке — на месте ``place``."""
+        return tuple((*row[:place], row[place] - start, *row[place + 1:]) for row in rows if row[place] >= start)
 
     return replace(song, melody=later(song.melody), bass=later(song.bass), lead=later(song.lead),
                    lines=tuple(line for line in map(later, song.lines) if line),
-                   chords=tuple((at - start, beats, tones) for at, beats, tones in song.chords if at >= start),
+                   chords=later(song.chords, 0),
                    phrases=tuple((bar - first, *rest) for bar, *rest in song.phrases if bar >= first),
-                   theme_bar=max(0, song.theme_bar - first))
+                   theme_bar=max(0, song.theme_bar - first), lyrics=tuple(later(verse, 0) for verse in song.lyrics),
+                   words=tuple(later(verse, 0) for verse in song.words))
 
 
 def _unit(song: ChoirSong) -> int:
@@ -565,10 +578,15 @@ def section_beats(song: ChoirSong, sections: Sequence[Section]) -> Tuple[list, l
 
 
 def _score_plan(song: ChoirSong, style: ChoirStyle, seconds: float) -> ChoirPlan:
-    song = from_bar(song, late_start(song, lead_of(song)))
+    first = late_start(song, lead_of(song))
+    start = whole_start(song, first) - first * song.per_bar if song.words and first else -song.per_bar
+    song = from_bar(song, first)
     lead = lead_of(song)
-    bars = cut_at(song, lead, seconds)
-    lead = [note for note in lead if note[1] < bars * song.per_bar]
+    bars, last = cut_at(song, lead, seconds), float("inf")
+    if song.words:
+        style = replace(style, solo=with_words(style.solo, song.words[0]))
+        bars, last = whole_end(song, bars, SHORTEST_SECONDS, LONGEST_SECONDS) if bars < song.bars else (bars, last)
+    lead = [note for note in lead if start <= note[1] < min(last, bars * song.per_bar)]
     riffs = bool(style.guitars)
     sections = sections_of(song, lead, bars)
     sections = split_intro(song, sections) if riffs else sections
@@ -620,11 +638,41 @@ def arrange_choir(song: ChoirSong, style: str = "band", seconds: float = SCORE_S
     chosen = STYLES.get(style)
     if chosen is None:
         raise ValueError(f"стиля хора {style!r} нет, есть {', '.join(STYLES)}")
-    if song.seconds(song.bars) < THEME_SECONDS:
-        return _theme_plan(song, chosen)
-    return _score_plan(song, chosen, seconds)
+    if song.words:
+        chosen = replace(chosen, last=AAH)
+    plan = _theme_plan(song, chosen) if song.seconds(song.bars) < THEME_SECONDS else _score_plan(song, chosen, seconds)
+    return words_forward(plan) if song.words else plan
+
+
+# ── Слова ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def with_words(words: Callable[..., List[SungNote]], verse: Sequence[Tuple[float, Sound]]
+               ) -> Callable[..., List[SungNote]]:
+    """Те же слоги стиля ``words``, но на нотах, где в партитуре стоит слово, — оно, длиной как записано."""
+    said = {round(at, 4): sound for at, sound in verse}
+
+    def sung(notes: Sequence[Note], *kind: str) -> List[SungNote]:
+        return [(*note, said[round(note[1], 4)]) if round(note[1], 4) in said else plain
+                for note, plain in zip(notes, words(notes, *kind))]
+
+    return sung
+
+
+def words_forward(plan: ChoirPlan) -> ChoirPlan:
+    """Солист вперёд, хор и битбокс назад — чтобы разобрать слова. Последний аккорд — без слов, он в полный голос."""
+    end = plan.bars * plan.song.per_bar
+    voices = tuple(voice if voice.at >= end else replace(voice, level_db=voice.level_db + _words_db(voice))
+                   for voice in plan.voices)
+    levels = tuple((bar, kit, hats) if bar >= plan.bars else (bar, kit + WORDS_BEAT_DB, hats + WORDS_BEAT_DB)
+                   for bar, kit, hats in plan.beat_levels)
+    return replace(plan, voices=voices, beat_levels=levels, under_lead=WORDS_UNDER)
+
+
+def _words_db(voice: Voice) -> float:
+    doubles = voice.group == "voices" and any(sound.raw for *_note, sound in voice.clip.notes)
+    return WORDS_DB.get(voice.group, 0.0) + (WORDS_DOUBLES_DB if doubles else 0.0)
 
 
 __all__ = ["ChoirStyle", "SCORE_SECONDS", "STYLES", "Section", "arrange_choir", "choir_style", "common_share",
            "cut_at", "finished", "harmony", "lead_of", "loud_part", "loud_runs", "other_lines", "pickup",
-           "quiet_part", "section_beats", "sections_of", "split_intro", "sung_voice"]
+           "quiet_part", "section_beats", "sections_of", "split_intro", "sung_voice", "with_words", "words_forward"]
