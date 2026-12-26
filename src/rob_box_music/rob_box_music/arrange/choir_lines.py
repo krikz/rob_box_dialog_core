@@ -14,6 +14,9 @@ from .choir import ChoirSong
 
 #: Конец строки ищется не дальше стольких секунд от места, где песню хотели кончить.
 NEAR_SECONDS = 8.0
+#: Кусок длинной песни без слов: их в нём меньше такой доли от куска, где слов больше всего. А если и в том куске
+#: нот со словами меньше ``SOME_WORDS``, слова песню не ведут.
+FEW_WORDS, SOME_WORDS = 1 / 3, 12
 #: Слова с заглавной буквы в любом месте строки.
 _ALWAYS_CAPITAL = ("I", "I'm", "I'll", "I've", "I'd")
 
@@ -54,6 +57,24 @@ def _cost(text: str, after: str, rest: float) -> Optional[float]:
     return 5.0 if capital or rest >= 1.5 or mark in tuple(",;:") else None
 
 
+def worded_bar(song: ChoirSong, first: int, seconds: float) -> int:
+    """Такт первого слова песни, которую начали с такта ``first``. За ``seconds`` слов почти нет — там проигрыш («Sweet
+    Child O' Mine») или «oh, oh» («Radioactive»), — тогда такт первой строки, после которой их хватает."""
+    beats = [at for at, _sound in song.words[0]] if song.words else []
+    size, start = seconds / song.seconds(1) * song.per_bar, first * song.per_bar
+
+    def sung(place: float) -> int:
+        return sum(place <= at < place + size for at in beats)
+
+    lines = beats[:1] + [one.start for one in line_breaks(song)[:-1]]
+    most = max(map(sung, lines), default=0)
+    if most < SOME_WORDS:
+        return first
+    few = sung(start) < FEW_WORDS * most
+    word = next(at for at in lines if 2 * sung(at) >= most) if few else next(at for at in beats if at >= start)
+    return max(0, int(word // song.per_bar))
+
+
 def whole_start(song: ChoirSong, first: int) -> float:
     """С какой доли поёт солист, если песня начата с такта ``first``: хвост прошлой строки не поётся."""
     start = first * song.per_bar
@@ -76,4 +97,5 @@ def whole_end(song: ChoirSong, bars: int, shortest: float, longest: float) -> Tu
     return size(best), best.start
 
 
-__all__ = ["Break", "NEAR_SECONDS", "line_breaks", "whole_end", "whole_start"]
+__all__ = ["Break", "FEW_WORDS", "NEAR_SECONDS", "SOME_WORDS", "line_breaks", "whole_end", "whole_start",
+           "worded_bar"]

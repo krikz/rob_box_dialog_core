@@ -69,6 +69,26 @@ def test_the_song_starts_with_a_line(first, start):
     assert cl.whole_start(song_of(TWO_LINES, 48), first) == start
 
 
+LINE = "all is calm all is bright all is calm all is bright."  # двенадцать слогов
+
+
+@pytest.mark.parametrize("verse, first, bar", [
+    (lyric(LINE * 4, 40.0), 0, 10),  # слов хватает, но первые десять тактов играют без них
+    (lyric(LINE * 4, 40.0), 12, 12),
+    (lyric(LINE, 100.0), 0, 25),  # «Sweet Child O' Mine»: сорок пять секунд рифа, а слова — после
+    ((*lyric("oh oh.", 8.0), *lyric(LINE * 2, 120.0)), 2, 30),  # «Radioactive»: «oh, oh» и проигрыш
+    (lyric("all is calm all is bright", 160.0), 0, 0),  # слов на всю песню шесть: они её не ведут
+    ((), 5, 5),
+])
+def test_the_song_is_sung_from_where_its_words_are(verse, first, bar):
+    song = song_with(*([verse] if verse else []), beats=176)
+    song = replace(song, words=tuple(tuple((at, sw.Sound("a")) for at, _text, _last in words) for words in song.lyrics))
+    assert cl.worded_bar(song, first, 45.0) == bar
+    assert song.seconds(song.bars) > cp.LONGEST_SECONDS
+    if not first:  # вступление — не дольше десяти секунд: четыре такта
+        assert cp.late_start(song, cp.lead_of(song)) == max(0, bar - 4)
+
+
 def test_the_soloist_stops_before_the_next_line_and_the_bars_are_whole():
     text = " ".join(["all is calm all is calm all is bright."] * 20)  # строка — девять долей, такт — четыре
     song = sw.worded(song_of(text, 176), spell)
