@@ -51,6 +51,7 @@ from rob_box_dialog.command import Performance
 from rob_box_dialog.plan.backing import Backing, BackingTrack, MusicStop
 from rob_box_dialog.plan.estimate import SpeechRate
 from rob_box_dialog.plan.plan_events import PlanEvent
+from rob_box_dialog.plan.rap_pauses import split_lines
 from rob_box_dialog.plan.repeats import counting_rest, cut_like, drop_said, same_performance
 from rob_box_dialog.plan.segments import FIXED, HEARD, Line, Row, SegmentList, segment_rows
 from rob_box_dialog.plan.sync import BeatGrid, beat_offset_ms, next_bar
@@ -100,9 +101,11 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
-def presynth(line: Line) -> Say:
-    """Пред-синтез реплики: звука нет, владелец речи ответит ``synthesized{duration_ms}``."""
-    line.speak = line.tts_text
+def presynth(line: Line, rap: bool = False) -> Say:
+    """Пред-синтез реплики: звука нет, владелец речи ответит ``synthesized{duration_ms}``. Рэп с тактом (``rap``) уходит
+    строками и тогда, когда модель написала куплет сплошь: по строкам его и читает в такт адаптер голоса, а прозу под
+    музыку он от куплета иначе не отличит (#5542)."""
+    line.speak = "\n".join(split_lines(line.tts_text)) if rap and line.beat_s else line.tts_text
     return Say(line.speech_id, line.speak, False, 0.0, line.voice, line.emotion, line.key, line.beat_s)
 
 
@@ -174,19 +177,34 @@ class SpeechSide:
     """Речь выступления: что отдать владельцу речи и что значат его события (реплики — :class:`SegmentList`)."""
 
     def __init__(self, lines: SegmentList, output_latency_ms: int, new_id: Callable[[], str], event: EventMaker,
-                 log: Callable[[str], None], grid: Callable[[], Optional[BeatGrid]]) -> None:
+                 log: Callable[[str], None], backing_grid: Callable[[], Optional[BeatGrid]]) -> None:
         self.lines = lines
         self._latency_ms = output_latency_ms
         self._new_id = new_id
         self._event = event
         self._log = log
-        self._grid = grid
+        self._backing_grid = backing_grid
         self._released = 0
+        #: Читается рэп: под такт куплет уходит строками (:func:`presynth`).
+        self.rap = False
+        #: Темп рэпа без подложки (:meth:`own_beat`); 0 — своего такта нет.
+        self._own_bpm = 0.0
+        self._own_grid: Optional[BeatGrid] = None
         #: Пред-синтез сегментов ждёт исхода подложки: её такт едет в реплике (``beat_s``), по нему паузы ставит
         #: адаптер голоса (О11).
         self.hold = False
         #: Такт подложки (с) для сегментов; 0 — без такта.
         self.beat_s = 0.0
+
+    def grid(self) -> Optional[BeatGrid]:
+        """Сетка тактов: подложки, а без неё — своя (:meth:`own_beat`); ни той, ни другой — ``None``."""
+        return self._backing_grid() or self._own_grid
+
+    def own_beat(self, bpm: float) -> List[Say]:
+        """Рэп без подложки держит свой такт (акапелла, #5542): строки получают его как такт подложки, а сетка
+        отсчитывается от первого слова — раньше его такта никто не слышал."""
+        self._own_bpm = bpm
+        return self.unhold(240.0 / bpm)
 
     def commit(self, now: float) -> List[Effect]:
         """На границе — следующую реплику на звучание: на ближайшем такте подложки (без неё — сразу за предыдущей)."""
@@ -194,7 +212,7 @@ class SpeechSide:
         if due is None:
             return []
         line, after = due
-        slot = next_bar(self._grid(), now, self._latency_ms, after)
+        slot = next_bar(self.grid(), now, self._latency_ms, after)
         line.state, line.at, line.synced = "committed", slot.at, slot.synced
         return [*self.release(), Say(line.speech_id, line.tts_text, True, slot.at, line.voice, line.emotion,
                                      line.key, line.beat_s)]
@@ -210,7 +228,7 @@ class SpeechSide:
         out = []
         for line in [line for line in pending if not line.speak][:max(0, room)]:
             line.beat_s = self.beat_s if line.no else 0.0
-            out.append(presynth(line))
+            out.append(presynth(line, self.rap))
         return out
 
     def unhold(self, beat_s: float) -> List[Say]:
@@ -249,14 +267,17 @@ class SpeechSide:
         """Звучит. Встала позже своего такта (очередь, синтез в пути) — уже не на такте: ``synced=false`` честно."""
         line.state, line.heard_at = "active", now + self._latency_ms / 1000.0
         line.duration_s = duration_ms / 1000.0 or line.duration_s
+        if self._own_bpm and self._own_grid is None and line.no:
+            self._own_grid = BeatGrid(self._own_bpm, line.heard_at, kn.RAP_GRID_BEATS)
+            line.at, line.synced = line.heard_at, True
         if line.synced and line.heard_at - line.at > kn.PERFORM_SYNC_TOLERANCE_S:
             _LOG.warning(f"{LOG_MARK} реплика {line.no} опоздала на такт: {line.heard_at - line.at:.3f} с")
             line.synced = False
         if not line.no:
             return []
-        eta_ms = int(max(0.0, self.lines.predicted_end(now, self._grid()) - now) * 1000)
+        eta_ms = int(max(0.0, self.lines.predicted_end(now, self.grid()) - now) * 1000)
         return [self._event("segment_started", line.no, synced=line.synced, text_len=len(line.text),
-                            offset_ms=beat_offset_ms(self._grid(), line.heard_at)),
+                            offset_ms=beat_offset_ms(self.grid(), line.heard_at)),
                 self._event("prediction", line.no, eta_ms=eta_ms)]
 
     def _rejected(self, line: Line, spoken_chars: int) -> List[Effect]:
@@ -298,11 +319,18 @@ class SpeechSide:
         rows = fresh
         if not rows:
             return [], reason or "edit_late"
-        rows = self._cut_like_replaced(rows, first_no)
+        rows = self._in_the_same_voice(self._cut_like_replaced(rows, first_no))
         _, numbers = self.lines.replace_tail(first_no, rows)
         self._log(f"{LOG_MARK} правка — сегменты {numbers} заменены")
         out: List[Effect] = [*self.release(), *self.feed()]
         return out + [self._event("segment_replaced", no, reason="edit") for no in numbers], ""
+
+    def _in_the_same_voice(self, rows: List[Row]) -> List[Row]:
+        """Выступление, которое просили одним голосом («голосом Алисы», «химерой»), правка им и продолжает: просьба «и
+        про комарика» голоса уже не называет."""
+        voices = {line.voice for line in self.lines.segments()}
+        voice = voices.pop() if len(voices) == 1 else ""
+        return [(text, own or voice, emotion) for text, own, emotion in rows]
 
     def _cut_like_replaced(self, rows: List[Row], first_no: int) -> List[Row]:
         """Правка счёта - в нарезке заменяемых сегментов (:func:`~.repeats.cut_like`, #4342): прежняя версия сегмента,
@@ -335,6 +363,14 @@ class MusicSide:
         self.track.ask(now)
         question = self._block.speech.phrase("perform.ask_replace_music", title=playing)
         return [question, AskReplace(question.speech_id, playing)]
+
+    def alone(self, reason: str, playing: bool) -> List[Say]:
+        """Подложки не будет. Рэп в тишине держит свой такт (:meth:`SpeechSide.own_beat`); остальное, и рэп поверх чужой
+        музыки ``playing``, читается без такта: своего поверх чужого не надо."""
+        if self._block.kind != "rap" or playing:
+            return self._block.pauses_off(reason)
+        self._block.log(f"perform: {reason} — рэп держит свой такт, {kn.RAP_BPM:g} ударов в минуту")
+        return self._block.speech.own_beat(kn.RAP_BPM)
 
     def on_player(self, kind: str, track_id: Optional[str], now: float, fields: Mapping[str, Any]) -> List[Effect]:
         """Событие плеера о любой музыке. Встала песня или пьеса, важнее чтения (:meth:`_outranked`), — оно уступает:
@@ -427,7 +463,7 @@ class MusicSide:
         why = self.track.fail(reason, now)
         self._block.log(f"подложки нет ({reason} → {why}) — читаю без неё")
         held = self._block.speech.hold  # отложенный пред-синтез — первым: фраза отказа синтезируется сама
-        unheld: List[Effect] = list(self._block.pauses_off(f"подложки нет: {reason}")) if held else []
+        unheld: List[Effect] = list(self.alone(f"подложки нет: {reason}", why == "busy")) if held else []
         if why == "busy":  # играет чужая музыка (спросили или успела встать) — читаем под неё, не в тишину
             return unheld + self._block.pump(now)
         return [*unheld, self._block.speech.phrase(f"perform.no_backing.{why}"), *self._block.pump(now)]
@@ -487,6 +523,7 @@ class PerformBlock:
         self.lines = SegmentList(segment_rows(perf), new_id, rate if rate is not None else SpeechRate())
         self.music = MusicSide(perf.backing, self)
         self.speech = SpeechSide(self.lines, output_latency_ms, new_id, self._event, log, lambda: self.backing.grid)
+        self.speech.rap = perf.kind == "rap"
         self.phase = "new"  # new → starting → running → stopping → ended
         self.end_reason = ""
         self._last_event = 0.0
@@ -522,7 +559,7 @@ class PerformBlock:
 
     def predicted_end(self, now: float) -> float:
         """Когда кончится речь выступления (раскладка по тактам подложки, если она есть)."""
-        return self.lines.predicted_end(now, self.backing.grid)
+        return self.lines.predicted_end(now, self.speech.grid())
 
     def summary(self) -> Dict[str, Any]:
         """Итог для ``ActionResult.data``: сколько сегментов дочитано, символов прозвучало, все ли на такте."""
@@ -544,7 +581,7 @@ class PerformBlock:
         if self.backing.wanted:
             self.speech.hold = True  # такт сегментов — от сетки подложки: пред-синтез ждёт её исхода
         else:
-            self.pauses_off("нет подложки")
+            out += self.music.alone("нет подложки", bool(playing))
         out += self.speech.feed()
         out += self.music.begin(now, playing)
         self.log(f"{self.kind}: сегментов {len(self.lines.lines)}, подложка {self.backing.mood or 'нет'}")

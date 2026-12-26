@@ -70,7 +70,7 @@ _ACCENT_LOST, _ACCENT_FALSE = 3.2, 2.6
 #: Откуда строка начинается (восьмые от такта) → цена; ударный слог затактом не поётся.
 _ENTRY: Mapping[int, float] = {-3: 0.9, -2: 0.35, -1: 0.25, 0: 0.0, 1: 0.8, 2: 0.6, 3: 1.4, 4: 1.6}
 #: Восьмых на вдох в конце строки; столько же — самое малое — от последнего слога до затакта следующей.
-_BREATH = 2
+BREATH = 2
 #: За каждую лишнюю восьмую безударного слога внутри слова.
 _DRAGGED = 0.5
 #: За место слога, какое он уже занимает в похожей строке.
@@ -125,13 +125,13 @@ def line_steps(line: Sequence[Syllable], meter: Meter, chance: random.Random, li
     steps = meter.steps
     known = frozenset(like)
     wave = {(index, at): chance.uniform(0.0, _WAVE) for index in range(len(line)) for at in range(min(_ENTRY), steps)}
-    mean = (steps - _BREATH - 1) / max(1, len(line))
+    mean = (steps - BREATH - 1) / max(1, len(line))
 
     def place(index: int, at: int) -> float:
         kept = pull if at in known else 0.0
         return _accent_cost(line[index].accent, meter.weight(at)) + wave[index, at] - kept
 
-    free = after[-1] - steps + _BREATH if after else min(_ENTRY)
+    free = after[-1] - steps + BREATH if after else min(_ENTRY)
     costs = {at: extra + place(0, at) for at, extra in _ENTRY.items()
              if at >= max(0, free) or (at >= free and line[0].accent < SHORT_ACCENT)}
     came: List[Dict[int, int]] = []
@@ -171,8 +171,8 @@ def _length_cost(syllable: Syllable, length: int, mean: float) -> float:
 def _ending_cost(at: int, steps: int, accent: float) -> float:
     """Последний слог: ближе к концу — нет вдоха, намного раньше — дыра до следующей строки."""
     room = steps - at
-    rest = _BREATH + (2 if accent >= SHORT_ACCENT else 1)
+    rest = BREATH + (2 if accent >= SHORT_ACCENT else 1)
     return 1.4 * max(0, rest - room) + 0.3 * max(0, room - rest - 2)
 
 
-__all__ = ["COMMON", "Meter", "STEP", "STRESS_MARK", "Syllable", "clear", "line_steps", "syllables_of"]
+__all__ = ["BREATH", "COMMON", "Meter", "STEP", "STRESS_MARK", "Syllable", "clear", "line_steps", "syllables_of"]

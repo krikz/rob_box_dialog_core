@@ -17,18 +17,18 @@ from rob_box_dialog.plan.segments import FIXED
 from rob_box_dialog.plan.sync import BeatGrid, beat_offset_ms
 
 SEGS = (
-    "Я комар, звеню над ухом всю ночь подряд. Ты не спишь, а я доволен и крылья гудят.",
-    "Ищу тёплую руку, мне нужен ужин. Ты включаешь свет, а я уже не нужен.",
-    "Прячусь за шторой, жду темноты опять. Комариный рэп нельзя перестать читать.",
-    "Летом я король, зимой меня не видно. Кто меня прихлопнет — тому будет обидно.",
-    "Пищу на басах, ловлю ритм с потолка. Моя песня тонкая, но очень долга.",
-    "Вот и утро, я устал, пора домой. Завтра снова прилечу — я твой герой.",
+    "Я комар, звеню над ухом всю ночь подряд.\nТы не спишь, а я доволен и крылья гудят.",
+    "Ищу тёплую руку, мне нужен ужин.\nТы включаешь свет, а я уже не нужен.",
+    "Прячусь за шторой, жду темноты опять.\nКомариный рэп нельзя перестать читать.",
+    "Летом я король, зимой меня не видно.\nКто меня прихлопнет — тому будет обидно.",
+    "Пищу на басах, ловлю ритм с потолка.\nМоя песня тонкая, но очень долга.",
+    "Вот и утро, я устал, пора домой.\nЗавтра снова прилечу — я твой герой.",
 )
 NEW = (
-    "А вот енот пришёл, полоскает бельё. Он ночной бандит, и всё тут своё.",
-    "Енот и комар — два ночных брата. Один шуршит, другой звенит, и вся хата.",
-    "Енот моет лапы, комар точит нос. Кто кого переиграет — вот вопрос.",
-    "Утро наступило, енот ушёл в нору. Комар остался петь — и снова поутру.",
+    "А вот енот пришёл, полоскает бельё.\nОн ночной бандит, и всё тут своё.",
+    "Енот и комар — два ночных брата.\nОдин шуршит, другой звенит, и вся хата.",
+    "Енот моет лапы, комар точит нос.\nКто кого переиграет — вот вопрос.",
+    "Утро наступило, енот ушёл в нору.\nКомар остался петь — и снова поутру.",
 )
 BAR_S = 2.0  # 120 BPM, 4/4
 
@@ -97,7 +97,7 @@ def test_rap_over_playing_music_does_not_replace_or_stop_it():
 
 
 def test_without_backing_reads_back_to_back_and_honestly_unsynced():
-    sim = Sim(rap(backing="none"))
+    sim = Sim(song(backing="none"))
     sim.start()
     sim.run(300)
     assert sim.backings() == [] and sim.music_stops() == []
@@ -107,6 +107,60 @@ def test_without_backing_reads_back_to_back_and_honestly_unsynced():
         assert b.start == pytest.approx(a.end)  # очередь владельца речи — встык
     (end,) = sim.events("block_end")
     assert end.synced is False and not any(e.synced for e in sim.events("segment_started"))
+
+
+def test_acapella_rap_keeps_its_own_beat():
+    """#5542, «зачитай рэп акапелла»: подложки нет, а куплеты шли ровной речью. Теперь строки получают такт на 90
+    ударах, и следующий куплет встаёт на половину такта, отсчитанную от первого слова."""
+    sim = Sim(rap(backing="none"))
+    sim.start()
+    sim.run(300)
+    assert sim.backings() == [] and sim.music_stops() == []
+    heard = sim.segments_heard()
+    assert [h.text for h in heard] == list(SEGS) and all(h.outcome == "finished" for h in heard)
+    segments = [e for _, e in sim.effects if isinstance(e, Say) and not e.key]
+    assert {e.beat_s for e in segments} == {240.0 / kn.RAP_BPM}
+    half = kn.RAP_GRID_BEATS * 60.0 / kn.RAP_BPM
+    for before, after in zip(heard, heard[1:]):
+        steps = (after.start - heard[0].start) / half
+        assert steps == pytest.approx(round(steps), abs=1e-6)
+        assert before.end <= after.start < before.end + kn.SPEECH_RELEASE_TAIL_S + half
+    assert all(e.synced for e in sim.events("segment_started")) and sim.events("block_end")[0].synced
+    assert any("рэп держит свой такт, 90 ударов в минуту" in line for line in sim.logs)
+
+
+def test_rap_without_backing_over_foreign_music_keeps_no_beat_of_its_own():
+    sim = Sim(rap(backing="none"))
+    sim.start(playing="Existing Beat")
+    sim.run(300)
+    assert {e.beat_s for _, e in sim.effects if isinstance(e, Say)} == {0.0}
+    assert not any(e.synced for e in sim.events("segment_started"))
+
+
+def test_a_verse_written_in_one_line_goes_to_the_voice_in_lines():
+    """Адаптер голоса читает рэп в такт по строкам: куплет, который модель написала сплошь, уходит построчно."""
+    verse = SEGS[0].replace("\n", " ")
+    sim = Sim(rap(segments=(verse, SEGS[1])))
+    sim.start()
+    sim.run(300)
+    assert [h.text for h in sim.segments_heard()] == list(SEGS[:2])
+    assert sim.block.lines.segments()[0].text == verse  # модели — как она написала
+    told = Sim(song(segments=(verse, SEGS[1])))
+    told.start()
+    told.run(300)
+    assert told.segments_heard()[0].text == verse
+
+
+def test_an_edit_goes_on_in_the_voice_the_performance_was_asked_in():
+    """«Зачитай рэп химерой» → «и про енота»: голоса просьба уже не называет, а рэп один."""
+    perf = Performance(kind="rap", segments=SEGS, backing="beat", voice_per_segment=("chimera_male",) * len(SEGS))
+    sim = Sim(perf)
+    sim.start()
+    sim.run(200, stop=lambda: sim.active_no() == 2)
+    sim.apply(sim.block.edit(Performance(kind="rap", segments=NEW, from_segment=4), sim.t))
+    sim.run(300)
+    assert [h.text for h in sim.segments_heard()][-1] == NEW[-1]
+    assert {e.voice for _, e in sim.effects if isinstance(e, Say) and not e.key} == {"chimera_male"}
 
 
 def test_late_start_is_honestly_not_synced():
@@ -139,7 +193,7 @@ def test_quota_twice_then_honest_phrase_and_reading_without_beat():
     assert [h.text for h in sim.segments_heard()] == list(SEGS)
     assert sim.music_stops() == []
     assert sim.block.summary()["backing"] == "failed" and sim.block.summary()["backing_reason"] == "quota"
-    assert not any(e.synced for e in sim.events("segment_started"))
+    assert {e.beat_s for _, e in sim.effects if isinstance(e, Say) and not e.key} == {240.0 / kn.RAP_BPM}  # свой такт
 
 
 def test_first_attempt_rejected_second_mood_plays():
@@ -225,7 +279,7 @@ def test_plan_event_log_offset_ms_shows_a_late_segment_a19():
     late = [ln for ln in _log_lines(sim) if "PlanEvent segment_started " in ln and " seg=3 " in ln]
     assert len(late) == 1 and "synced=false" in late[0] and "offset_ms=100 " in late[0]
     assert beat_offset_ms(BeatGrid(120.0, 0.0, 4.0), 0.3) == -200  # 0.3 с после доли — ближе к следующей
-    bare = Sim(rap(backing="none"))
+    bare = Sim(song(backing="none"))
     bare.start()
     bare.run(300)
     assert all("offset_ms=- " in ln for ln in _log_lines(bare) if "PlanEvent segment_started " in ln)
@@ -404,7 +458,7 @@ def test_someone_elses_cancel_stops_the_performance_with_outro():
 # --- #993: «добавь бит» во время чтения -----------------------------------------------------------------------------
 
 def test_993_add_beat_during_reading_next_segment_on_the_bar_speech_not_cut():
-    sim = Sim(rap(backing="none"))
+    sim = Sim(song(backing="none"))
     sim.start()
     sim.run(200, stop=lambda: sim.active_no() == 1)
     effects = sim.block.add_backing("beat", sim.t)
@@ -425,7 +479,7 @@ def test_993_add_beat_during_reading_next_segment_on_the_bar_speech_not_cut():
 def test_4085_music_ordered_during_a_beatless_performance_is_not_stopped_at_its_end():
     """Прослушивание PR-14 27.10: сказка без бита, человек посреди неё: «поставь фоном спокойный бит на Ренардо» —
     трек встал (событие плеера), сказка дочитана — конец выступления его не снимает: это музыка человека."""
-    sim = Sim(rap(backing="none"))
+    sim = Sim(song(backing="none"))
     sim.start()
     sim.run(200, stop=lambda: sim.active_no() == 2)
     sim.music_event("started", "req11344:02:A", {"bpm": 136.0, "beat_at": sim.t, "bar_beats": 4})

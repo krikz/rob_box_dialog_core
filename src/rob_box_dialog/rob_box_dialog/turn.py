@@ -130,6 +130,7 @@ from rob_box_dialog.heard import (HEARD_MARK, STOP_REASK_REASON, should_reask_st
                                   stop_reask_phrase)
 from rob_box_dialog.interrupt import Interrupt, interrupt_for, music_calls, stops_music
 from rob_box_dialog.music_state import after_stop
+from rob_box_dialog.rap_ask import chimera_voice
 from rob_box_dialog.respond import (ActionResult, asks, audible, chooses, classed, failed, join, outcome_emotion,
                                     phrase_from_result, reconcile_stops)
 from rob_box_dialog.second_ask import song_and_words
@@ -1492,15 +1493,18 @@ def given_song(engine: "TurnEngine", turn: "_Turn", cmd: Command) -> Command:
     return sung
 
 
-def asked_voice(cmd: Command) -> Command:
+def asked_voice(cmd: Command, text: str = "") -> Command:
     """Голос, которым человек просил выступить («спой голосом Алисы», решение Шифу 28.10): поле ``voice``
     команды форма хода открывает только по просьбе о голосе в этой реплике (``Form.voice``), валидатор сверяет его с
     каталогом звучащего провайдера — им звучат все сегменты выступления этой команды, один раз, без ``set_voice``
-    (голос робота не меняется). Голоса ролей сказки уже решил код (``voice_per_segment``) — их это не трогает."""
+    (голос робота не меняется). Рэп «химерой» (``text`` — реплика хода) читает Химера, каким бы голосом робот ни
+    говорил: в каталог звучащего провайдера она не входит, и модель её назвать не может (#5542). Голоса ролей сказки
+    уже решил код (``voice_per_segment``) — их это не трогает."""
     perf = cmd.perform
-    if perf is None or not cmd.voice or perf.voice_per_segment:
+    if perf is None or perf.voice_per_segment:
         return cmd
-    return replace(cmd, perform=replace(perf, voice_per_segment=(cmd.voice,) * len(perf.segments)))
+    voice = (chimera_voice(text) if perf.kind == "rap" else "") or cmd.voice
+    return replace(cmd, perform=replace(perf, voice_per_segment=(voice,) * len(perf.segments))) if voice else cmd
 
 
 def over_ordered_music(cmd: Command, results: Sequence[ActionResult]) -> Command:
@@ -4381,7 +4385,7 @@ class TurnEngine:
         cmd = identity_ask.limited(cmd, self.session.identity_asked, speaker)
         identity_ask.note(cmd, self.session.identity_asked, speaker)
         cmd = given_song(self, turn, cmd)  # слова песни, которые дал человек, - сегменты кода (#6327)
-        asked = over_ordered_music(asked_voice(cmd), results)  # голос и подложка, о которых просил человек
+        asked = over_ordered_music(asked_voice(cmd, turn.text), results)  # голос и подложка, о которых просил человек
         owned, refusal = hand_perform(self._ports, turn.turn_id, turn.epoch, asked, self._log)
         note_perform_start(self.log, turn.turn_id, cmd, owned and not refusal)
         note_perform_count(self, turn.turn_id, cmd, owned and not refusal)  # счёт сегментами правится как счёт (#4342)

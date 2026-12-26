@@ -161,13 +161,17 @@ def test_context_for_the_llm_keeps_the_plain_verse():
     ("none", ("ok",), "нет подложки"),
     ("beat", ("rejected:quota",), "подложки нет: quota"),
 ])
-def test_no_beat_without_backing_and_the_log_says_why(backing, music, reason):
-    sim = Sim(rap(backing), music=music)
+@pytest.mark.parametrize("kind, beat_s, said", [
+    ("song", 0.0, "perform: без такта ({})"),
+    ("rap", 240.0 / 90, "perform: {} — рэп держит свой такт, 90 ударов в минуту"),  # #5542: акапелла — тоже в ритме
+])
+def test_without_backing_the_log_says_why_and_only_rap_keeps_a_beat(kind, beat_s, said, backing, music, reason):
+    sim = Sim(Performance(kind=kind, segments=VERSES, backing=backing), music=music)
     sim.start()
     sim.run(300)
-    assert [(s.text, s.beat_s) for s in presynths(sim)] == [(v, 0.0) for v in VERSES]
+    assert [(s.text, s.beat_s) for s in presynths(sim)] == [(v, beat_s) for v in VERSES]
     assert [h.text for h in sim.segments_heard()] == list(VERSES)
-    assert sum(f"perform: без такта ({reason})" in line for line in sim.logs) == 1
+    assert sum(said.format(reason) in line for line in sim.logs) == 1
 
 
 def test_dialog_does_not_know_the_tts_provider():
