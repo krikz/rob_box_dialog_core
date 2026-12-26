@@ -130,6 +130,17 @@ def test_the_soloist_and_the_doubles_sing_the_words_and_the_others_give_way():
     assert plan.under_lead == cp.WORDS_UNDER and not cp.arrange_choir(replace(song, words=())).under_lead
 
 
+def test_the_guitars_of_a_rock_choir_give_way_to_the_words_too():
+    """«Enter Sandman»: распознаватель речи не слышал за перегрузом ни слова из четырнадцати, теперь — восемь."""
+    song = sw.worded(song_with(lyric(f"{ENGLISH} " * 6), beats=64), spell)
+    loud, quiet = (
+        {voice.name: voice.level_db for voice in cp.arrange_choir(one, style="guitars").voices
+         if voice.group.startswith("amp") and not voice.name.startswith("final")}
+        for one in (replace(song, words=()), song))
+    assert loud and {name: loud[name] - level for name, level in quiet.items()} == {name: 5.0 for name in loud}
+    assert {"amp", "guitar_voice"} <= dict(cp.arrange_choir(song, style="guitars").under_lead).keys()
+
+
 def test_words_move_with_the_song_when_it_starts_later():
     song = sw.worded(song_with(lyric(ENGLISH, 8.0)), spell)
     assert [at for at, _sound in cp.from_bar(song, 2).words[0]][:3] == [0.0, 1.0, 2.0]

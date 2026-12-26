@@ -17,7 +17,7 @@ from .choir import (AAH, BODIES, DOO, HEY, LA, OOH, THEME_PASSES, THEME_SECONDS,
                     ChoirSong, Clip, Note, Sound, SungNote, Voice, bass_notes, bass_words, clip_of, folded, moved,
                     octave_for, pads, riff_words, scat_words, solo_words, sung_by, within)
 from .choir_beat import beat_bar, has_beat
-from .choir_lines import whole_end, whole_start
+from .choir_lines import whole_end, whole_start, worded_bar
 
 #: Песня не длиннее LONGEST секунд поётся целиком; из длинной — SCORE, если припева не слышно, а с припевом — от
 #: SHORTEST до LONGEST, припева — CHORUS.
@@ -36,12 +36,15 @@ HOLE_BEATS = 16.0
 DIP, DIP_BEATS = 15, 8.0
 #: Песня со словами: насколько солист громче обычного, а остальные тише, дБ. Без этого слова тонут в хоре:
 #: распознаватель речи на полном миксе не слышал ни одного, с этим — слышит строчки целиком.
-WORDS_DB: Mapping[str, float] = {"lead": 5.0, "voices": -3.0, "bass": -2.0}
+WORDS_DB: Mapping[str, float] = {"lead": 5.0, "voices": -3.0, "bass": -2.0, "amp": -5.0, "amp_left": -5.0,
+                                 "amp_right": -5.0}
 WORDS_BEAT_DB = -4.0
 #: Дубли, которые поют те же слова вместе с солистом, — ещё тише: их согласные смазывают его согласные.
 WORDS_DOUBLES_DB = -3.5
 #: Пока солист поёт, остальные тише ещё на столько дБ (низ — нет); в паузах между строчками — в полный голос.
-WORDS_UNDER: Tuple[Tuple[str, float], ...] = (("kit", 12.0), ("hats", 14.0), ("voices", 8.0), ("bass", 12.0))
+#: «Гитары» — это и перегруз (``amp``), и сам голос под ним (``guitar_voice``).
+WORDS_UNDER: Tuple[Tuple[str, float], ...] = (("kit", 12.0), ("hats", 14.0), ("voices", 8.0), ("bass", 12.0),
+                                              ("amp", 14.0), ("guitar_voice", 14.0))
 
 
 def choir_style(genres: str, bpm: float) -> str:
@@ -294,10 +297,13 @@ def _without_holes(lead: Sequence[Note], melody: Sequence[Note]) -> List[Note]:
 
 def late_start(song: ChoirSong, lead: Sequence[Note]) -> int:
     """С какого такта петь: солист вступает позже :data:`LATE_ENTRY_SECONDS` — вступление режется. Из длинной песни
-    поётся кусок, и отсчёт — от темы: без неё песню не узнать. Тема под самый конец — песня с начала."""
+    поётся кусок, и отсчёт — от темы: без неё песню не узнать. Тема под самый конец — песня с начала; слов в куске
+    почти нет — от строки, где они есть (:func:`.choir_lines.worded_bar`)."""
     entry = int(next((at for _midi, at, _beats in lead if at >= 0), 0.0) // song.per_bar)
-    if song.seconds(song.bars) > LONGEST_SECONDS and song.seconds(song.bars - song.theme_bar) >= SHORTEST_SECONDS:
-        entry = max(entry, song.theme_bar)
+    if song.seconds(song.bars) > LONGEST_SECONDS:
+        if song.seconds(song.bars - song.theme_bar) >= SHORTEST_SECONDS:
+            entry = max(entry, song.theme_bar)
+        entry = worded_bar(song, entry, SCORE_SECONDS)
     if song.seconds(entry) <= LATE_ENTRY_SECONDS:
         return 0
     return entry - next((bars for bars in (8, 4, 2) if song.seconds(bars) <= INTRO_SECONDS), 1)
