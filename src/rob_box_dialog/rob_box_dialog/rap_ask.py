@@ -29,6 +29,10 @@ ACAPELLA_FORMS: Tuple[str, ...] = (
     "акапельный")
 NO_BACKING_FORMS: Tuple[str, ...] = tuple(
     f"без {what}" for what in ("бита", "музыки", "подложки", "минуса", "аккомпанемента", "сопровождения", "битбокса"))
+#: Рэп читают несколько голосов: «зачитай рэп толпой». Без слова «рэп» это другое: сказка разными голосами — по ролям.
+CREW_FORMS: Tuple[str, ...] = (
+    "разными голосами", "несколькими голосами", "всей толпой", "толпой", "всей бандой", "бандой", "всей командой",
+    "командой", "по очереди")
 #: Реплика без глагола просьбы («рэп без бита», «робот, рэп химерой») — не длиннее стольких слов.
 BARE_WORDS_MAX = 4
 #: Отказ и стоп. «Без» среди них нет: «без бита» — просьба.
@@ -53,6 +57,12 @@ def acapella_rap(text: str) -> bool:
     if any(token.startswith(_CHOIR_STEM) for token in tokens):
         return False
     return _rap_asked(tokens) and without_forms(text, ACAPELLA_FORMS + NO_BACKING_FORMS)[1]
+
+
+def crew_rap(text: str) -> bool:
+    """Рэп просят прочитать несколькими голосами: «зачитай рэп толпой», «давай рэп разными голосами». Читает хор
+    (:func:`rob_box_dialog.choir_ask.choir_rap`)."""
+    return _rap_asked(name_tokens(text or "")) and without_forms(text or "", CREW_FORMS)[1]
 
 
 def chimera_rap(text: str) -> bool:
@@ -105,5 +115,5 @@ def _rap_asked(tokens: Sequence[str]) -> bool:
     return bool(asked) or len(tokens) <= BARE_WORDS_MAX
 
 
-__all__ = ["ACAPELLA_FORMS", "BARE_WORDS_MAX", "NO_BACKING_FORMS", "PLAY_VERBS", "RAP_VERBS", "RAP_WORDS",
-           "acapella_rap", "chimera_rap", "chimera_voice", "rap_order"]
+__all__ = ["ACAPELLA_FORMS", "BARE_WORDS_MAX", "CREW_FORMS", "NO_BACKING_FORMS", "PLAY_VERBS", "RAP_VERBS", "RAP_WORDS",
+           "acapella_rap", "chimera_rap", "chimera_voice", "crew_rap", "rap_order"]

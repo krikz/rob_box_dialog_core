@@ -19,7 +19,7 @@ from typing import AbstractSet, FrozenSet, List, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.beast_ask import beast_singer, without_beast
-from rob_box_dialog.rap_ask import RAP_VERBS, RAP_WORDS
+from rob_box_dialog.rap_ask import CREW_FORMS, RAP_VERBS, RAP_WORDS, crew_rap
 from rob_box_dialog.words import name_tokens, without_forms
 
 _VOICE_COUNTS: Tuple[str, ...] = (
@@ -40,6 +40,10 @@ CHOIR_FORMS: Tuple[str, ...] = CHOIR_WAYS + CHOIR_THINGS
 CHOIR_SING_VERBS: Tuple[str, ...] = (
     "спой", "спойте", "спей", "спеть", "споем", "споешь", "споете", "пой", "пойте", "запой", "запойте", "запевай", "затяни",
     "напой", "напойте", "пропой", "исполни", "исполните", "исполнить", "разложи", "разложите", "грянь")
+#: Глаголы чтения: «зачитай это хором» — читать, а не петь.
+CHOIR_READ_VERBS: FrozenSet[str] = frozenset((
+    "зачитай", "зачитайте", "зачитать", "прочитай", "прочитайте", "прочитать", "читай", "читайте", "прочти", "зачти",
+    "почитай", "почитайте"))
 #: Слова нужды.
 CHOIR_WISH_WORDS: Tuple[str, ...] = (
     "надо", "нужно", "нужен", "хочу", "хотим", "хочется", "жду", "ждем", "еще", "дай", "дайте")
@@ -148,12 +152,13 @@ def choir_asked(text: str) -> bool:
     сразу за ними («хором спой калинку»); короткая реплика без глагола («а теперь хором»). Не просьба: отказ и стоп
     («не пой хором», «хор выключи»), тема («расскажи про хор»), вопрос («как петь хором»), рассказ («мы пели хором»),
     имя коллектива («включи хор Турецкого»), заказ трека («сгенерируй песню хором»). Мелодию голосом зверя («спой
-    калинку аллигатором», :mod:`.beast_ask`) поёт тоже хор: он подпевает.
+    калинку аллигатором», :mod:`.beast_ask`) поёт тоже хор: он подпевает; рэп толпой (:func:`.rap_ask.crew_rap`)
+    читает он же.
     """
     tokens = name_tokens(text or "")
     if any(token.startswith(CHOIR_MAKE_STEMS) for token in tokens):
         return False
-    if beast_singer(text):
+    if beast_singer(text) or crew_rap(text):
         return True
     spot = _choir_spot(tokens)
     if spot is None:
@@ -168,13 +173,15 @@ def choir_asked(text: str) -> bool:
 def without_choir(text: str) -> str:
     """Реплика без слов о хоре и о звере, который поёт, — то, где ищут название: «спой хором калинку» → «спой
     калинку»."""
-    return " ".join(without_forms(without_beast(text), CHOIR_FORMS)[0].split())
+    crew = CREW_FORMS if crew_rap(text) else ()
+    return " ".join(without_forms(without_beast(text), CHOIR_FORMS + crew)[0].split())
 
 
 def choir_rap(text: str) -> bool:
-    """Хором просят рэп: «зачитай рэпчик хором», «хором прочитай рэп про енота». Читают его голоса хора, а не поют
-    (``rob_box_music.arrange.rap_crew``); без слова «рэп» («спой это хором» после рэпа) — песня."""
-    return bool(set(name_tokens(text or "")) & (RAP_WORDS | RAP_VERBS)) and choir_asked(text)
+    """Хором просят читать, а не петь: «зачитай рэпчик хором», «рэп про енота толпой», «прочитай это хором». Читают по
+    строчке голоса хора (``rob_box_music.arrange.rap_crew``); «спой это хором» после рэпа — песня."""
+    read = set(name_tokens(text or "")) & (RAP_WORDS | RAP_VERBS | CHOIR_READ_VERBS)
+    return bool(read) and not beast_singer(text) and choir_asked(text)
 
 
 def choir_name(text: str) -> str:
