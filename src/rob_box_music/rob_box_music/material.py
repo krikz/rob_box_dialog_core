@@ -362,6 +362,15 @@ def _event_json(e: PitchEvent) -> list:
     return [e.midi, e.beat, e.dur_beats, e.accent]
 
 
+def _voice_json(voice: PartVoice) -> list:
+    return [voice.name, [_event_json(e) for e in voice.events]]
+
+
+def _sung_json(part: SungPart) -> list:
+    verses = [[[note, text, int(end)] for note, text, end in words] for words in part.verses]
+    return [part.name, part.title, [_event_json(e) for e in part.events], verses, [list(mark) for mark in part.marks]]
+
+
 def to_dict(m: ScoreMaterial) -> Dict[str, Any]:
     """JSON-совместимый словарь материала (после :func:`validate_material`); ноты — компактные ``[midi, beat, dur, accent]``."""
     validate_material(m)
@@ -380,16 +389,13 @@ def to_dict(m: ScoreMaterial) -> Dict[str, Any]:
     # Голоса партий (#3526): поле ``voices`` ``[[имя, [ноты…]], …]`` — только когда они есть. Материал без них даёт те
     # же байты, что до #3526, а старое ядро (без поля ``voices``) такой JSON читает, просто без голосов.
     if m.voices:
-        out["voices"] = [[v.name, [_event_json(e) for e in v.events]] for v in m.voices]
+        out["voices"] = [_voice_json(v) for v in m.voices]
     # Поющие линии (#5542) — так же: ``[[имя, партия, [ноты…], [[[нота, слог, 0|1]…] куплет…], [[доля, знак]…]], …]``.
     if m.sung:
-        out["sung"] = [[p.name, p.title, [_event_json(e) for e in p.events],
-                        [[[note, text, int(end)] for note, text, end in words] for words in p.verses],
-                        [list(mark) for mark in p.marks]]
-                       for p in m.sung]
+        out["sung"] = [_sung_json(p) for p in m.sung]
     # Затакт (#5542) — ``[[голос, [ноты…]], …]``, голос — ``melody`` или имя из ``voices``; тоже только когда он есть.
     if m.pickup:
-        out["pickup"] = [[v.name, [_event_json(e) for e in v.events]] for v in m.pickup]
+        out["pickup"] = [_voice_json(v) for v in m.pickup]
     return out
 
 
