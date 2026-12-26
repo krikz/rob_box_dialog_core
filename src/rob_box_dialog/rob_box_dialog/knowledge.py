@@ -874,7 +874,7 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
         "get_current_time", "get_music_state", "get_perception_context", "get_robot_status", "get_sound_info",
         "list_maps", "list_tts_voices", "list_waypoints", "listen_for_response", "lookup_melody", "map_item_photo",
         "map_items", "memory_context", "memory_search", "observe", "people_list", "person_photo", "read_logs",
-        "ros2_node_status", "ros_list", "search_melody",
+        "read_text", "ros2_node_status", "ros_list", "search_melody",
         "search_web", "show_metrics", "topic_echo", "topic_stats", "vesc_telemetry",
     )},
     **{t: "action.local" for t in (
@@ -1688,6 +1688,17 @@ MAP_ITEM_NAMING_STEMS: Tuple[str, ...] = (
 #: Слова наблюдения (группа ``observe``, rob_box_project#6158): «понаблюдай за ним», «последи, что он делает», «курит
 #: ли он», «откуда дым» - одним кадром не ответить (:data:`OBSERVE_TOOL`).
 OBSERVE_STEMS: Tuple[str, ...] = ("понаблюд", "наблюд", "последи", "курит", "курят", "куре", "курил", "сигарет", "дым")
+#: Слова о надписях (группа ``read``, :data:`READ_TEXT_TOOL`): то, на чём пишут, и «написано». Глагол «прочитай»
+#: один группу не открывает - «прочитай стих» просит сочинить; с предметом или местом («прочитай, что там»,
+#: «прочитай эту бумажку») - открывает.
+READ_STEMS: Tuple[str, ...] = (
+    "написан", "надпис", "табличк", "вывеск", "ценник", "этикетк", "наклейк", "объявлени", "плакат",
+)
+READ_VERB_STEMS: Tuple[str, ...] = ("прочита", "прочти", "прочесть", "почитай", "читай", "зачитай")
+READ_OBJECT_STEMS: Tuple[str, ...] = (
+    "это", "эту", "тут", "здесь", "там", "бумаж", "бумаг", "лист", "записк", "двер", "коробк", "экран", "текст",
+    "номер", "буквы",
+)
 
 #: Слова про граф ROS (группа ``ros_graph``, #4516): топики, сервисы, замер частоты и полосы. «сервис» общее слово
 #: (группа ``containers``) и сюда не входит: сервисы ROS открывают только пары «сервисы ros».
@@ -1829,6 +1840,8 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
     # наблюдение (rob_box_project#6158): ответ по серии кадров («курит ли он?»), рядом - снимок кадра (кто перед
     # роботом)
     "observe": ToolGroup(OBSERVE_STEMS, ("observe", "get_perception_context")),
+    # надписи перед роботом (rob_box_project#7302): «что тут написано?», «прочитай табличку»
+    "read": ToolGroup(READ_STEMS, ("read_text",), verbs=READ_VERB_STEMS, objects=READ_OBJECT_STEMS),
     # статус - после групп оператора (#4286): слово «статус» общее, предмет («контейнеров», «нод») важнее
     "status": ToolGroup(
         ("батар", "заряд", "статус", "видишь", "перед тобой", "слышишь", "как ты", "самочувств", "здоровье", "здоровья", "подожди"),
@@ -5221,9 +5234,22 @@ OBSERVE_ANSWERS: Tuple[str, ...] = ("yes", "no", "unclear")
 #: Ответ наблюдения словами - подпись ролика в чате (``chats.observation_videos``): «Курит ли человек? — да».
 OBSERVE_ANSWER_WORDS: Mapping[str, str] = MappingProxyType({"yes": "да", "no": "нет", "unclear": "не разглядел"})
 OBSERVE_PROMISE = "observe.promise"
-PHRASE_KEYS = PHRASE_KEYS + (OBSERVE_PROMISE,)
+#: Надписи перед роботом (rob_box_project#7302; слово Шифу 26.12.2026 20:21Z: «да, это должно быть как-то в контексте
+#: ну или в карте где такое было написано»): кадр читает визуальная модель робота. Итог - данные модели хода (класс
+#: ``query``): ``texts`` - список ``{text, place}``; надписей нет - пустой список, отказ - ``reason``. Замер
+#: 26.12.2026: 3-16 с на кадр, поэтому и срок свой, и обещание кода «Сейчас прочту.» вместо «Секунду, думаю.».
+#: В разговоре прочитанное остаётся само: исходы прошлых ходов идут модели разделом ``recent_actions``.
+READ_TEXT_TOOL = "read_text"
+READ_TEXT_WAIT_S = 40.0
+READ_TEXT_PROMISE = "read_text.promise"
+#: Обещание кода перед долгим взглядом: тул → ключ фразы (``turn.promise_look``).
+LOOK_PROMISES: Mapping[str, str] = MappingProxyType({OBSERVE_TOOL: OBSERVE_PROMISE, READ_TEXT_TOOL: READ_TEXT_PROMISE})
+PHRASE_KEYS = PHRASE_KEYS + tuple(LOOK_PROMISES.values())
 #: Долгие тулы чтения: сколько исполнитель ждёт итог, с (``execute.wait_s``), вместо срока класса ``query``.
-LONG_QUERY_TOOLS: Mapping[str, float] = MappingProxyType({OBSERVE_TOOL: OBSERVE_SECONDS_MAX + OBSERVE_RESULT_SLACK_S})
+LONG_QUERY_TOOLS: Mapping[str, float] = MappingProxyType({
+    OBSERVE_TOOL: OBSERVE_SECONDS_MAX + OBSERVE_RESULT_SLACK_S,
+    READ_TEXT_TOOL: READ_TEXT_WAIT_S,
+})
 #: Тулы зрения, что ход остановки видит всегда: кто в кадре (лица с именем, если узнаны). По словам поручения срез
 #: их не открывает, а «глянь, там ли …» без них не исполнить.
 STOP_TURN_TOOLS: Tuple[str, ...] = ("get_perception_context",)
@@ -6423,6 +6449,12 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                "«Понаблюдай», «посмотри, курит ли он», «не упал ли кто» → the observation tool with a closed question;"
                " the robot watches up to a minute and the answer comes back to you: `yes` — say it and act as asked,"
                " politely; `no` or `unclear` — say you did not see it, never accuse."),
+    PromptRule("read", (AGENTS[0],),
+               "«Что тут написано?», «прочитай табличку», «какой это кабинет?» → the reading tool: it looks at what is in"
+               " front of you and returns the writing word for word and what it is on. Say what was asked about exactly as"
+               " written, without adding or correcting words; an empty list — you see no writing here: ask to bring it"
+               " closer or to turn you towards it; a refusal — say its reason. Never tell a sign you have not read. What"
+               " you have read stays in the conversation: «а что там было написано?» needs no second reading."),
     PromptRule("register", (AGENTS[0],),
                "A person introduces themselves («давай знакомиться», «меня зовут Саша», «я Борис», «запомни меня как"
                " …») → `register_speaker(name=\"<имя из реплики>\")` FIRST, then greet. Take the name from the"
