@@ -618,7 +618,6 @@ music.request_ok: *request_ok
 music.request_ok_named: ["Включаю {name}."]
 music.play_ok: ["Ставлю «{title}»."]
 music.piece: ["Ставлю {title}."]
-music.piece_melody: ["Ставлю {title} — мелодией, нот для полной аранжировки нет."]
 music.piece_replacement: ["«{asked}» не нашёл. Ставлю ближайшее: {title}."]
 music.instrument_played: ["Играю на {played}."]
 music.instrument_no_pack: ["Для {asked} у меня нет пака — играю своим звуком."]

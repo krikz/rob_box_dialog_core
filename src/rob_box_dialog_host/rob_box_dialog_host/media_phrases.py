@@ -51,18 +51,17 @@ def piece_text(played: Mapping[str, Any]) -> str:
     """Что сыграно по заказу одной пьесы — из поля ``played`` результата ``request_music`` (ADR-0157 §2.3, R6):
     название из каталога/индекса партитур, источник и замена. LLM текст про пьесу не сочиняет.
 
-    Название — из каталога с автором («Toccata», Bach); ``source=rtttl`` — играем одну мелодию: нот для полной
-    аранжировки нет (отзыв Шифу 12.10: «мелодию-рингтон» непонятно); ``replacement_for`` — названного не нашлось,
-    играем ближайшее. Все фразы — с основой «ставлю «» (:data:`LAUNCH_PHRASE_STEMS`, гард #3455)."""
-    title = f"«{played.get('title') or ''}»"
-    composer = str(played.get("composer") or "")
-    if composer and composer.lower() not in title.lower():
+    Название — из каталога с автором («Toccata», Bach); ``replacement_for`` — названного не нашлось, играем
+    ближайшее. Мелодия рингтона (``source=rtttl``) и партитура звучат одинаково полно: аккорды, бас и ударные робот
+    подбирает сам, поэтому оговорки «мелодией, нот для полной аранжировки нет» больше нет. Все фразы — с основой
+    «ставлю «» (:data:`LAUNCH_PHRASE_STEMS`, гард #3455)."""
+    name, composer = str(played.get("title") or ""), str(played.get("composer") or "")
+    title = f"«{name}»"
+    if composer and composer.lower() not in name.lower() and (not name or name.lower() not in composer.lower()):
         title = f"{title}, {composer}"
     asked = str(played.get("replacement_for") or "")
     if asked:
         return _phrase("music.piece_replacement", asked=asked[:1].upper() + asked[1:], title=title)
-    if played.get("source") == "rtttl":
-        return _phrase("music.piece_melody", title=title)
     return _phrase("music.piece", title=title)
 
 
