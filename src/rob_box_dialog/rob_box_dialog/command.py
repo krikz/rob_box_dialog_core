@@ -73,12 +73,16 @@ class ToolCall:
 
     ``then`` — поручение на остановке (``knowledge.STOP_BRIEF_FIELD``, rob_box_project#5756 шаг 2): что сделать по
     приезде, словами модели. Его исполняет ход модели после этой поездки (``turn.brief_at_stop``): слова заранее не
-    написать, когда они зависят от того, кого робот там увидит."""
+    написать, когда они зависят от того, кого робот там увидит.
+
+    ``spot`` — куда ехать на самом деле, когда места нет среди точек карты («точка старта», ``way_back``): координаты
+    ставит код на отъезде, владельцу поездка уходит по ним (``execute.sent``)."""
 
     tool: str
     args: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     say: Optional[str] = None
     then: Optional[str] = None
+    spot: Optional[Tuple[float, float, float]] = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -280,6 +284,9 @@ class Form:
     #: места, - ``VIOLATION_UNASKED_PLACE``, в ходе «куда ещё» к месту, что просили пропустить, -
     #: ``VIOLATION_SKIPPED_PLACE``. Не в ``FORM_FIELDS``.
     elsewhere: str = kn.VIOLATION_UNKNOWN_WAYPOINT
+    #: Ещё одно место, куда можно ехать, - откуда робота послали (``knowledge.BACK_PLACE``, ``turn.back_place``). Пусто - код
+    #: его не знает или этому ходу туда нельзя. Не в ``FORM_FIELDS``.
+    back: str = ""
     #: Куда робот едет или поедет сам: место идущей поездки, а стоит - следующее место маршрута (``turn.heading_now``).
     #: «Еду в холл» - правда о нём, а о другом месте - только с поездкой в команде (:func:`_goes_elsewhere`). Пусто - не
     #: едет или не знаем. Не в ``FORM_FIELDS``.
@@ -1685,12 +1692,13 @@ def _check_waypoints(cmd: Command, form: Form) -> None:
     неизвестен - не сверяет. Ход, который пускают не по всей карте, получает своё нарушение (``Form.elsewhere``)."""
     if form.waypoints is None:
         return
-    known = list(form.waypoints)
+    allowed = (*form.waypoints, *filter(None, (form.back,)))
+    known = list(allowed)
     for i, call in enumerate(cmd.actions):
         if call.tool == kn.WAYPOINT_SAVE_TOOL:
             known.append(str(call.args.get(kn.WAYPOINT_SAVE_ARG) or ""))
         elif call.tool == kn.TRIP_OFFER_TOOL and not _known(call.args.get(kn.WAYPOINT_ARG), known):
-            raise _Bad(form.elsewhere, f"actions[{i}].args.{kn.WAYPOINT_ARG}", tuple(form.waypoints))
+            raise _Bad(form.elsewhere, f"actions[{i}].args.{kn.WAYPOINT_ARG}", allowed)
 
 
 def _check_people(cmd: Command, form: Form) -> None:

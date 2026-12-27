@@ -182,8 +182,11 @@ def _identity_name_missing(result: ActionResult, key: Optional[str]) -> bool:
 def _slots(result: ActionResult) -> Mapping[str, Any]:
     """Слоты фразы: данные события; у фраз библиотеки ``{name}`` - название трека из результата (``title``) в кавычках,
     как у ``media_phrases.library_*_text`` (тексты - один каталог ``ru.yaml``); название голоса - ещё и в родительном
-    (``voice_of``, ``knowledge.VOICE_NAME_OF``)."""
+    (``voice_of``, ``knowledge.VOICE_NAME_OF``). Место, откуда робота послали (``knowledge.BACK_PLACE``), стоит за словом
+    «точка»: «Приехал на точку старта.»"""
     slots = dict(result.data)
+    slots.update({name: kn.BACK_PLACE_SLOT for name in (kn.NAV_TARGET_FIELD, kn.NAV_WAYPOINT_ARG)
+                  if slots.get(name) == kn.BACK_PLACE})
     if "voice_name" in slots:
         slots["voice_of"] = kn.VOICE_NAME_OF.get(slots["voice_name"], slots["voice_name"])
     if result.tool == kn.LIBRARY_TOOL:

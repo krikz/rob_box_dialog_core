@@ -63,6 +63,9 @@ class ActionRequest:
     #: Ожидание закроется обещанием (rob_box_project#5632): ``timeout_s`` - окно старта долгого тула
     #: (``knowledge.LATE_SPOKEN_TOOLS``), по нему ход получает ``pending``, а итог владельца - поздний исход.
     promise: bool = False
+    #: Куда ехать на самом деле, когда места нет среди точек карты (``command.ToolCall.spot``, ``way_back``): ``args``
+    #: по-прежнему зовут его именем, владельцу уходят координаты (:func:`sent`).
+    spot: Optional[Tuple[float, float, float]] = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,17 @@ OnLate = Callable[[ActionResult], Any]
 Epoch = Callable[[], int]
 
 
+#: Тул поездки по координатам: им едут к месту, которого нет среди точек карты.
+_SPOT_TOOL = "navigate_to_coordinates"
+
+
+def sent(request: ActionRequest) -> Tuple[str, Mapping[str, Any]]:
+    """Тул и аргументы, с которыми запрос уходит владельцу: как есть, а поездка с ``spot`` - по координатам."""
+    if request.spot is None:
+        return request.tool, request.args
+    return _SPOT_TOOL, dict(zip(("x", "y", "theta"), request.spot))
+
+
 def owner_event(request: ActionRequest, result: Any) -> OwnerEvent:
     """Исход тула как событие владельца (перенесено из ``command_turn`` v1, #4354 A3b). Статус и причина — из данных
     результата (их кладёт тул по событию владельца: ``play_sound`` — ``SoundEvent``, ``register_speaker`` —
@@ -88,8 +102,11 @@ def owner_event(request: ActionRequest, result: Any) -> OwnerEvent:
     аргументы вызова, данные результата поверх них. Фраза, которую построил сам тул (``ToolResult.message``), у
     выполненного ``query`` ложится в данные полем ``knowledge.TOOL_MESSAGE_FIELD``: по ней код ответит, если модель
     промолчит (#4157, ``turn.query_answer``). ``result`` — ``rob_box_llm.provider.ToolResult`` или утиный аналог
-    (``data``, ``is_error``, ``content``, ``message``)."""
+    (``data``, ``is_error``, ``content``, ``message``). Поездка по координатам (:func:`sent`) отвечает о них - фразам нужно
+    имя места."""
     data = dict(getattr(result, "data", None) or {})
+    if getattr(request, "spot", None) is not None:
+        data[kn.NAV_TARGET_FIELD] = request.args[kn.NAV_WAYPOINT_ARG]
     is_error = bool(getattr(result, "is_error", False))
     status = data.get("status")
     if status not in kn.ACTION_STATUSES:
@@ -250,7 +267,7 @@ class Executor:
         promise = call.tool in kn.LATE_SPOKEN_TOOLS and promising()  # ход ждёт окно старта, шаг вереницы - итог
         request = ActionRequest(turn_id, snapshot.epoch, snapshot.agent, call.tool,
                                 MappingProxyType(dict(call.args if args is None else args)), cls,
-                                wait_s(call.tool, cls, promise), promise)
+                                wait_s(call.tool, cls, promise), promise, getattr(call, "spot", None))
         return request, args is not None
 
     def expects(self, ref: str) -> bool:
@@ -468,4 +485,4 @@ def _result(request: ActionRequest, event: OwnerEvent) -> ActionResult:
 
 
 __all__ = ["ActionRequest", "Executor", "OwnerEvent", "deadline_s", "end_wait_s", "full_wait", "promising",
-           "transport_timeouts", "wait_s"]
+           "sent", "transport_timeouts", "wait_s"]

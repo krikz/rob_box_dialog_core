@@ -32,7 +32,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import Busy, Expression, Result, ToolCall as CommandCall, current_form
 from rob_box_dialog.context import measure
 from rob_box_dialog.deadline import ProviderFailed
-from rob_box_dialog.execute import ActionRequest, Executor, owner_event
+from rob_box_dialog.execute import ActionRequest, Executor, owner_event, sent
 from rob_box_dialog.expression import ExpressionPlan, held_face, hold_ms, merge, queued, reflex
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import SessionSnapshot
@@ -181,7 +181,8 @@ class V2Ports:
                  waypoints: Callable[[], Optional[Sequence[str]]] = lambda: None,
                  people: Callable[[], Optional[Sequence[str]]] = lambda: None,
                  map_items: Callable[[], Optional[Sequence[str]]] = lambda: None,
-                 trip_left: Callable[[], Optional[float]] = lambda: None, trip_confirm: Any = None) -> None:
+                 trip_left: Callable[[], Optional[float]] = lambda: None, trip_confirm: Any = None,
+                 way_back: Any = None) -> None:
         self._node = node
         #: Имена точек активной карты (хост: тема ``/navigation/waypoints``, ``waypoint_registry``);
         #: ``None`` - не знает.
@@ -196,6 +197,9 @@ class V2Ports:
         #: Спрашивать ли перед поездкой (``trip_confirm_store.TripConfirmStore``, ``turn.confirm_mode``); ``None`` - хост
         #: режима не держит, и слова о нём - обычные слова.
         self.trip_confirm = trip_confirm
+        #: Откуда робот уехал в последний раз (``rob_box_dialog.way_back.WayBack``, одно на робота): «вернись сюда»,
+        #: «обратно». ``None`` - хост позы не знает, и места «точка старта» у хода нет.
+        self.way_back = way_back
         #: Таймер очереди лица (#4083): ``later(через_с, fire) -> handle.cancel()``; тест подменяет его своим.
         self._later = later
         #: Итог вызова цепочки LLM (провайдер, ok, задержка) - хост ставит метрики (#4328); ядро без prometheus.
@@ -285,7 +289,8 @@ class V2Ports:
 
     async def _send(self, request: ActionRequest) -> None:
         self._n += 1
-        call = ToolCall(id=f"v2-{request.turn_id}-{self._n}", name=request.tool, arguments=dict(request.args))
+        tool, args = sent(request)
+        call = ToolCall(id=f"v2-{request.turn_id}-{self._n}", name=tool, arguments=dict(args))
         try:
             result = await self._tools.execute(call)
         except Exception as exc:  # noqa: BLE001 — сбой транспорта: честный отказ владельца, а не падение хода

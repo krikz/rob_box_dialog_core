@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, Mapping, Optional, Tuple
 
 from .latched_registry import STALE_S, LatchedRegistry
 
@@ -23,15 +23,27 @@ TOPIC = "/navigation/waypoints"
 
 def parse(text: Any) -> Optional[Tuple[str, ...]]:
     """Имена точек из сообщения темы или ``None``: не JSON-объект, карты нет, список пуст."""
+    data = _read(text)
+    points = data.get("waypoints") if _map(data) else None
+    names = tuple(_name(point) for point in points) if isinstance(points, list) else ()
+    return tuple(name for name in names if name) or None
+
+
+def map_of(text: Any) -> str:
+    """Имя активной карты из сообщения темы; карты нет или сообщение не разобрано - ``""``."""
+    return _map(_read(text))
+
+
+def _read(text: Any) -> Mapping[str, Any]:
     try:
         data = json.loads(text)
     except (TypeError, ValueError):
-        return None
-    if not isinstance(data, dict) or not str(data.get("map") or "").strip():
-        return None
-    points = data.get("waypoints")
-    names = tuple(_name(point) for point in points) if isinstance(points, list) else ()
-    return tuple(name for name in names if name) or None
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _map(data: Mapping[str, Any]) -> str:
+    return str(data.get("map") or "").strip()
 
 
 def _name(point: Any) -> str:
@@ -43,6 +55,16 @@ class WaypointRegistry(LatchedRegistry):
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__(parse, clock)
+        self._map = ""
+
+    def feed(self, text: Any) -> None:
+        super().feed(text)
+        self._map = map_of(text) or self._map
+
+    def map_name(self) -> str:
+        """Имя активной карты из последнего сообщения, где оно было: по нему координаты прошлой карты узнаются чужими
+        (``way_back``). Тема молчит - карта прежняя."""
+        return self._map
 
 
-__all__ = ["STALE_S", "TOPIC", "WaypointRegistry", "parse"]
+__all__ = ["STALE_S", "TOPIC", "WaypointRegistry", "map_of", "parse"]

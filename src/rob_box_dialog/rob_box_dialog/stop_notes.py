@@ -61,11 +61,11 @@ def written(notes: StopNotes, done: int) -> StopNotes:
 def record(notes: StopNotes, asked: str, goal: Optional["Goal"], done: int) -> str:
     """Запись об остановке (``knowledge.ROUTE_NOTE``): «столовая: на «Предложи газету» ответили: «Давайте две.»;
     продано 2 (газета)». ``asked`` - поручение по приезде или готовая реплика остановки; ``done`` - счёт цели сейчас,
-    сделанное здесь - прибавка к отмеченному. Место без имени при следующем приезде не найти, без слов людей и без
-    дела на остановке записывать нечего - ``""``."""
+    сделанное здесь - прибавка к отмеченному. Место без имени при следующем приезде не найти («точка старта» каждый раз
+    другая), без слов людей и без дела на остановке записывать нечего - ``""``."""
     words = _last_words(notes.words)
     asked = action_chain.quote(asked, kn.ROUTE_NOTE_QUOTE_MAX_CHARS)
-    if not (notes.place and words and asked):
+    if not (notes.place and words and asked) or notes.place == kn.BACK_PLACE:
         return ""
     return kn.ROUTE_NOTE.format(place=notes.place, asked=asked, words=", ".join(words),
                                 done=_done(goal, done - notes.done))

@@ -118,7 +118,7 @@ from rob_box_dialog import theme_switch
 from rob_box_dialog import phrases
 from rob_box_dialog import tool_ask
 from rob_box_dialog import track_ref
-from rob_box_dialog import search_offer, trip_ask
+from rob_box_dialog import search_offer, trip_ask, way_back
 from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
@@ -1296,7 +1296,7 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap), places,
                         known_people(engine._ports), goal_running(engine), elsewhere)
     form = replace(form, heading=heading_now(engine, turn), trip_told=trip_question_judged(engine, turn),
-                   places_due=places_due(engine, turn))
+                   places_due=places_due(engine, turn), back=back_place(engine, elsewhere))
     over = " поверх играющего" if form.sing_over else ""
     kinds = "" if form.backing else " подложка=песня,рэп"  # сказка, анекдот, стих - без бита, музыку не просили
     tools = list(form.closed_tools()) or "-"
@@ -1782,7 +1782,30 @@ def places_note(engine: "TurnEngine", turn: "_Turn") -> str:
         return ""
     named = named_places(text, known)
     shown = known if len(known) <= kn.MAP_PLACES_MAX else named
-    return kn.MAP_PLACES_NOTE.format(places=", ".join(shown)) if shown and (named or trip_told(engine, turn)) else ""
+    back = way_back.asked_back(text) and back_place(engine, trip_places(engine, turn)[1])
+    return (kn.MAP_PLACES_NOTE.format(places=", ".join(shown), back=kn.MAP_BACK_NOTE if back else "")
+            if shown and (named or trip_told(engine, turn)) else "")
+
+
+def back_place(engine: "TurnEngine", elsewhere: str) -> str:
+    """Имя места, откуда робота послали (``knowledge.BACK_PLACE``, ``Form.back``), если код знает его (порт ``way_back``) и ходу
+    можно по всей карте (``elsewhere``, :func:`trip_places`). Точка с таким именем есть на самой карте - обычная точка."""
+    store = getattr(engine._ports, "way_back", None)
+    wide = elsewhere in (kn.VIOLATION_UNKNOWN_WAYPOINT, kn.VIOLATION_SKIPPED_PLACE)
+    ours = store is not None and kn.BACK_PLACE not in (known_waypoints(engine._ports) or ())
+    return kn.BACK_PLACE if wide and ours and store.known() else ""
+
+
+def leaving(engine: "TurnEngine", turn: "_Turn", actions: Sequence[ToolCall], ref: Optional[str] = None) -> Tuple[ToolCall, ...]:
+    """Робот отправляется в путь: код запоминает, откуда, и даёт координаты поездкам к «точке старта» (``way_back``). Место новое,
+    когда стоящего робота посылает человек; робот едет, ход начал код или маршрут уже вёл обратно - прежнее. Шаг идущей
+    вереницы (``ref``) - уже в пути."""
+    store = getattr(engine._ports, "way_back", None)
+    if store is None or ref is not None or not any(map(way_back.leaves, actions)):
+        return tuple(actions)
+    homeward = any(kn.BACK_PLACE in chain_run.ahead for chain_run in routes(engine))
+    fresh = turn.source not in kn.CODE_NOTE_SOURCES and not homeward and not trips_in_flight(engine._ports)
+    return way_back.with_spots(actions, *store.leave(fresh))
 
 
 def confirm_note(engine: "TurnEngine", turn: "_Turn") -> str:
@@ -3396,6 +3419,7 @@ def start_chain(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequen
     Вереница за лимитом своего типа задачи не начинается - фраза кода (§5)."""
     import asyncio  # noqa: PLC0415 — asyncio тянет socket: импорт пакета чистый (test_purity)
 
+    actions = leaving(engine, turn, actions)
     chain = action_chain.chain_of(actions)
     turn.stage, turn.status, turn.reason = "done", "done", turn.reason or "chain"
     turn.expression = command_face(cmd.expression, (), turn.text, earlier=turn.expression, wake_words=turn.wake_words)
@@ -4290,7 +4314,7 @@ async def recall_place(engine: "TurnEngine", turn: _Turn, step: "action_chain.St
     продукта без тула памяти читать нечем - чтения нет. Память отказала - ход идёт без записей: исход тула модель
     видит как есть. ``place`` - имя места остановки (:func:`stop_place`), не дано - имя точки шага."""
     place = action_chain.step_label(step.call) if place is None else place
-    if place and kn.ROUTE_NOTES_READ_TOOL in tools_for(agent_spec(snap.agent), snap.owners):
+    if place not in ("", kn.BACK_PLACE) and kn.ROUTE_NOTES_READ_TOOL in tools_for(agent_spec(snap.agent), snap.owners):
         asked = MappingProxyType({"query": place, "limit": kn.ROUTE_NOTES_READ_LIMIT})
         await engine._execute(turn, (ToolCall(kn.ROUTE_NOTES_READ_TOOL, asked),), snap)
 
@@ -5324,6 +5348,7 @@ class TurnEngine:
         await settle_fillers(self, turn, actions)  # «Секунду, думаю.» поверх клипа не звучит (#5572)
         # «эта песня» / «песня про <тему заказа>» - сочинённая только что (#4216, М11 n707): ссылку ставит код
         actions = track_ref.bind_last_generated(actions, turn.text, self._generated.stems(), wake_words=turn.wake_words)
+        actions = leaving(self, turn, actions, ref)  # «вернись обратно» - откуда приехал
         cls = kn.call_class(actions[0].tool, actions[0].args)
         turn.waiting, turn.waiting_tool = cls, actions[0].tool
         turn.called += tuple(a.tool for a in actions)
