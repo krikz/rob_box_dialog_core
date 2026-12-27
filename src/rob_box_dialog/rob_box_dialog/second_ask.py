@@ -1,4 +1,4 @@
-"""Песня и слова в одной просьбе: разделить её на две (rob_box_project#5542).
+"""Песня или крик зверя и другая просьба в одной реплике: разделить её на две (rob_box_project#5542).
 
 «Робот, спой хором лэтэт сноу и поздравь всех с наступающим новым годом» (живой ход 24.12.2026 09:23:56Z): песню
 заказывает код (:mod:`rob_box_dialog.code_order`), и вся реплика ушла в ``request_music``. Хор спел, поздравления не
@@ -10,8 +10,10 @@
 Решают слова человека, без модели (ADR-0148), слова - :func:`rob_box_dialog.words.name_tokens`, новой регулярки нет.
 Разбор узкий: граница между просьбами не ясна - просьба считается одной, и ход идёт как раньше.
 
-:func:`asks_beside` отвечает проще: просят ли рядом с битбоксом или криком зверя ещё что-то. Делить тогда нечего - ход
-ведёт модель.
+Крик зверя короткий, и порядок у него человеческий (:func:`cry_and_rest`): «изобрази слона и расскажи анекдот» - крик,
+потом анекдот; «поздравь Машу и порычи аллигатором» - слова, потом рык. Крик зовёт код, остальное - обычный ход.
+
+:func:`asks_beside` отвечает проще: просят ли рядом с битбоксом или криком зверя ещё что-то.
 """
 
 from __future__ import annotations
@@ -83,6 +85,8 @@ SENTENCE_ENDS = ".!?;…"
 SECOND_VERBS: FrozenSet[str] = frozenset((*kn.BEATBOX_ASK_VERBS, *kn.SPEECH_ASK_VERBS)) - frozenset((
     "давай", "давайте", "дай", "дайте", "еще", "хочу", "хотим", "хочется", "можешь", "сможешь", "умеешь", "надо",
     "нужно", "нужен", "жду", "ждем", "жги", "качни"))
+#: Глагол просьбы рядом с криком зверя: «…и расскажи анекдот», «…и поздравь Машу», «…и включи клубняк».
+REQUEST_VERBS: FrozenSet[str] = SECOND_VERBS | GREET_VERBS | TELL_VERBS | SONG_VERBS
 #: «…и пришли сюда файл»: запись присылает тот же заказ.
 FILE_GROUP = "song_file"
 #: Знаки, что остаются в конце песни от соединения: «спой катюшу, и поздравь всех».
@@ -94,6 +98,14 @@ class SongAndWords(NamedTuple):
 
     song: str
     words: str
+
+
+class CryAndRest(NamedTuple):
+    """Крик зверя и другая просьба, каждая словами человека; ``cry_first`` - в каком порядке просили."""
+
+    cry: str
+    rest: str
+    cry_first: bool
 
 
 class _Word(NamedTuple):
@@ -120,6 +132,42 @@ def song_and_words(text: str) -> Optional[SongAndWords]:
     if not _only_words([word.key for word in own]) or _conditional(song) or _conditional(own):
         return None
     return SongAndWords(_said(song).rstrip(JOIN_MARKS), _said(own).rstrip(JOIN_MARKS))
+
+
+def cry_and_rest(text: str) -> Optional[CryAndRest]:
+    """Крик зверя и то, о чём просят кроме него; ``None`` - просьба одна, у крика есть условие, рядом поездка (её с
+    остальным связывает вереница модели, ADR-0165) или непонятно, где граница. После крика годится любая просьба: она
+    идёт обычным ходом. Перед криком - только слова (:func:`_only_words`): конца музыки и сказки крик ждал бы зря."""
+    words = _words(text)
+    if motion_named(text):
+        return None
+    for start in range(1, len(words)):
+        end = _joins_from(words, start)
+        joined = end < start or words[start - 1].ends
+        if not end or words[start].key in ASK_JOINS or not (joined or words[start].key in REQUEST_VERBS):
+            continue
+        first, second = words[:end], words[start:]
+        if _cry(first) and _request(second):
+            return CryAndRest(_said(first).rstrip(JOIN_MARKS), _said(second), True)
+        if joined and _cry(second) and _only_words([word.key for word in first]) and not _conditional(first):
+            return CryAndRest(_said(second), _said(first).rstrip(JOIN_MARKS), False)
+    return None
+
+
+def _cry(part: Sequence[_Word]) -> bool:
+    """Часть просит крик одного зверя (``knowledge.creature_asked``) и без условия."""
+    return bool(kn.creature_asked(_said(part))) and not {word.key for word in part} & CONDITIONS
+
+
+def _request(part: Sequence[_Word]) -> bool:
+    """Часть начинается с просьбы: глагол - до первого союза («…и тюленя и расскажи анекдот» - ещё о зверях), а
+    «скажи» знает, что."""
+    keys = [word.key for word in part]
+    clause = keys[:next((at for at, key in enumerate(keys) if key in ASK_JOINS), len(keys))]
+    verb = _verb_at(clause, REQUEST_VERBS)
+    if verb is None:
+        return False
+    return keys[verb] not in TELL_VERBS or bool(set(keys[verb + 1:]) - TO_WHOM - ASK_JOINS)
 
 
 def asks_beside(text: str, about: Collection[str], own_groups: Collection[str]) -> bool:
@@ -206,6 +254,11 @@ def _plain_cut(keys: Sequence[str], start: int, at: int, song_first: bool) -> bo
     return keys[at] in CHOIR_SING_VERBS and bool(set(keys[:start]) & GREET_VERBS)
 
 
+def only_words(text: str) -> bool:
+    """Реплика просит только сказать (:func:`_only_words`): «поздравь Машу», «расскажи анекдот»."""
+    return _only_words([word.key for word in _words(text)])
+
+
 def _only_words(keys: Sequence[str]) -> bool:
     """Часть просит только сказать: песни в ней нет, выступление не длинное, а «скажи» знает, что."""
     long_words = any(key.startswith(LONG_WORDS) and lead not in WHEN_WORDS for lead, key in zip(["", *keys], keys))
@@ -228,4 +281,5 @@ def _conditional(part: Sequence[_Word]) -> bool:
     )
 
 
-__all__ = ["GREET_VERBS", "SONG_VERBS", "TELL_VERBS", "SongAndWords", "asks_beside", "song_and_words"]
+__all__ = ["GREET_VERBS", "SONG_VERBS", "TELL_VERBS", "CryAndRest", "SongAndWords", "asks_beside", "cry_and_rest",
+           "only_words", "song_and_words"]
