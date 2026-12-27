@@ -5008,9 +5008,23 @@ async def answer_tool(engine: "TurnEngine", turn: _Turn, reply: tool_ask.Reply, 
         results = await engine._execute(turn, (call,), snap)
     if engine._stale(turn, "results"):
         return
+    forget_the_talk(engine, turn, results)
     emotion = outcome_emotion(results)  # тул спросил снова - эмоция вопроса, не грусть
     said = outcome_phrase(results) or phrases.text("local.rejected" if emotion == "sad" else "local.done")
     remember_choice(engine, turn, results, engine._say(turn, said, None, emotion))  # на ответ не молчим
+
+
+def forget_the_talk(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionResult]) -> None:
+    """«Забудь меня» исполнено (``memory_forget`` с ``me``): вместе с человеком забыт и разговор с ним, как в новой
+    сессии, а собеседник - снова незнакомец. Иначе короткая следующая фраза осталась бы за прежним профилем
+    (``speaker_adapter.speaker_ref``: биометрия её не оценила - собеседник прежний), а его уже нет."""
+    if not any(r.tool == kn.MEMORY_FORGET_TOOL and r.status == "done" and (r.data or {}).get("me") for r in results):
+        return
+    engine.session.reset(speaker_memory_visible=True)
+    engine.session.set_speaker(None)
+    engine.log.reset()
+    face_group.dropped(engine)
+    turn.epoch = engine.session.snapshot.epoch  # фраза «забыл» - уже в новой сессии
 
 
 async def answer_trip(engine: "TurnEngine", turn: _Turn, reply: trip_ask.Reply, snap: SessionSnapshot) -> None:

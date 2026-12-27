@@ -317,11 +317,33 @@ def test_only_the_one_who_was_asked_lets_the_robot_forget(answered, erased):
     engine.session.set_speaker(SpeakerRef(person_ref=answered, name_state="confirmed" if answered else "unknown"))
     _run(engine, "Робот, да, забудь")
     assert bool(_confirmed(ports)) is erased
-    assert ports.said[-1][0] == ("Стёр всё, что записал о тебе, записей: 1. Имя и голос пока помню." if erased
-                                 else "Говорил другой человек, поэтому не стираю.")
+    assert ports.said[-1][0] == ("Стёр всё, что записал о тебе, записей: 1. Имя и голос помню — скажи «забудь меня», "
+                                 "сотру и их." if erased else "Говорил другой человек, поэтому не стираю.")
     # следующий ход: «всё стёр» - рассказ о сделанном, если стёр и стирать снова не просят
     for words, told in (("что ты обо мне знаешь?", erased), ("удали точку холл", False)):
         assert forgot_before(engine, SimpleNamespace(source=VOICE, text=words, turn_id="next")) is told
+
+
+def test_forget_me_forgets_the_talk_and_who_is_speaking():
+    """«Забудь меня» (rob_box_project ADR-0123 §11): профиля больше нет. Собеседник снова незнакомец - иначе короткая
+    следующая фраза осталась бы за стёртым профилем, - а слова прошлого разговора модель не видит."""
+    def memory(args):
+        if args.get("confirm"):
+            return "done", None, {"forgot": ["имя", "голос"], "me": True, "erased": "имя и голос"}
+        return "rejected", kn.FORGET_ME_CONFIRM_REASON, {}
+
+    ports = Ports(memory, [Answer(Command(speech="Понял."), "deepseek"),
+                           Answer(Command(actions=(ToolCall(kn.MEMORY_FORGET_TOOL, {"me": True}),)), "deepseek")])
+    engine = _engine(ports)
+    engine.session.set_speaker(SpeakerRef(person_ref="spk_sasha", name_state="confirmed"))
+    _run(engine, "Робот, я люблю чай")
+    _run(engine, "Робот, забудь меня")
+    assert "люблю чай" in str(engine.log.window())
+    epoch = engine.session.snapshot.epoch
+    _run(engine, "да, забудь", ASK_REPLY)
+    assert ports.said[-1][0] == "Забыл тебя: стёр имя и голос. Встретимся — познакомимся заново."
+    assert engine.session.snapshot.speaker is None and engine.session.snapshot.epoch == epoch + 1
+    assert "люблю чай" not in str(engine.log.window()) and "забудь меня" not in str(engine.log.window())
 
 
 def test_models_new_question_takes_the_yes_away_from_the_tool():

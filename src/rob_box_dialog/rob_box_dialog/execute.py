@@ -155,10 +155,12 @@ def wait_s(tool: str, cls: str, promise: bool = False) -> float:
     """Сколько исполнитель ждёт событие вызова. Долгий тул (``knowledge.LATE_SPOKEN_TOOLS``: поездка,
     rob_box_project#5632) - весь срок тула с запасом (``TRIP_WAIT_S``), а с обещанием (``promise``) - только окно
     старта (``TRIP_START_WINDOW_S``); долгое чтение (``knowledge.LONG_QUERY_TOOLS``: наблюдение до 90 с,
-    rob_box_project#6158) - свой срок; остальные тулы - срок класса (:func:`deadline_s`)."""
+    rob_box_project#6158) и тул нескольких владельцев (``knowledge.OWNERS_WAIT_S``) - свой срок; остальные тулы - срок
+    класса (:func:`deadline_s`)."""
     if tool in kn.LATE_SPOKEN_TOOLS:
         return float(kn.TRIP_START_WINDOW_S if promise else kn.TRIP_WAIT_S)
-    return float(kn.LONG_QUERY_TOOLS.get(tool, deadline_s(cls)))
+    own = kn.LONG_QUERY_TOOLS.get(tool) or kn.OWNERS_WAIT_S.get(tool)
+    return float(own or deadline_s(cls))
 
 
 def end_wait_s(cls: str, args: Mapping[str, Any]) -> float:

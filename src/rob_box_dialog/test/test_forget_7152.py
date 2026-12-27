@@ -114,6 +114,23 @@ def test_the_records_are_of_the_one_who_speaks():
     assert bind_person(call, Snapshot())[kn.PERSON_ARG] == "spk_sasha"
 
 
+def test_forget_me_asks_about_the_person_and_not_the_records():
+    """«Забудь меня» - имя, голос и лицо вместе с записями (ADR-0123 §11): вопрос свой, ответ - тот же «да, забудь»."""
+    from rob_box_dialog import tool_ask
+
+    question = kn.TOOL_QUESTIONS[(FORGET, kn.FORGET_ME_CONFIRM_REASON)]
+    result = ActionResult("t", 1, "personality", FORGET, "action.local", "rejected", kn.FORGET_ME_CONFIRM_REASON, {})
+    assert asks(result) and phrase_from_result(result).text == (
+        "Забыть тебя совсем: имя, голос, лицо и записи? Скажи «да, забудь».")
+    assert all(tool_ask.answer(said, question) for said in ("да, забудь меня", "да, сотри моё имя и голос"))
+    assert tool_ask.answer("нет", question) is False
+
+
+@pytest.mark.parametrize("text", ["забудь меня", "забудь моё имя", "сотри мой голос", "удали моё лицо"])
+def test_words_about_the_person_are_due(text):
+    assert forget_ask.due(text) and "forget" in requested_groups(text)
+
+
 def test_everything_asks_first():
     """«Да, забудь», «да, стирай всё» - согласие; «нет» и чужие слова - нет."""
     from rob_box_dialog import tool_ask
@@ -132,7 +149,11 @@ def test_everything_asks_first():
 @pytest.mark.parametrize("status,data,reason,said", [
     ("done", {"forgot": [FACT], "fact": FACT}, None, f"Забыл: {FACT}."),
     ("done", {"forgot": [FACT, "Инженер"], "everything": True, "count": 2}, None,
-     "Стёр всё, что записал о тебе, записей: 2. Имя и голос пока помню."),
+     "Стёр всё, что записал о тебе, записей: 2. Имя и голос помню — скажи «забудь меня», сотру и их."),
+    ("done", {"forgot": ["имя", "голос", "записи"], "me": True, "erased": "имя, голос и записи"}, None,
+     "Забыл тебя: стёр имя, голос и записи. Встретимся — познакомимся заново."),
+    ("done", {"forgot": ["записи"], "me": True, "everything": False, "partly": True, "erased": "записи",
+              "left": "лицо"}, None, "Стёр записи. А лицо — не вышло, попроси ещё раз чуть позже."),
     ("rejected", {}, kn.NOTHING_TO_FORGET_REASON, "Такой записи о тебе у меня нет."),
     ("rejected", {}, kn.NOTHING_RECORDED_REASON, "О тебе у меня ничего не записано."),
     ("rejected", {}, kn.NO_PERSON_REASON, "Не узнаю твой голос, а чужие записи не стираю."),
@@ -154,7 +175,14 @@ def test_the_new_session_does_not_claim_a_clean_memory():
     assert variants and not any("память" in phrase.lower() or "забыл всё" in phrase.lower() for phrase in variants)
 
 
+def test_four_owners_are_waited_for_longer_than_one():
+    """«Забудь меня» стирают биометрия, камера на другой плате, журнал встреч и память: срок класса - на одного."""
+    from rob_box_dialog.execute import wait_s
+
+    assert wait_s(FORGET, "action.local") == 10.0 and wait_s("memory_save", "action.local") == 3.0
+
+
 def test_the_catalog_knows_the_tool():
     tool = get_tool(FORGET)
-    assert set(tool.parameters["properties"]) == {"fact", "everything", "confirm", kn.PERSON_ARG}
+    assert set(tool.parameters["properties"]) == {"fact", "everything", "me", "confirm", kn.PERSON_ARG}
     assert not tool.parameters["required"] and "memory_save" in tool.description

@@ -568,10 +568,14 @@ identity.voice_check_failed: ["Голос не совпал с записью �
 memory.saved: ["Запомнил: {fact}."]
 # стереть записанное о человеке (knowledge.MEMORY_FORGET_TOOL, #7152): что стёрто - из данных тула ({fact}, {count})
 memory.forgot: ["Забыл: {fact}."]
-memory.forgot_all: ["Стёр всё, что записал о тебе, записей: {count}. Имя и голос пока помню."]
+memory.forgot_all: ["Стёр всё, что записал о тебе, записей: {count}. Имя и голос помню — скажи «забудь меня», сотру и их."]
+# «забудь меня» (ADR-0123 §11): {erased} - что стёрли владельцы («имя и голос, лицо и записи»), {left} - кто не ответил
+memory.forgot_me: ["Забыл тебя: стёр {erased}. Встретимся — познакомимся заново."]
+memory.forgot_me_partly: ["Стёр {erased}. А {left} — не вышло, попроси ещё раз чуть позже."]
 memory.kept: ["Хорошо, ничего не стираю."]
 memory.forget: ["Не вышло стереть — записи остались."]
 memory.forget.needs_forget_confirmation: ["Стереть всё, что я записал о тебе? Записей: {count}. Скажи «да, забудь»."]
+memory.forget.needs_forget_me_confirmation: ["Забыть тебя совсем: имя, голос, лицо и записи? Скажи «да, забудь»."]
 memory.forget.nothing_to_forget: ["Такой записи о тебе у меня нет."]
 memory.forget.nothing_recorded: ["О тебе у меня ничего не записано."]
 memory.forget.no_person: ["Не узнаю твой голос, а чужие записи не стираю."]
