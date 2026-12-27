@@ -120,6 +120,7 @@ from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
 from rob_box_dialog.agents import agent_spec, allows_tier1, tools_for
+from rob_box_dialog.backing_ask import backing_asked
 from rob_box_dialog.chimera_ask import chimera_order, chimera_voice
 from rob_box_dialog.choir_ask import choir_asked
 from rob_box_dialog.clock_ask import TOOL as CLOCK_TOOL
@@ -153,7 +154,7 @@ from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, availa
                                        voice_asked, voice_named)
 from rob_box_dialog.turn_log import (PERFORM_STARTED, SPEECH_OVER, SPEECH_SOUNDING, SPEECH_WAITING, TOOL, USER,
                                      TurnAggregate, TurnLog, clip_sounding, note_started, pending_fillers,
-                                     phrase_label, results_of, speaker_label, speech_state)
+                                     performing_kind, phrase_label, results_of, speaker_label, speech_state)
 
 _LOG = logging.getLogger(__name__)
 #: Строка лога хода v2 (вход, решение, итог).
@@ -176,6 +177,8 @@ CODE_ORDER = "code_order"
 HALT_BY_WORDS = "halt_by_words"
 #: ...и ответа кода о времени и числе (:func:`answer_clock`).
 CLOCK_BY_CODE = "clock"
+#: ...и подложки, которую код поставил идущему выступлению (:func:`back_performance`).
+BACKED_BY_CODE = "backing"
 #: Раздел снимка с исходами действий прошлых ходов (окно ``turn_log``: ``tool`` — структурой, не в тексте реплик).
 RECENT_ACTIONS = "recent_actions"
 #: Раздел снимка хода с фразой: фоновая фраза того же собеседника (``Backlog.recent_unaddressed``, §7.3).
@@ -1260,13 +1263,15 @@ def sing_label(form: Form) -> str:
 
 async def handled_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
     """Модели этот ход целиком не нужен: его проглотила тишина (:func:`hold_silence`), ответил код
-    (:func:`answer_listen_only`, :func:`answer_recognized`, :func:`answer_clock`, :func:`halt_by_words`) или в реплике
-    две просьбы, и у каждой свой ход (:func:`words_then_song`, :func:`cry_beside`). Идущий маршрут слушает человека до
-    модели: место, которое просят пропустить, убирает код, а отвечает на это модель (:func:`skip_by_words`)."""
+    (:func:`answer_listen_only`, :func:`answer_recognized`, :func:`answer_clock`, :func:`halt_by_words`), он же добавил
+    музыку к сказке (:func:`back_performance`) или в реплике две просьбы, и у каждой свой ход
+    (:func:`words_then_song`, :func:`cry_beside`). Идущий маршрут слушает человека до модели: место, которое просят
+    пропустить, убирает код, а отвечает на это модель (:func:`skip_by_words`)."""
     if hold_silence(engine, turn) or answer_listen_only(engine, turn) or await answer_recognized(engine, turn, snap):
         return True
     await skip_by_words(engine, turn, snap)
     return (await answer_clock(engine, turn, snap) or await halt_by_words(engine, turn, snap)
+            or await back_performance(engine, turn, snap)
             or await words_then_song(engine, turn, snap) or await cry_beside(engine, turn, snap))
 
 
@@ -1336,6 +1341,22 @@ def skip_place(engine: "TurnEngine", turn: "_Turn", chain_run: "ChainRun", place
     chain_run.turn.request_round = kn.REQUEST_ROUNDS_MAX
     engine._log.info(f"{LOG_MARK} вереница: {why} «{place}», дальше {list(chain_run.ahead)} turn={turn.turn_id} "
                      f"вереница={chain_run.turn.turn_id}")
+
+
+async def back_performance(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
+    """«Добавь музыку» посреди сказки, стиха или рэпа без бита (``backing_ask``, rob_box_project#993): подложку просит
+    код, 0 вызовов LLM, а текст выступления не трогается - модель на это присылала сказку заново (живой робот
+    26.12.2026, 11 раз из 11). ``False`` - ничего не читают, музыка уже звучит или готовится либо просят не об этом."""
+    kind = performing_kind(engine.log)
+    if not kind or snap.music_playing or snap.music_ahead or len(turn.heard) > 1:
+        return False
+    backing = backing_asked(turn.text, kind)
+    if not backing:
+        return False
+    turn.reason = BACKED_BY_CODE
+    engine._log.info(f"{LOG_MARK} музыка к выступлению {kind}: {backing} кодом, LLM не зовётся turn={turn.turn_id}")
+    await engine._act(turn, Command(perform=Performance(kind, (), backing=backing)), snap, last=True)
+    return True
 
 
 async def halt_by_words(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:

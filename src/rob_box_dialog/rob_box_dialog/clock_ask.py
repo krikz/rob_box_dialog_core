@@ -21,8 +21,9 @@ TOOL = "get_current_time"
 _WORD = re.compile(r"[а-яa-z0-9]+")
 #: Слова вокруг вопроса, которые его не меняют; «и» связывает два вопроса о часах.
 _AROUND: FrozenSet[str] = frozenset(
-    "а ну так и же то вот слушай кстати интересно сейчас теперь уже там у нас мне нам не будет было был пожалуйста".split())
-#: «Скажи», «не подскажешь»: рядом с ними хватает одного слова «время».
+    "а ну так и же то вот слушай кстати интересно сейчас теперь уже там у нас мне нам не будет было был пожалуйста "
+    "точное точно".split())
+#: «Скажи», «не подскажешь»: рядом с ними хватает одного слова (:data:`_SHORT`).
 _TELL: FrozenSet[str] = frozenset(
     "скажи скажите подскажи подскажите подскажешь подскажете знаешь знаете можешь можете сказать подсказать".split())
 TODAY = "сегодня"
@@ -36,10 +37,13 @@ _TIME: FrozenSet[Tuple[str, ...]] = frozenset({
     ("сколько", "на", "часах"), ("что", "на", "часах"),
 })
 _DAY: FrozenSet[Tuple[str, ...]] = frozenset({
-    ("какое", "число"), ("какая", "дата"), ("какой", "день"), ("какой", "день", "недели"),
+    ("какое", "число"), ("какая", "дата"), ("какой", "день"), ("что", "за", "день"), ("какой", "день", "недели"),
     ("какое", "число", "день", "недели"), ("какой", "день", "недели", "число"),
     ("какое", "число", "какой", "день", "недели"), ("какой", "день", "недели", "какое", "число"),
 })
+#: «Скажи точное время», «подскажи число» — тот же вопрос одним словом.
+_SHORT: Mapping[Tuple[str, ...], Tuple[str, ...]] = {
+    ("время",): ("какое", "время"), ("число",): ("какое", "число"), ("дату",): ("какая", "дата")}
 #: «Который час и какое сегодня число» — в любом порядке.
 _BOTH: FrozenSet[Tuple[str, ...]] = frozenset(
     pair for time in _TIME for day in _DAY for pair in (time + day, day + time))
@@ -67,13 +71,15 @@ def clock_asked(text: str) -> Optional[ClockAsk]:
     said = tuple(_WORD.findall((text or "").lower().replace("ё", "е")))
     asked = tuple(word for word in said if word not in _ASIDE)
     day, *more_days = [word for word in said if word in _DAYS] or [TODAY]
+    if not _TELL.isdisjoint(said):
+        asked = _SHORT.get(asked, asked)
     if more_days:
         return None
     if asked in _DAY:
         return ClockAsk(day=day)
     if day != TODAY:  # часы робота знают только «сейчас»
         return None
-    if asked in _TIME or (asked == ("время",) and not _TELL.isdisjoint(said)):
+    if asked in _TIME:
         return ClockAsk(time=True)
     return ClockAsk(time=True, day=day) if asked in _BOTH else None
 

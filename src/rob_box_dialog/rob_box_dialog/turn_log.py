@@ -574,6 +574,13 @@ def _ended(before: ActionResult, status: str, reason: Optional[str]) -> ActionRe
     return replace(before, status=status, reason=reason, data=MappingProxyType(data))
 
 
+def performing_kind(log: TurnLog) -> str:
+    """Вид выступления, которое идёт (``tale``, ``rap``…; :meth:`TurnLog.performing`): его правки и подложка записаны
+    своими ходами, вид у них тот же. Не идёт - ``""``. Функция модуля: класс журнала на пороге бюджета (ADR-0145)."""
+    started = log._started_performs()
+    return log._performs.get(started[0], "") if started else ""
+
+
 def note_started(log: TurnLog, speech_id: str) -> None:
     """Владелец речи начал реплику (``SpeechEvent started``): она звучит. Чужая или уже отзвучавшая — мимо.
     Свободная функция, как :func:`results_of`: класс журнала на пороге бюджета."""
@@ -646,4 +653,5 @@ __all__ = ["AGGREGATE_MARK", "ASSISTANT", "OnOutcome", "PERFORM_CLASS", "PERFORM
            "PERFORM_STARTED", "PERFORM_STOPPED", "PERFORM_TOOL", "SPEECH_OVER", "SPEECH_SOUNDING", "SPEECH_WAITING",
            "TOOL", "TurnAggregate", "TurnLog", "USER",
            "WindowEntry", "clip_sounding", "drop_proactive", "note_heard", "note_proactive", "note_started",
-           "pending_fillers", "perform_status", "phrase_label", "results_of", "speaker_label", "speech_state"]
+           "pending_fillers", "perform_status", "performing_kind", "phrase_label", "results_of", "speaker_label",
+           "speech_state"]
