@@ -58,9 +58,9 @@ def route(*names):
     return Answer(parse({"actions": [trip(name, BRIEF) for name in names]}), "stub")
 
 
-def note(text):
-    """Последняя строка запроса хода-ответа: пометка кода и слова человека."""
-    return kn.STOP_REPLY_NOTE.format(text=text)
+def note(text, ahead="кабинет 102"):
+    """Последняя строка запроса хода-ответа: пометка кода, слова человека и куда маршрут поедет дальше (``ahead``)."""
+    return f"{kn.STOP_REPLY_NOTE.format(text=text)} {kn.ROUTE_AHEAD_NOTE.format(places=ahead, elsewhere='')}"
 
 
 def frame_of(engine):
@@ -250,7 +250,7 @@ def test_reply_turn_sees_the_camera_and_cannot_drive_and_the_history_keeps_plain
 
     ports = asyncio.run(main())
     messages, tools = ports.asked[2]
-    assert messages[-1]["content"].endswith("[на остановке тебе ответили] Поезжай отсюда в деканат и возвращайся")
+    assert messages[-1]["content"].endswith(note("Поезжай отсюда в деканат и возвращайся"))
     wheels = set(kn.MOTION_TOOLS) - set(kn.STOP_MOTION_TOOLS)  # подъезд к человеку - свой (rob_box_project#6035)
     assert LOOK in tools and SPEAK in tools and not set(tools) & wheels, "дальше везёт маршрут"
     later = [(m["role"], m["content"]) for m in ports.asked[3][0][1:-1]]
@@ -648,7 +648,8 @@ def test_turn_with_the_name_of_the_robot_at_a_stop_holds_the_route_too(monkeypat
 
     decision, taken, gone, ports = asyncio.run(main())
     assert decision.source == VOICE and taken is None
-    assert ports.asked[2][0][-1]["content"].endswith("который час?"), "ход с вейком - без пометки ответа"
+    asked = ports.asked[2][0][-1]["content"].splitlines()[-1]
+    assert asked.startswith("который час? [маршрут идёт: "), "ход с вейком - без пометки ответа"
     assert gone == ["кабинет 101"]
     assert ("ask", note("Спасибо")) in ports.log
 

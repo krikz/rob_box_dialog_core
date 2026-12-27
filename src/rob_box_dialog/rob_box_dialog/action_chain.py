@@ -67,13 +67,14 @@ class StepOutcome:
     на ``cancelled{stale_epoch}``, и фраза владельца о нём («Остановился.») - о подмене, а не о шаге. ``said`` - шаг
     сделан и на остановке прозвучали слова: реплика (``ToolCall.say``, rob_box_project#5756) или слова хода по приезде
     (``ToolCall.then``): человек слышал, что робот приехал и что он там сказал, - итог такой шаг сделанным не
-    перечисляет."""
+    перечисляет. ``preempted`` - поездку вытеснила другая (``knowledge.NAV_PREEMPTED``): о ней скажет та."""
 
     step: Step
     status: str
     note: str = ""
     cut: bool = False
     said: bool = False
+    preempted: bool = False
 
 
 def _trips(steps: Sequence[Step]) -> int:
@@ -432,9 +433,10 @@ def step_still(chain: Chain, k: int, pick: Pick = phrases.text, left: Optional[f
     return pick(verb.left, meters=about(left), items=_item(step))
 
 
-def trips_after(chain: Chain, k: int) -> bool:
-    """Есть ли за шагом ``k`` ещё поездка к цели (``knowledge.LATE_SPOKEN_TOOLS``)."""
-    return any(step.call.tool in kn.LATE_SPOKEN_TOOLS for step in chain.steps[k + 1:])
+def places_after(chain: Chain, k: int) -> Tuple[str, ...]:
+    """Куда вереница поедет после шага ``k``: места её следующих поездок (``knowledge.LATE_SPOKEN_TOOLS``) по порядку."""
+    return tuple(step_label(step.call) or kn.STOP_PLACE_UNNAMED for step in chain.steps[k + 1:]
+                 if step.call.tool in kn.LATE_SPOKEN_TOOLS)
 
 
 def step_way(chain: Chain, k: int, left: Optional[float]) -> Optional[int]:
@@ -475,6 +477,7 @@ __all__ = [
     "mixed",
     "over_limit",
     "past_term",
+    "places_after",
     "plan",
     "plan_claims",
     "quote",
@@ -492,7 +495,6 @@ __all__ = [
     "task_limits",
     "task_of",
     "term_s",
-    "trips_after",
     "turns_in_place",
     "way_changed",
 ]
