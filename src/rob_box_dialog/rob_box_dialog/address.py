@@ -164,9 +164,15 @@ def _yes_no_in_window(frame: Optional[SceneFrame], text: str, t: float, wake_wor
     """Окно вопроса да/нет открыто и фраза — «да» или «нет». Окно — с конца вопроса, грейс микрофона включён
     (``in_grace``): целое «да»/«нет» эхом «Сейчас играет …, выключить и зачитать?» не бывает, а кадр
     открыт только после ``SpeechEvent finished`` вопроса. ``window_s`` — длина окна (``in_reply_window``): у ответа с
-    вейком на предложение поехать она дольше (``knowledge.TRIP_ASK_KEEP_S``)."""
+    вейком на предложение поехать она дольше (``knowledge.TRIP_ASK_KEEP_S``). На «Поехали?» отвечают и «поехали», и «нет,
+    не надо» (``trip_ask.unwoken``); эхо самого вопроса отсеивает слух робота (``stt_node``: время голоса и слова)."""
     if frame is None or not in_reply_window(frame.payload.get("asked_at"), t, in_grace=True, window_s=window_s):
         return False
+    if frame.kind == TRIP_ASK_SCENE:
+        from rob_box_dialog import trip_ask  # noqa: PLC0415 - trip_ask берёт источники реплик отсюда
+
+        if trip_ask.unwoken(frame, text, wake_words):
+            return True
     reply = classify_reply(text or "", asks_name=False, wake_words=wake_words)
     return reply is not None and reply.kind in (YES, NO)
 

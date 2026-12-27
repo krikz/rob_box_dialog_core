@@ -201,7 +201,9 @@ def test_yes_without_the_wake_is_an_answer_only_in_the_window_after_the_question
     assert decided(session, "да", clock.now + 1) == Addressed("да", PERFORM_ANSWER, utterance_id="u1")
     late = clock.now + kn.IDENTITY_MIC_GRACE_S + kn.REPLY_WINDOW_S + 1
     assert decided(session, "да", late) == NotAddressed(NO_WAKE)
-    assert decided(session, "поезжай", clock.now + 1) == NotAddressed(NO_WAKE), "без вейка - только да/нет"
+    went_on = decided(session, "поезжай", clock.now + 1)
+    assert went_on.source == PERFORM_ANSWER, "ответить «поезжай» на вопрос робота - как «да» (ADR-0165 §9.3)"
+    assert decided(session, "ладно", clock.now + 1) == NotAddressed(NO_WAKE), "«ладно» в комнате говорят и друг другу"
 
 
 def test_question_that_did_not_sound_takes_the_offer_away():

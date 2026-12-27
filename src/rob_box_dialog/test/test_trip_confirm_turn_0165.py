@@ -13,8 +13,10 @@ import pytest
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases, trip_ask
-from rob_box_dialog.address import PERFORM_ANSWER, SOURCE_TELEGRAM, STOP_REPLY, VOICE, Addressed
-from rob_box_dialog.command import parse
+from rob_box_dialog.address import (PERFORM_ANSWER, SOURCE_TELEGRAM, STOP_REPLY, VOICE, Addressed, NotAddressed,
+                                    decide_in_session)
+from rob_box_dialog.backlog import Backlog, Heard
+from rob_box_dialog.command import Command, Invalid, current_form, parse, validate
 from rob_box_dialog.session import Session
 from rob_box_dialog.trip_confirm import ALWAYS, NEVER
 from rob_box_dialog.turn import Answer, settle
@@ -39,9 +41,9 @@ def going(*names, speech="Еду."):
     return Answer(parse({"speech": speech, "actions": [trip(name) for name in names]}), "stub")
 
 
-def talk(answers, *lines, mode="", agent="personality", port=True):
+def talk(answers, *lines, mode="", agent="personality", port=True, ports=Ports):
     """Разговор: ``(реплика, источник)`` по очереди. Возвращает порты: ``confirm`` - режим, ``said`` и ``rides``."""
-    ports = Ports(answers)
+    ports = ports(answers)
     ports.confirm = Mode(mode)
     if port:
         ports.trip_confirm = ports.confirm
@@ -159,6 +161,90 @@ def test_other_words_have_no_note():
     assert "перед поездкой" not in ports.asked[0][0][-1]["content"]
 
 
+@pytest.mark.parametrize("mode, text, noted", [
+    (ALWAYS, "Робот, поезжай в холл", True), ("", "Робот, поезжай в холл", False), (NEVER, "Робот, поезжай в холл", False),
+    (ALWAYS, "Робот, поезжай в холл, не переспрашивай", False),
+])
+def test_model_is_told_that_the_code_asks(mode, text, noted):
+    """Сухой стенд 27.12.2026: помня «всегда спрашивай», модель спрашивала сама - словами, без команды: 6 из 9."""
+    ports = talk([going("холл")], (text, VOICE), mode=mode)
+    assert (kn.TRIP_ASKED_BY_CODE_NOTE in ports.asked[0][0][-1]["content"]) is noted
+
+
+@pytest.mark.parametrize("mode, text, judged", [
+    (ALWAYS, "Робот, поезжай в холл", True), (ALWAYS, "Робот, поезжай в холл, не переспрашивай", True),
+    (ALWAYS, "Робот, поезжай в буфет", True), (NEVER, "Робот, поезжай в холл", True),
+    (NEVER, "Робот, поезжай в буфет", False), ("", "Робот, поезжай в холл", False), (ALWAYS, "Робот, как дела?", False)])
+def test_question_instead_of_the_trip_is_not_an_answer(mode, text, judged):
+    """«Поехать в холл?» словами, без поездки: на «да» роботу не с чем ехать. Судят, когда ехать велели и режим назван;
+    буфета на карте нет - «поехать в холл?» по делу: без вопроса робот уехал бы, куда не просили."""
+    forms = []
+
+    class Judging(Ports):
+        def waypoints(self):
+            return ("холл", "кухня")
+
+        async def ask(self, messages, tools, timeout_s):
+            forms.append(current_form())
+            return await super().ask(messages, tools, timeout_s)
+
+    talk([words("Поехать в холл?")], (text, VOICE), mode=mode, ports=Judging)
+    asked = Command(speech="Поехать в холл?")
+    result = validate(asked, [*kn.TOOLS_ALWAYS, "navigate_to_waypoint"], form=forms[0])
+    assert isinstance(result, Invalid) is judged
+    assert not judged or result.reason == kn.VIOLATION_TRIP_QUESTION
+    assert not judged or "navigate_to_waypoint" in result.all[0].allowed
+
+
+def test_question_of_the_model_is_not_its_plan():
+    """«Поехать в холл?» рядом с поездкой: вопрос уже задал код, а после «да» план говорит он же."""
+    ports = talk([going("холл", speech="Поехать в холл?")], ("Робот, поезжай в холл", VOICE), ("да", PERFORM_ANSWER),
+                 mode=ALWAYS)
+    assert ports.said[0] == ONE and "Поехать в холл?" not in ports.said and ports.rides == ["холл"]
+
+
 def test_every_mode_has_its_phrase():
     assert set(kn.TRIP_CONFIRM_PHRASES) == {ALWAYS, NEVER} and set(kn.TRIP_CONFIRM_NOW) == {ALWAYS, NEVER, ""}
     assert all(key in phrases.catalog() for key in kn.TRIP_CONFIRM_PHRASES.values())
+
+
+# --- ответ на «Поехали?» без имени робота ---------------------------------------------------------------------------------
+
+
+def heard_after(text, seconds=1.5, places=("холл",)):
+    """Чем станет фраза без имени через ``seconds`` после вопроса робота."""
+    clock = [100.0]
+    session = Session("personality", clock=lambda: clock[0], wake_words=("робот",))
+    trip_ask.offer(session, parse({"speech": "Еду.", "actions": [trip(name) for name in places]}), "sp1")
+    trip_ask.spoken(session, "sp1", 30)
+    clock[0] += seconds
+    phrase = Heard(text=text, t=clock[0], source="respeaker", utterance_id="u1")
+    return decide_in_session(phrase, Backlog(), ("робот",), session.snapshot)
+
+
+@pytest.mark.parametrize("text", ["поехали", "Поехали!", "да, давай", "давай поехали", "нет, не надо", "не надо", "да, в холл",
+                                  "да", "нет"])
+def test_answer_is_heard_without_the_name(text):
+    decision = heard_after(text)
+    assert isinstance(decision, Addressed) and decision.source == PERFORM_ANSWER and decision.text == text
+
+
+@pytest.mark.parametrize("text", ["хорошо", "ладно", "давай потом", "поехали обедать", "дай воды", "спасибо"])
+def test_words_people_say_to_each_other_are_not_an_answer(text):
+    assert isinstance(heard_after(text), NotAddressed)
+
+
+def test_window_without_the_name_closes():
+    assert isinstance(heard_after("поехали", seconds=kn.REPLY_WINDOW_S + kn.IDENTITY_MIC_GRACE_S + 1), NotAddressed)
+
+
+@pytest.mark.parametrize("text, verdict", [
+    ("давай потом", None), ("потом", None), ("да, сначала в холл, потом на кухню", True), ("нет, потом", None)])
+def test_later_is_not_now(text, verdict):
+    cmd = parse({"actions": [trip("холл"), trip("кухня")]})
+    assert trip_ask.answer(text, cmd) is verdict
+
+
+def test_go_said_to_the_question_of_the_route_drives():
+    ports = talk([going("холл", "кухня")], ("Робот, объедь холл и кухню", VOICE), ("поехали", PERFORM_ANSWER), mode=ALWAYS)
+    assert ports.said[0] == TWO and ports.rides == ["холл", "кухня"]

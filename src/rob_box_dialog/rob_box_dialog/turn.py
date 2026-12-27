@@ -1289,7 +1289,7 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     places, elsewhere = trip_places(engine, turn)
     form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap), places,
                         known_people(engine._ports), goal_running(engine), elsewhere)
-    form = replace(form, heading=heading_now(engine, turn))
+    form = replace(form, heading=heading_now(engine, turn), trip_told=trip_question_judged(engine, turn))
     over = " поверх играющего" if form.sing_over else ""
     kinds = "" if form.backing else " подложка=песня,рэп"  # сказка, анекдот, стих - без бита, музыку не просили
     tools = list(form.closed_tools()) or "-"
@@ -1727,12 +1727,34 @@ async def answer_confirm(engine: "TurnEngine", turn: "_Turn", mode: str) -> None
         engine._say(turn, engine._pick(kn.TRIP_CONFIRM_PHRASES[mode]))
 
 
+def trip_told(engine: "TurnEngine", turn: "_Turn") -> bool:
+    """Велел ли человек ехать: в словах хода - глагол езды (``tools_view.asked_trip_tools``). На остановке маршрута - нет:
+    там дальше везёт он."""
+    moving = bool(trips_in_flight(engine._ports)) or route_waits(engine)
+    return turn.source not in kn.STOP_SOURCES and kn.TRIP_OFFER_TOOL in asked_trip_tools(slice_text(turn), moving)
+
+
+def trip_question_judged(engine: "TurnEngine", turn: "_Turn") -> bool:
+    """Судить ли вопрос модели вместо поездки (``Form.trip_told``): ехать велели, и о режиме в разговоре сказано. «Не
+    переспрашивай» - только о месте, что назвал сам человек: «буфета на карте нет, поехать в столовую?» спрашивают по
+    делу - без вопроса робот уехал бы, куда не просили."""
+    mode = confirm_of(engine, turn)
+    if not mode or not trip_told(engine, turn):
+        return False
+    return mode == ALWAYS or bool(named_places(slice_text(turn), known_waypoints(engine._ports) or ()))
+
+
 def confirm_note(engine: "TurnEngine", turn: "_Turn") -> str:
-    """Пометка кода к словам о режиме, которых код не понял («а как сделать, чтобы ты не переспрашивал?»,
-    ``knowledge.TRIP_CONFIRM_NOTE``): как сейчас и какими словами его меняют. Режима у хоста нет или речь о другом -
-    ``""``."""
-    if getattr(engine._ports, "trip_confirm", None) is None or not has_word(turn.text, kn.TRIP_CONFIRM_STEMS):
+    """Пометка кода к словам о поездке: «всегда спрашивай», а просят ехать - спросит код, а не модель
+    (``knowledge.TRIP_ASKED_BY_CODE_NOTE``); о режиме спросили или сказали по-своему («а как сделать, чтобы ты не
+    переспрашивал?») - как сейчас и какими словами его меняют (``knowledge.TRIP_CONFIRM_NOTE``). Режима у хоста нет или
+    речь о другом - ``""``."""
+    if getattr(engine._ports, "trip_confirm", None) is None:
         return ""
+    if confirm_of(engine, turn) == ALWAYS and trip_told(engine, turn):
+        return kn.TRIP_ASKED_BY_CODE_NOTE
+    if mode_once(request_of(turn)) or not has_word(turn.text, kn.TRIP_CONFIRM_STEMS):
+        return ""  # «поезжай в холл, не переспрашивай» - о поездке, правила режима тут ни к чему
     return kn.TRIP_CONFIRM_NOTE.format(now=kn.TRIP_CONFIRM_NOW[confirm_mode(engine._ports)])
 
 

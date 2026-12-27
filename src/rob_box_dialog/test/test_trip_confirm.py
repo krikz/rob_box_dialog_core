@@ -6,7 +6,7 @@
 
 import pytest
 
-from rob_box_dialog.trip_confirm import ALWAYS, NEVER, lasts, mode_once, mode_told
+from rob_box_dialog.trip_confirm import ALWAYS, NEVER, asks_to_go, lasts, mode_once, mode_told
 
 
 @pytest.mark.parametrize("text", [
@@ -49,3 +49,13 @@ def test_after_the_question_of_the_robot_a_bare_do_not_ask_is_about_trips():
 ])
 def test_words_beside_the_request_are_about_this_trip(text, mode, forever):
     assert mode_once(text) == mode and lasts(text) is forever
+
+
+@pytest.mark.parametrize("said, asks", [
+    ("Поехать в холл?", True), ("Ехать в столовую, а потом в холл? Подтвердите.", True), ("Хорошо. Едем в холл?", True),
+    ("Хотите, чтобы я поехал в холл?", True), ("Подтвердите, пожалуйста, поездку в холл.", True),
+    ("Поехать в холл первый или второй?", False), ("Куда ехать?", False), ("В каком порядке ехать?", False),
+    ("Еду в холл.", False), ("Как дела?", False), ("", False),
+])
+def test_robot_asks_whether_to_go(said, asks):
+    assert asks_to_go(said) is asks

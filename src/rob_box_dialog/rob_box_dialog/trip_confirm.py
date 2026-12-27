@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import FrozenSet, Sequence
 
 from rob_box_dialog.words import name_tokens
@@ -47,6 +48,16 @@ ASIDE: FrozenSet[str] = frozenset((
     "чтоб", "когда", "если", "куда", "ты", "мне", "надо", "нужно", "можешь", "можно", "будь", "сначала", "заранее", "просто",
     "сразу", "так", "же", "ли", "раз", "режиме", "включи", "включить", "верни", "поставь", "хочу", "прежде", "чем", "перед",
     "до", "с", "со", "мной", "без", "не", "вопросов", "лишних"))
+#: Робот спрашивает, ехать ли: «Поехать в холл?», «Хотите, чтобы я поехал в холл?»; с :data:`CHOOSING` рядом - о другом: «В
+#: какой зал ехать?». :data:`CONFIRMING` - та же просьба без вопроса: «Подтвердите поездку в холл».
+GOING: FrozenSet[str] = frozenset((
+    "поехать", "поехал", "ехать", "едем", "поедем", "поехали", "еду", "поеду", "съездить", "съездил", "отправляться",
+    "отправляюсь", "отправиться", "отправился", "выезжать", "выехать", "выезжаю", "двигаться", "двинуться", "поездка", "поездку"))
+CONFIRMING: FrozenSet[str] = frozenset(("подтверди", "подтвердите", "подтверждаешь", "подтверждаете"))
+CHOOSING: FrozenSet[str] = frozenset((
+    "какой", "какую", "какое", "какого", "каком", "какие", "куда", "где", "кому", "кого", "кто", "чего", "сколько", "или",
+    "зачем", "почему", "когда"))
+_SENTENCES = re.compile(r"[^.!?…]+[.!?…]*")
 _KNOWN = AGAIN | ASKING | CONFIRM | RIDE | OFF | LASTING | ASIDE
 #: Отрицание стоит не дальше стольких слов перед словом о вопросе: «не надо меня каждый раз переспрашивать».
 _REACH = 5
@@ -84,10 +95,20 @@ def lasts(text: str) -> bool:
     return bool(set(name_tokens(text or "")) & LASTING)
 
 
+def asks_to_go(text: str) -> bool:
+    """Спрашивает ли реплика робота, ехать ли: «Поехать в холл?», «Подтвердите, пожалуйста, поездку в холл.»"""
+    for sentence in _SENTENCES.findall(text or ""):
+        words = set(name_tokens(sentence))
+        question = sentence.rstrip().endswith("?") and words & GOING
+        if words & CONFIRMING or (question and not words & CHOOSING):
+            return True
+    return False
+
+
 def _refused(words: Sequence[str], at: int) -> bool:
     """Слово о вопросе на месте ``at`` - с отрицанием: «не переспрашивай», «без подтверждения», «хватит переспрашивать»."""
     before = set(words[max(0, at - _REACH):at])
     return words[at] in AGAIN | ASKING | CONFIRM and bool(before & {"не", "без"} or before & OFF)
 
 
-__all__ = ["ALWAYS", "NEVER", "lasts", "mode_once", "mode_told"]
+__all__ = ["ALWAYS", "NEVER", "asks_to_go", "lasts", "mode_once", "mode_told"]
