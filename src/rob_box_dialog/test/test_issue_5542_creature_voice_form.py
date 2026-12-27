@@ -4,23 +4,26 @@
 beat}`` про аллигатора, само существо не прозвучало. Слово Шифу 13.12: «чтобы она порычала прикольно аллигатором или
 птицей, она же умеет, пусть просто попытается … не надо от этого какой-то точности».
 
-Форма решает структурой (ADR-0148), как у битбокса: просьба голосом существа — семья ``creature``; тул Химеры
-обязателен, действие — ``call``, в перечнях остаются названное существо и его вызовы, выступления в схеме нет, заказ
-музыки закрыт. Глагол пения просит не крик, а мелодию: это семья ``choir`` (:mod:`rob_box_dialog.beast_ask`).
+Просьба голосом зверя — семья ``creature``: крик заказывает код, как битбокс и хор. Рядом просят ещё что-то — ход у
+модели, а форма держит её структурой (ADR-0148): крик обязателен, зверь в перечне один, выступления и заказа музыки нет.
+Глагол пения просит не крик, а мелодию: это семья ``choir`` (:mod:`rob_box_dialog.beast_ask`).
 """
 
 import pytest
 
+from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import VOICE
+from rob_box_dialog.code_order import code_order
 from rob_box_dialog.command import Command, form_schema, parse, tool_schema, turn_form, validate
 from rob_box_dialog.owners import OWNERS
+from rob_box_dialog.respond import ActionResult, phrase_from_result
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog.tools_view import available_tools
 from rob_box_dialog.turn import command_form, form_tools, sing_label
 
 HEARD = "робот зачитай что нибудь аллигатором"  # так STT отдал реплику Шифу
-CALL = {"tool": kn.CHIMERA_TOOL, "args": {"action": "call", "creature": "аллигатор", "call": "рык"}}
+CALL = {"tool": kn.CHIMERA_TOOL, "args": {"creature": "аллигатор", "text": HEARD}}
 #: Ответ модели из живого хода: рэп про аллигатора под бит.
 RAP = {"perform": {"kind": "rap", "backing": "beat", "segments": [
     "Аллигатор в камышах, зубы в два ряда,", "Он не слушает рэп, он жуёт провода.",
@@ -127,37 +130,60 @@ def test_the_family_wins_on_an_empty_and_a_live_route_and_beatbox_goes_first():
     assert kn.sing_family("", text="расскажи про слона") == ""
 
 
-def test_the_form_narrows_the_tool_to_the_named_creature_and_closes_performance_and_music():
+def test_the_cry_is_ordered_by_code_without_the_model():
+    """Зверь назван, слов рядом с криком не бывает: модели выбирать нечего. Слова человека идут тулу - по ним он берёт
+    рык или шипение."""
+    order = code_order(_form(HEARD), _snap())
+    assert [(call.tool, dict(call.args)) for call in order.actions] == [
+        (kn.CHIMERA_TOOL, {"creature": "аллигатор", "text": HEARD})]
+    assert order.speech is None and order.perform is None
+
+
+@pytest.mark.parametrize("text", [text for text, _creature in ASKED])
+def test_a_plain_request_never_waits_for_the_model(text):
+    order = code_order(_form(text), _snap())
+    assert order is not None and [call.tool for call in order.actions] == [kn.CHIMERA_TOOL], text
+
+
+@pytest.mark.parametrize("text", [
+    "изобрази слона и поезжай на кухню",
+    "поезжай на кухню и порычи аллигатором",
+    "изобрази птицу и расскажи анекдот",
+    "изобрази слона и включи музыку",
+    "изобрази слона погромче",
+    "порычи аллигатором, а потом скажи, кто это был",
+])
+def test_a_second_request_beside_the_cry_goes_to_the_model(text):
+    assert kn.sing_family("", text=text) == "creature", text
+    assert code_order(_form(text), _snap()) is None, text
+
+
+def test_the_product_without_the_tool_answers_with_the_model():
+    silent = tuple(owner for owner in OWNERS if owner != "sound")
+    assert len(silent) < len(OWNERS)
     form = _form(HEARD)
+    assert code_order(form, SessionSnapshot(agent="personality", session_id="t", epoch=0, started_at=0.0,
+                                            owners=silent)) is None
+
+
+def test_beside_another_request_the_model_sees_only_the_named_animal():
+    """Рядом просят ещё что-то - ход у модели: зверь в перечне тула один, выступления нет, музыка закрыта."""
+    form = _form("порычи аллигатором погромче")
     sing = form.sing_form
     assert form.sing == "" and sing_label(form) == "семья:creature"
-    assert sing.needs_tool == kn.CHIMERA_TOOL and sing.tool_actions == ("call",) and sing.perform_closed
-    assert dict(sing.tool_values) == {"creature": ("аллигатор",), "call": ("рык",)}
+    assert sing.needs_tool == kn.CHIMERA_TOOL and sing.perform_closed
     assert form.closed_tools() == ("generate_music", "request_music", "dj_set")
     assert kn.sing_kinds(form.sing, form.text) == ()
-
-    command = form_schema(kn.command_schema("json"), form)
-    assert "perform" not in command["properties"]  # выступления модель не видит
-
-    schema = tool_schema(kn.CHIMERA_TOOL, form)
-    assert schema["properties"]["action"]["enum"] == ["call"]
-    assert schema["properties"]["creature"]["enum"] == ["аллигатор"]
-    assert schema["properties"]["call"]["enum"] == ["рык"]
-    assert set(schema["properties"]) == {"action", "creature", "call"}
-
-    bird = tool_schema(kn.CHIMERA_TOOL, _form("скажи что-нибудь птицей"))
-    assert bird["properties"]["creature"]["enum"] == ["птица"]
-    assert bird["properties"]["call"]["enum"] == ["щебет", "жужжание"]
+    assert "perform" not in form_schema(kn.command_schema("json"), form)["properties"]
+    assert tool_schema(kn.CHIMERA_TOOL, form)["properties"]["creature"]["enum"] == ["аллигатор"]
+    assert set(tool_schema(kn.CHIMERA_TOOL, _form("привет"))["properties"]["creature"]["enum"]) == set(kn.CREATURE_FORMS)
+    assert tool_schema("play_sound", form) == get_tool("play_sound").parameters  # чужой тул форма не трогает
 
 
 def test_the_static_form_carries_no_creature_and_other_forms_are_untouched():
-    assert kn.SING_FORMS["creature"].tool_values == ()
-    assert kn.creature_form("аллигатор").tool_values == (("creature", ("аллигатор",)), ("call", ("рык",)))
-    assert kn.creature_form("дракон") is kn.SING_FORMS["creature"]  # существа нет в поставке: перечни не выдумываются
+    assert kn.SING_FORMS["creature"].tool_values == () and kn.SING_FORMS["creature"].code_args is None
     assert _form("робот зачитай битбокс").sing_form is kn.SING_FORMS["beatbox"]
     assert _form("расскажи про аллигатора").sing_form is None
-    assert set(kn.CREATURE_CALLS) == set(kn.CREATURE_FORMS)
-    assert kn.BEATBOX_CREATURE not in kn.CREATURE_CALLS
 
 
 def test_the_slice_gets_the_chimera_tool_and_loses_music_orders():
@@ -174,16 +200,14 @@ def test_the_validator_takes_the_growl_and_rejects_the_rap_about_the_alligator()
     offered = _offered(HEARD, form)
     assert isinstance(validate(parse({"actions": [CALL]}), offered, form=form), Command)
 
-    with turn_form(form):  # мост разбирает ответ в форме хода: выступление отброшено, нужен клип
+    with turn_form(form):  # мост разбирает ответ в форме хода: выступление отброшено, нужен крик
         rap = validate(parse(RAP), offered, form=form)  # живой ответ модели 12.12 08:15Z
     assert rap.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in rap.detail and "creature" in rap.detail
     assert rap.violations[0].allowed == (kn.CHIMERA_TOOL,)
     words = validate(parse({"speech": "Р-р-р, я аллигатор!"}), offered, form=form)
     assert words.reason == kn.VIOLATION_SING_ROUTE and kn.CHIMERA_TOOL in words.detail
-    bird = validate(parse({"actions": [{**CALL, "args": {**CALL["args"], "creature": "птица"}}]}), offered, form=form)
+    bird = validate(parse({"actions": [{**CALL, "args": {"creature": "птица"}}]}), offered, form=form)
     assert not isinstance(bird, Command)  # просили аллигатора
-    squeak = validate(parse({"actions": [{**CALL, "args": {**CALL["args"], "call": "писк"}}]}), offered, form=form)
-    assert not isinstance(squeak, Command)  # писка у аллигатора нет
 
 
 def test_words_beside_the_growl_are_dropped_not_bounced_to_the_model():
@@ -192,3 +216,16 @@ def test_words_beside_the_growl_are_dropped_not_bounced_to_the_model():
     assert isinstance(cmd, Command), cmd
     assert cmd.speech is None and "speech" in cmd.dropped
     assert [(a.tool, dict(a.args)) for a in cmd.actions] == [(kn.CHIMERA_TOOL, CALL["args"])]
+
+
+def _outcome(status, reason=None):
+    return ActionResult("t1/0", 0, "personality", kn.CHIMERA_TOOL, kn.TOOL_CLASSES[kn.CHIMERA_TOOL], status, reason,
+                        {"creature": "слон", "call": "труба"})
+
+
+def test_the_cry_is_its_own_answer_and_a_failure_is_told():
+    assert phrase_from_result(_outcome("pending", "started")) is None
+    assert phrase_from_result(_outcome("done")).text == "Вот так."
+    assert phrase_from_result(_outcome("rejected", "missing_file")).text == "Крик не нашёлся — изобразить нечем."
+    assert phrase_from_result(_outcome("rejected", "busy")).text == "Не вышло изобразить."
+    assert phrase_from_result(_outcome("timeout")).text == "Не слышу, чтобы крик зазвучал."

@@ -11,6 +11,9 @@
 ``knowledge.RENDER_ROUTE``, #6949): режим назван в самой реплике. И с просьбой включить следующий трек сета
 (``knowledge.NEXT_ROUTE``, #6949): живой ход 26.12 — модель сказала «Переключаюсь.» и не позвала ничего.
 
+И с криком зверя («изобрази слона», «порычи аллигатором», ``knowledge.creature_form``, #5542): зверь назван, ответ хода -
+сам крик, слов рядом с ним не бывает.
+
 Какой тул и с чем звать, говорит форма пути пения (``knowledge.SingForm.code_args``). Реплика, где рядом с песней
 просят ещё что-то («спой хором нирвану и включи мигалку»), идёт модели: один тул её не исполнит.
 """
@@ -24,12 +27,15 @@ from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.beatbox_ask import more_than_beatbox
 from rob_box_dialog.choir_ask import CHOIR_WISH_WORDS, choir_name, choir_new, choir_story, choir_topic
 from rob_box_dialog.command import Command, Form, ToolCall
+from rob_box_dialog.second_ask import asks_beside
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog.sung_piece import sung_piece
 from rob_box_dialog.tools_view import motion_named, requested_groups
 
 #: Группа тулов, слова которой заказ песни исполняет сам: «спой», «песню», «музыку».
 ORDER_GROUPS: FrozenSet[str] = frozenset({"music"})
+#: Группы тулов, слова которых крик зверя исполняет сам: «изобрази», «покажи», «включи звук», «голосом».
+CRY_GROUPS: FrozenSet[str] = frozenset({"animation", "sound", "voice"})
 #: Глагол просьбы внутри названия — вторая просьба: «нирвану и включи мигалку». Слова нужды и «давай» — не она:
 #: «я хочу быть с тобой», «давай за жизнь» — названия.
 SECOND_ASK_VERBS: FrozenSet[str] = (
@@ -43,12 +49,23 @@ def code_order(form: Form, snapshot: SessionSnapshot) -> Optional[Command]:
     такой просьбы не пропустит сама: хост отдаёт её путь, только когда разобрал реплику целиком («вернись к
     готовым» - не поездка)."""
     sing = form.sing_form
-    if sing is None or sing.code_args is None or (sing.code_text and asks_more(form.text)):
+    if sing is None or sing.code_args is None:
+        return None
+    more = more_than_cry if sing.needs_tool == kn.CHIMERA_TOOL else asks_more
+    if sing.code_text and more(form.text):
         return None
     if sing.needs_tool not in tools_for(agent_spec(snapshot.agent), snapshot.owners):
         return None
     said = {sing.code_text: form.text} if sing.code_text else {}
     return Command(actions=(ToolCall(sing.needs_tool, {**dict(sing.code_args), **said}),))
+
+
+def more_than_cry(text: str) -> bool:
+    """Рядом с криком зверя просят ещё что-то: «изобрази слона и поезжай на кухню», «изобрази птицу и расскажи
+    анекдот», «изобрази слона погромче»."""
+    names = tuple(form for forms in kn.CREATURE_FORMS.values() for form in forms)
+    loudness = "volume" in requested_groups(text)
+    return loudness or motion_named(text) or asks_beside(text, names, CRY_GROUPS)
 
 
 def asks_more(text: str) -> bool:

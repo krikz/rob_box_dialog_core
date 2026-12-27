@@ -101,84 +101,30 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
         'destructive': True,
         'idempotent': False,
         'starts_music': False,
-        'execution_type': 'long',
-        'event_source': 'inproc:chimera-host',
+        'execution_type': 'fast',
+        'event_source': '/voice/sound/event',
         'name': 'chimera_perform',
-        'description': 'Разовое выступление Химерой. action берётся из поставки: '
-                       'сейчас это call — короткий вызов существа, creature и call из '
-                       'того же списка. Речь, пение, игра по названию эта поставка не '
-                       'обещает и в список действий не входит. «Сказал» — только после '
-                       'конца проигрывания, не после старта. Произвольный русский '
-                       'текст не поддержан.',
+        'description': 'Крик зверя вместо слов: «изобрази слона», «порычи аллигатором», '
+                       '«как кричит тюлень». Слов рядом с криком не нужно. Мелодию голосом '
+                       'зверя поёт request_music.',
         'parameters': {   'type': 'object',
-                          'properties': {   'action': {   'type': 'string',
-                                                          'description': 'Что сделать '
-                                                                         'Химерой',
-                                                          'enum': ['call']},
-                                            'creature': {   'type': 'string',
-                                                            'description': 'Существо '
-                                                                           'для '
-                                                                           'action=call',
+                          'properties': {   'creature': {   'type': 'string',
+                                                            'description': 'Кто кричит',
                                                             'enum': [   'птица',
                                                                         'тюлень',
                                                                         'слон',
-                                                                        'аллигатор',
-                                                                        'битбокс']},
-                                            'call': {   'type': 'string',
-                                                        'description': 'Вызов существа '
-                                                                       'для '
-                                                                       'action=call. '
-                                                                       'Пары существо '
-                                                                       '— вызовы: '
-                                                                       'птица — щебет, '
-                                                                       'жужжание; '
-                                                                       'тюлень — писк; '
-                                                                       'слон — писк; '
-                                                                       'аллигатор — '
-                                                                       'рык; битбокс — '
-                                                                       'бутсы и кошки, '
-                                                                       'качающий, '
-                                                                       'быстрый',
-                                                        'enum': [   'щебет',
-                                                                    'писк',
-                                                                    'рык',
-                                                                    'жужжание',
-                                                                    'бутсы и кошки',
-                                                                    'качающий',
-                                                                    'быстрый']},
-                                            'phrase_id': {   'type': 'string',
-                                                             'description': 'Id '
-                                                                            'подготовленной '
-                                                                            'фразы для '
-                                                                            'action=speak'},
-                                            'timbre': {   'type': 'string',
-                                                          'description': 'Человеческий '
-                                                                         'тембр речи '
-                                                                         'или пения',
-                                                          'enum': [   'male',
-                                                                      'female',
-                                                                      'child']},
-                                            'title': {   'type': 'string',
-                                                         'description': 'Название '
-                                                                        'пьесы для '
-                                                                        'sing или '
-                                                                        'play'},
-                                            'syllables': {   'type': 'string',
-                                                             'description': 'Слоги '
-                                                                            'пения; '
-                                                                            'без них '
-                                                                            'sing поёт '
-                                                                            'вокализ'}},
-                          'required': ['action'],
+                                                                        'аллигатор']},
+                                            'text': {   'type': 'string',
+                                                        'description': 'Слова человека '
+                                                                       'дословно: '
+                                                                       '«порычи», '
+                                                                       '«посвисти» - по '
+                                                                       'ним выбирается '
+                                                                       'крик'}},
+                          'required': ['creature'],
                           'additionalProperties': False},
-        'signature': {   'params': [   'action',
-                                       'creature',
-                                       'call',
-                                       'phrase_id',
-                                       'timbre',
-                                       'title',
-                                       'syllables'],
-                         'required': ['action'],
+        'signature': {   'params': ['creature', 'text'],
+                         'required': ['creature'],
                          'accepts_kwargs': False},
         'skill': ('expression',)},
     {   'llm_visible': True,

@@ -1,6 +1,7 @@
-"""Клип Химеры доиграл, а в окне хода он навсегда «идёт (started)» (rob_box_project#5748).
+"""Крик зверя доиграл, а в окне хода он навсегда «идёт (started)» (rob_box_project#5748).
 
-Живой ход на роботе 14.12.2026, ядро 0.7.60 («Робот, битбокс», потом ещё один):
+Живой ход на роботе 14.12.2026, ядро 0.7.60: клипом тогда был битбокс, теперь клипами остались крики зверей («Робот,
+битбокс», потом ещё один):
 
     11:46:57.361 [sound_node] ▶️ Играю: beatbox_groove_16k.wav
     11:46:57.381 [dialog_node] 📨 [execute] событие chimera_perform 9f4aaeb33fc5/0 pending started
@@ -29,25 +30,25 @@ from rob_box_dialog.shift_log import ACTION, ShiftLog
 from rob_box_dialog.turn import Answer, TurnEngine
 from rob_box_dialog.turn_log import ASSISTANT, TOOL, TurnLog, action_ended
 
-GROOVE = {"action": "call", "creature": "битбокс", "call": "качающий"}
-FAST = {"action": "call", "creature": "битбокс", "call": "быстрый"}
+TRUMPET = {"creature": "слон", "text": "изобрази слона", "call": "труба"}
+HOOT = {"creature": "слон", "text": "ещё раз", "call": "гудок"}
 REF, OTHER_REF = "9f4aaeb3-sound", "52c0d7aa-sound"
-HEAD = "[ответ действием: chimera_perform call (creature: битбокс; call: качающий)"
+HEAD = "[ответ действием: chimera_perform слон (call: труба)"
 GOING = f"{HEAD} — идёт (started)]"
 
 
 def _sounding(call_id="t1/0", ref=REF, call=None, status="pending", reason="started"):
     """Исход тула, каким его кладёт в журнал исполнитель: аргументы вызова и поверх них данные тула
-    (``ChimeraOutcome.as_data``) - свои копии статуса и причины, id запроса звука, клип."""
-    data = {**(call or GROOVE), "status": status, "reason": reason, kn.OWNER_REQUEST_FIELD: ref, "route": "clip",
-            "clip": "beatbox_groove_16k.wav", "sang": False}
+    - свои копии статуса и причины, id запроса звука, название крика и файл."""
+    data = {**(call or TRUMPET), "status": status, "reason": reason, kn.OWNER_REQUEST_FIELD: ref,
+            "clip": "elephant_trumpet.wav"}
     return ActionResult(call_id, 0, "personality", kn.CHIMERA_TOOL, kn.TOOL_CLASSES[kn.CHIMERA_TOOL], status, reason,
                         data)
 
 
 def _log(*, on_outcome=None, max_turns=kn.TURN_WINDOW_MAX_TURNS):
     log = TurnLog(max_turns=max_turns, on_outcome=on_outcome)
-    log.begin("t1", 0, "битбокс")
+    log.begin("t1", 0, "изобрази слона")
     log.result("t1", _sounding())
     return log
 
@@ -91,7 +92,7 @@ def test_the_record_does_not_name_two_statuses():
     record = _record(log)
     assert (record["status"], record.get("reason")) == ("done", None)
     assert (record["data"]["status"], record["data"]["reason"]) == ("done", "")
-    assert {key: record["data"][key] for key in GROOVE} == GROOVE, "что звучало - как было"
+    assert {key: record["data"][key] for key in TRUMPET} == TRUMPET, "что звучало - как было"
     cut = _log()
     action_ended(cut, REF, "cancelled", "stopped")
     assert (_record(cut)["data"]["status"], _record(cut)["data"]["reason"]) == ("cancelled", "stopped")
@@ -99,24 +100,24 @@ def test_the_record_does_not_name_two_statuses():
 
 def test_data_without_the_tools_own_status_gets_none_added():
     log = TurnLog()
-    log.begin("t1", 0, "битбокс")
+    log.begin("t1", 0, "изобрази слона")
     bare = ActionResult("t1/0", 0, "personality", kn.CHIMERA_TOOL, kn.TOOL_CLASSES[kn.CHIMERA_TOOL], "pending",
-                        "started", {**GROOVE, kn.OWNER_REQUEST_FIELD: REF})
+                        "started", {**TRUMPET, kn.OWNER_REQUEST_FIELD: REF})
     log.result("t1", bare)
     assert action_ended(log, REF, "done")
-    assert _record(log)["data"] == {**GROOVE, kn.OWNER_REQUEST_FIELD: REF}
+    assert _record(log)["data"] == {**TRUMPET, kn.OWNER_REQUEST_FIELD: REF}
 
 
 def test_only_the_clip_of_this_request_is_closed():
     """Третий ход живого сеанса видел «идёт» у обоих клипов: конец одного второй не закрывает."""
     log = _log()
-    log.begin("t2", 0, "давай быстрый")
-    log.result("t2", _sounding("t2/0", OTHER_REF, FAST))
+    log.begin("t2", 0, "ещё раз")
+    log.result("t2", _sounding("t2/0", OTHER_REF, HOOT))
     assert action_ended(log, REF, "done")
-    fast = "[ответ действием: chimera_perform call (creature: битбокс; call: быстрый)"
-    assert _said(log) == [f"{HEAD} — сделано]", f"{fast} — идёт (started)]"]
+    second = "[ответ действием: chimera_perform слон (call: гудок)"
+    assert _said(log) == [f"{HEAD} — сделано]", f"{second} — идёт (started)]"]
     assert action_ended(log, OTHER_REF, "cancelled", "cancelled")
-    assert _said(log) == [f"{HEAD} — сделано]", f"{fast} — отменено (cancelled)]"]
+    assert _said(log) == [f"{HEAD} — сделано]", f"{second} — отменено (cancelled)]"]
 
 
 def test_end_of_a_sound_nobody_waits_for_changes_nothing():
@@ -126,11 +127,10 @@ def test_end_of_a_sound_nobody_waits_for_changes_nothing():
 
 
 def test_sound_without_a_request_closes_nothing():
-    """Сигналы хода (earcon) идут без id запроса, и длинное действие Химеры кладёт в данные пустой id: пустой запрос
-    ничьим концом не считается."""
+    """Сигналы хода (earcon) идут без id запроса: пустой запрос ничьим концом не считается."""
     log = TurnLog()
-    log.begin("t1", 0, "спой")
-    log.result("t1", _sounding(ref="", call={"action": "sing", "title": "Этюд"}))
+    log.begin("t1", 0, "изобрази слона")
+    log.result("t1", _sounding(ref=""))
     assert action_ended(log, "", "done") is False
     assert _record(log)["status"] == "pending"
 
@@ -145,7 +145,7 @@ def test_the_end_is_written_once():
 def test_action_that_is_not_going_is_not_touched():
     """Запрос звука несёт и исход, что уже итоговый (звук не нашёлся): его событие конца не трогает."""
     log = TurnLog()
-    log.begin("t1", 0, "битбокс")
+    log.begin("t1", 0, "изобрази слона")
     log.result("t1", _sounding(status="rejected", reason="missing_file"))
     assert action_ended(log, REF, "done") is False
     assert _record(log)["status"] == "rejected"
@@ -224,7 +224,7 @@ def _engine(ports):
 
 
 def _clip_then(question, end):
-    ports = _Ports([Answer(Command(actions=(ToolCall(kn.CHIMERA_TOOL, GROOVE),)), "stub"),
+    ports = _Ports([Answer(Command(actions=(ToolCall(kn.CHIMERA_TOOL, TRUMPET),)), "stub"),
                     Answer(Command(speech="Ничего, жду тебя."), "stub")])
     engine = _engine(ports)
 
@@ -238,7 +238,7 @@ def _clip_then(question, end):
 
 
 def test_the_turn_after_the_clip_sees_it_done_and_not_going():
-    """Готово, когда: битбокс доиграл, следующей репликой «что ты сейчас делаешь?» - в окне действие не «идёт»."""
+    """Готово, когда: крик доиграл, следующей репликой «что ты сейчас делаешь?» - в окне действие не «идёт»."""
     shown = _clip_then("Робот, что ты сейчас делаешь?", lambda engine: action_ended(engine.log, REF, "done"))
     assert f"{HEAD} — сделано]" in shown and "идёт" not in shown
 
@@ -252,7 +252,7 @@ def test_without_the_end_event_the_turn_still_sees_it_going():
 def test_clip_cut_by_stop_is_closed_though_the_epoch_has_changed():
     """«Робот, стоп» посреди клипа начинает новую эпоху, а владелец звука отвечает концом «оборвали»: запись клипа
     прошлой эпохи закрывается - журнал говорит, что было, а не что ещё можно сказать."""
-    ports = _Ports([Answer(Command(actions=(ToolCall(kn.CHIMERA_TOOL, GROOVE),)), "stub")])
+    ports = _Ports([Answer(Command(actions=(ToolCall(kn.CHIMERA_TOOL, TRUMPET),)), "stub")])
     engine = _engine(ports)
 
     async def scenario():
@@ -273,7 +273,7 @@ def test_clip_cut_by_stop_is_closed_though_the_epoch_has_changed():
 def _chats():
     chats = ChatTurns(lambda chat_id: SimpleNamespace(log=TurnLog(), session=None))
     asked, quiet = chats.engine(1).log, chats.engine(2).log
-    asked.begin("t1", 0, "битбокс")
+    asked.begin("t1", 0, "изобрази слона")
     asked.result("t1", _sounding())
     quiet.begin("t1", 0, "привет")
     return chats, asked, quiet
@@ -304,7 +304,7 @@ def test_every_chat_that_waits_for_this_request_is_closed():
 
 
 def test_the_request_field_is_the_one_the_tool_writes():
-    """Контракт с тулом робота: ``rob_box_mcp_tools.tools.chimera_decide.ChimeraOutcome.as_data`` кладёт id запроса
-    звука полем ``request_id`` (сверяет тест монорепо)."""
+    """Контракт с тулом робота: ``rob_box_mcp_tools.tools.chimera`` кладёт id запроса звука полем ``request_id``
+    (сверяет тест монорепо)."""
     assert kn.OWNER_REQUEST_FIELD == "request_id"
     assert "pending" in kn.SHIFT_SKIP_STATUSES and kn.WINDOW_ACTION_STATUS["pending"] == "идёт"

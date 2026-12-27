@@ -9,6 +9,9 @@
 
 Решают слова человека, без модели (ADR-0148), слова - :func:`rob_box_dialog.words.name_tokens`, новой регулярки нет.
 Разбор узкий: граница между просьбами не ясна - просьба считается одной, и ход идёт как раньше.
+
+:func:`asks_beside` отвечает проще: просят ли рядом с битбоксом или криком зверя ещё что-то. Делить тогда нечего - ход
+ведёт модель.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from typing import Collection, FrozenSet, List, NamedTuple, Optional, Sequence, 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.choir_ask import CHOIR_HYPHEN_TAILS, CHOIR_SING_VERBS, choir_name
 from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
-from rob_box_dialog.tools_view import motion_named
+from rob_box_dialog.tools_view import motion_named, requested_groups
 from rob_box_dialog.words import name_tokens
 
 #: Просят спеть или сыграть.
@@ -76,6 +79,12 @@ NOT_BESIDE: FrozenSet[str] = frozenset(("ней", "нем", "песне", "ес�
 #: Неопределённая форма без союза - не вторая просьба: «пригласи всех спеть хором», «спой хором поздравить маму».
 INFINITIVE_ENDS: Tuple[str, ...] = ("ть", "ться")
 SENTENCE_ENDS = ".!?;…"
+#: Глаголы второй просьбы. «Давай», «ещё», «хочу» просьбой сами не бывают.
+SECOND_VERBS: FrozenSet[str] = frozenset((*kn.BEATBOX_ASK_VERBS, *kn.SPEECH_ASK_VERBS)) - frozenset((
+    "давай", "давайте", "дай", "дайте", "еще", "хочу", "хотим", "хочется", "можешь", "сможешь", "умеешь", "надо",
+    "нужно", "нужен", "жду", "ждем", "жги", "качни"))
+#: «…и пришли сюда файл»: запись присылает тот же заказ.
+FILE_GROUP = "song_file"
 #: Знаки, что остаются в конце песни от соединения: «спой катюшу, и поздравь всех».
 JOIN_MARKS = " ,:—–-"
 
@@ -111,6 +120,27 @@ def song_and_words(text: str) -> Optional[SongAndWords]:
     if not _only_words([word.key for word in own]) or _conditional(song) or _conditional(own):
         return None
     return SongAndWords(_said(song).rstrip(JOIN_MARKS), _said(own).rstrip(JOIN_MARKS))
+
+
+def asks_beside(text: str, about: Collection[str], own_groups: Collection[str]) -> bool:
+    """Рядом с просьбой, через союз, просят другое: движение («…и поезжай на кухню»), тулы чужой группы, второй глагол
+    («…и расскажи анекдот»). ``about`` - слова самой просьбы: кусок с ними не судится; ``own_groups`` - группы тулов,
+    слова которых она исполняет сама."""
+    parts: List[List[str]] = [[]]
+    for token in name_tokens(text or ""):
+        if token in ASK_JOINS:
+            parts.append([])
+        else:
+            parts[-1].append(token)
+    return any(_another_ask(words, own_groups) for words in parts if not set(about) & set(words))
+
+
+def _another_ask(words: Sequence[str], own_groups: Collection[str]) -> bool:
+    said = " ".join(words)
+    groups = set(requested_groups(said))
+    if FILE_GROUP in groups:
+        return False
+    return motion_named(said) or bool(groups - set(own_groups) or set(words) & SECOND_VERBS)
 
 
 def _words(text: str) -> List[_Word]:
@@ -198,4 +228,4 @@ def _conditional(part: Sequence[_Word]) -> bool:
     )
 
 
-__all__ = ["GREET_VERBS", "SONG_VERBS", "TELL_VERBS", "SongAndWords", "song_and_words"]
+__all__ = ["GREET_VERBS", "SONG_VERBS", "TELL_VERBS", "SongAndWords", "asks_beside", "song_and_words"]

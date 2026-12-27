@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Collection, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -899,8 +899,8 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
 })
 #: Тул библиотеки сгенерированной музыки: восемь действий одним тулом каталога (``action``), а класс у них разный.
 LIBRARY_TOOL = "music_library"
-#: Тул Химеры (#5025, #5074): «скажи / спой / сыграй … химерой» — форма пути пения требует его, а не живое
-#: ``perform`` (срез музыки его вытесняет, форму хода — нет).
+#: Тул крика зверя: «изобрази слона», «порычи аллигатором» (форма ``creature``). Речь, песни и битбокс Химеры идут
+#: другими путями: голос реплики, ``request_music``.
 CHIMERA_TOOL = "chimera_perform"
 #: Тул заказа генерации (Suno): его ``theme`` - тема «только что сочинённой» для ``track_ref`` у ``music_library``.
 GENERATE_TOOL = "generate_music"
@@ -1498,9 +1498,6 @@ SOUND_UNNAMED: Tuple[str, ...] = (
 #: Открывает группу ``sound`` (рисунки битбокса лежат клипами в поставке Химеры) и семью формы ``beatbox``
 #: (:func:`beatbox_asked`). Слово начинается с «бит» и само открывает группу музыки — срез тулов ею и заполнялся.
 BEATBOX_STEM = "битбокс"
-#: «Существо» поставки Химеры, чьи вызовы — клипы битбокса (``sound_pack/chimera/profile.json`` монорепо, каталог
-#: тулов: enum ``chimera_perform.creature``). Просьбу о битбоксе исполняет ``request_music`` (форма ``beatbox``).
-BEATBOX_CREATURE = "битбокс"
 #: Глаголы, которыми просят битбокс, — точные формы, не основы: «зачитай битбокс», «сделай», «давай», «покажи»,
 #: «умеешь битбокс» (показать — лучший ответ). «Расскажи про битбокс» и «слушал битбокс» этих слов не содержат.
 BEATBOX_ASK_VERBS: Tuple[str, ...] = (
@@ -1557,17 +1554,13 @@ BEATBOX_IMPERATIVE_PARTICLE = "-ка"
 BEATBOX_DEMAND_WORDS: Tuple[str, ...] = ("будет", "где")
 #: «Нет» в требовании — хвост вопроса («будет или нет»), а не отказ; остальные отказы и стопы в силе («не будет»).
 BEATBOX_DEMAND_TAILS: Tuple[str, ...] = ("нет",)
-#: Существа поставки Химеры и их вызовы (``sound_pack/chimera/profile.json`` монорепо; сверку держит
-#: ``tests/unit/dialog/test_chimera_creature_calls.py``).
-#: Битбокса здесь нет: у него своя форма (:data:`BEATBOX_CREATURE`). Слово Шифу 13.12.2026 (rob_box_project#5542):
-#: «чтобы она порычала прикольно аллигатором или птицей, она же умеет, пусть просто попытается … не надо от этого
-#: какой-то точности». Живой ход 12.12 08:15Z: «робот зачитай что-нибудь аллигатором» — рэп про аллигатора под бит,
-#: само существо не прозвучало. Просьбу распознаёт :func:`creature_asked`, форму хода даёт семья ``creature``.
-CREATURE_CALLS: Mapping[str, Tuple[str, ...]] = MappingProxyType({
-    "аллигатор": ("рык",), "птица": ("щебет", "жужжание"), "тюлень": ("писк",), "слон": ("писк",)})
-#: Формы слова, которыми существо называют в просьбе: кто «говорит» (творительный: «аллигатором», «птицей») и кого
-#: изображают («изобрази птицу», «как слон», «голосом аллигатора»). «Крокодил» — тот же аллигатор. Точные формы, не
-#: основы: «слон» — не «слоняться», «птиц» — не «птицефабрика».
+#: Звери, чей голос есть у Химеры (крики — ``sound_pack/chimera`` робота; сверку держит
+#: ``tests/unit/dialog/test_chimera_creature_calls.py``), и формы слова, которыми их называют: кто «говорит»
+#: (творительный: «аллигатором», «птицей») и кого изображают («изобрази птицу», «как слон», «голосом аллигатора»).
+#: «Крокодил» — тот же аллигатор. Точные формы, не основы: «слон» — не «слоняться», «птиц» — не «птицефабрика».
+#: Слово Шифу 13.12.2026 (rob_box_project#5542): «чтобы она порычала прикольно аллигатором или птицей, она же умеет,
+#: пусть просто попытается … не надо от этого какой-то точности». Просьбу распознаёт :func:`creature_asked`, форму хода
+#: даёт семья ``creature``.
 CREATURE_FORMS: Mapping[str, Tuple[str, ...]] = MappingProxyType({
     "аллигатор": ("аллигатор", "аллигатора", "аллигатором", "крокодил", "крокодила", "крокодилом"),
     "птица": ("птица", "птицу", "птицы", "птицей", "птичка", "птичку", "птички", "птичкой"),
@@ -2052,15 +2045,14 @@ WINDOW_FACE_SCENE = "сцена лица"
 WINDOW_ACTION_ARG: Mapping[str, str] = MappingProxyType({
     "play_animation": "animation", "play_sound": "sound", LIBRARY_TOOL: "action", "request_music": "intent",
     "dj_set": "action", "edit_music": "changes", "navigate_to_waypoint": "waypoint", "move_direction": "direction", "perform": "kind",
-    "generate_music": "kind", CHIMERA_TOOL: "action",
+    "generate_music": "kind", CHIMERA_TOOL: "creature",
 })
 #: Что именно заказано - поля данных результата после ключевого аргумента: у ``request_music`` ключевой
 #: ``intent`` (track/melody) не говорит, что играло, - «request_music track (text: ровный ритм; mood: спокойная)».
 #: Поля нет в данных - его нет и в реплике.
 WINDOW_ACTION_DETAILS: Mapping[str, Tuple[str, ...]] = MappingProxyType({
     "request_music": ("text", "genre", "mood"), "generate_music": ("style", "theme"), "dj_set": ("theme",),
-    # какой клип Химеры звучал: «chimera_perform call (creature: битбокс; call: качающий)» (rob_box_project#5572)
-    CHIMERA_TOOL: ("creature", "call"),
+    CHIMERA_TOOL: ("call",),  # какой крик звучал: «chimera_perform слон (call: труба)»
 })
 #: Исход по ДАННЫМ результата словами этой реплики: ключ фразы исхода (``respond.phrase_key`` - та же
 #: таблица :data:`TOOL_PHRASES` по данным, что строит фразу кода) -> слова после статуса. ``stop_music`` при
@@ -2075,7 +2067,7 @@ WINDOW_ACTION_STATUS: Mapping[str, str] = MappingProxyType({
     "pending": "идёт", "started": "идёт", "stopped_by_user": "остановил человек", "interrupted": "оборвано",
 })
 #: Поле данных исхода ``pending`` с id запроса владельцу: событие конца с этим id закрывает запись действия в окне
-#: хода (``turn_log.action_ended``). Клип Химеры (``chimera_perform``, действие ``call``): тул отвечает, когда клип
+#: хода (``turn_log.action_ended``). Крик зверя (``chimera_perform``): тул отвечает, когда он
 #: зазвучал (``pending``, причина ``started``), и кладёт сюда id запроса звука; о конце клипа владелец звука говорит
 #: событием с тем же id. Без него запись «идёт (started)» стояла в окне, пока ход из него не выпадал: робот 14.12
 #: через 13 с после конца клипа ответил «Битбокс уже запущен, сейчас зазвучит» (rob_box_project#5748).
@@ -2623,12 +2615,10 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     }),
     # стоп сета - то же, что стоп музыки, а не «Включаю музыку.» старта; платная генерация - фраза ожидания
     "dj_set": MappingProxyType({"done": DJ_DONE, "rejected": DJ_STOP_FAIL}),
-    # Химера (ADR-0175 §2.1): «Спел» — только sang=True (конец sing/play). Конец вызова и речи —
-    # «Химера сказала» (chimera.done). Пустое поле не читается как True.
-    "chimera_perform": MappingProxyType({
-        "done": ByData(("sang",), {(True,): "chimera.sang"}, "chimera.done"),
-        "rejected": "chimera.rejected", "cancelled": "chimera.cancelled", "timeout": "chimera.timeout",
-    }),
+    # крик зверя: зазвучал — ``pending``, слов нет, он сам себе ответ; говорит код, только когда крик не вышел
+    CHIMERA_TOOL: MappingProxyType({
+        "done": "chimera.done", "rejected": "chimera.rejected", "cancelled": "chimera.cancelled",
+        "timeout": "chimera.timeout"}),
     # отказ пути (#4015): настоящая причина уже построена кодом музыки в ``message``; без неё - общий отказ класса
     "request_music": MappingProxyType({
         "done": GEN_WAIT, "rejected": ByData(("message",), {(None,): "media.rejected"}, "music.edit_said")}),
@@ -5663,7 +5653,6 @@ class SingForm:
     """Что форма хода делает по пути пения: ``closed_tools`` — тулы вне среза и вне команды (новая музыка мимо
     выступления), ``needs_perform`` — команда обязана петь (``perform``), ``needs_tool`` — команда обязана позвать тул,
     ``kinds`` — допустимые ``perform.kind`` (пусто — вид из id пути), ``backings`` — допустимые подложки (пусто — все),
-    ``tool_actions`` — действие тула, которое форма оставляет в схеме (пусто — enum каталога как есть),
     ``tool_values`` — значения полей тула, которые форма оставляет в их перечнях (``((поле, значения), …)``),
     ``perform_closed`` — выступления в этом ходе нет вовсе: поля ``perform`` нет в схеме, присланное моделью разбор
     отбрасывает, ``code_args`` — заказ собирает сам ход, без модели (:mod:`rob_box_dialog.code_order`): аргументы
@@ -5675,7 +5664,6 @@ class SingForm:
     needs_tool: str = ""
     kinds: Tuple[str, ...] = ()
     backings: Tuple[str, ...] = ()
-    tool_actions: Tuple[str, ...] = ()
     tool_values: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
     perform_closed: bool = False
     code_args: Optional[Tuple[Tuple[str, str], ...]] = None
@@ -5708,11 +5696,11 @@ SING_FORMS: Mapping[str, SingForm] = MappingProxyType({
     # выбирать нечего. Выступления нет: живой ход 12.12 08:21Z — модель зачитала рэп из букв «бум, тк, пщщ».
     "beatbox": SingForm(closed_tools=("generate_music", "dj_set"), needs_tool="request_music", perform_closed=True,
                         code_args=(("intent", "melody"),)),
-    # «зачитай что-нибудь аллигатором» (rob_box_project#5542): голос существа из поставки Химеры — тот же тул,
-    # действие call. Существо и его вызовы в перечни ставит ход (:func:`creature_form`): здесь их нет, существо
-    # называет реплика. Выступления нет (живой 12.12 08:15Z: модель зачитала рэп про аллигатора), музыка закрыта.
+    # «зачитай что-нибудь аллигатором» (rob_box_project#5542): крик зверя заказывает код, зверя в форму ставит ход
+    # (:func:`creature_form`) - его называет реплика. Выступления нет (живой 12.12 08:15Z: модель зачитала рэп про
+    # аллигатора), музыка закрыта.
     "creature": SingForm(closed_tools=("generate_music", "request_music", "dj_set"), needs_tool=CHIMERA_TOOL,
-                         tool_actions=("call",), perform_closed=True),
+                         perform_closed=True),
     # «спой хором инспектор гаджет» (rob_box_project#5542, слово Шифу 23.12): хор поёт ноты из библиотеки робота, а
     # не слова модели — заказ музыки по названию. Выступления нет: на «спой» модель сочиняла стишок под случайный бит.
     # Заказывает код: название стоит в реплике, а модель и в этой форме писала стишок вместо заказа (живой ход 23.12
@@ -5928,14 +5916,9 @@ def _creature_bidden(tokens: Sequence[str], spot: int) -> bool:
 
 
 def creature_form(creature: str) -> SingForm:
-    """Форма семьи ``creature`` для существа из реплики: в перечнях тула остаются оно и его вызовы
-    (:data:`CREATURE_CALLS`). Существо не названо или его нет в таблице — форма без перечней: тул ответит сам."""
-    form = SING_FORMS["creature"]
-    calls = CREATURE_CALLS.get(creature, ())
-    if not calls:
-        return form
-    return SingForm(closed_tools=form.closed_tools, needs_tool=form.needs_tool, tool_actions=form.tool_actions,
-                    tool_values=(("creature", (creature,)), ("call", calls)), perform_closed=form.perform_closed)
+    """Форма семьи ``creature`` для зверя из реплики: крик заказывает код (:mod:`rob_box_dialog.code_order`). Рядом
+    просят ещё что-то, и ход идёт модели — в перечне тула остаётся один этот зверь."""
+    return replace(SING_FORMS["creature"], code_args=(("creature", creature),), tool_values=(("creature", (creature,)),))
 
 
 def _asked_voice_family(text: str, head: str, over_music: bool = False) -> str:
@@ -6107,24 +6090,15 @@ def sing_kinds(route: str, text: str = "") -> Tuple[str, ...]:
     return (kind,) if kind in SING_PERFORM_KINDS else SING_PERFORM_KINDS
 
 
-def chimera_tool_schema(schema: Mapping[str, Any], form: SingForm) -> Dict[str, Any]:
-    """Схема ``chimera_perform`` на форме, которой он нужен (семья ``creature``): действие — ``tool_actions``
-    формы, существо и вызовы — ``tool_values``. Поля чужих действий уходят той же функцией, что сужает показ модели
-    (``chimera_offer.offered_schema``). Другие формы каталог не трогают.
-    """
-    if form.needs_tool != CHIMERA_TOOL or not form.tool_actions:
-        return dict(schema)
+def form_tool_schema(tool: str, schema: Mapping[str, Any], form: Optional[SingForm]) -> Mapping[str, Any]:
+    """Схема тула ``tool`` в форме хода: перечни полей, которые форма сузила (``SingForm.tool_values``), остальное — как
+    в каталоге. Одна функция и для показа модели, и для проверки её ответа."""
+    if form is None or form.needs_tool != tool or not form.tool_values:
+        return schema
     out = copy.deepcopy(dict(schema))
-    props = out.get("properties")
-    if not isinstance(props, dict) or "action" not in props:
-        return out
-    props["action"] = dict(props["action"])
-    props["action"]["enum"] = list(form.tool_actions)
     for name, values in form.tool_values:
-        _narrow_enum(props, name, values)
-    from rob_box_dialog.chimera_offer import offered_schema
-
-    return offered_schema(out, form.tool_actions)
+        _narrow_enum(out.get("properties") or {}, name, values)
+    return out
 
 
 def _narrow_enum(props: Dict[str, Any], name: str, values: Sequence[str]) -> None:
@@ -6135,28 +6109,6 @@ def _narrow_enum(props: Dict[str, Any], name: str, values: Sequence[str]) -> Non
     kept = [value for value in values if value in (offered or ())]
     if kept:
         props[name] = {**field, "enum": kept}
-
-
-def chimera_model_schema(schema: Mapping[str, Any], form: Optional["SingForm"] = None) -> Dict[str, Any]:
-    """Схема ``chimera_perform``, которую видит модель: enum формы, иначе enum каталога, поля только его.
-
-    Валидатор вне хода эту функцию не зовёт: он судит каталог как есть (#5152).
-    """
-    from rob_box_dialog.chimera_offer import offered_schema
-
-    narrowed = chimera_tool_schema(schema, form) if form is not None and form.tool_actions else dict(schema)
-    actions = ((narrowed.get("properties") or {}).get("action") or {}).get("enum") or ()
-    return offered_schema(narrowed, actions)
-
-
-def chimera_offer_description(actions: Sequence[str]) -> str:
-    """Описание ``chimera_perform`` из того же списка действий, что enum схемы.
-
-    Текст строит ``chimera_offer.perform_description``. Своей копии строк здесь нет (ADR-0148).
-    """
-    from rob_box_dialog.chimera_offer import perform_description
-
-    return perform_description(actions)
 
 
 def with_sing(schema: Mapping[str, Any], route: str, over_music: bool = False, text: str = "") -> Dict[str, Any]:
