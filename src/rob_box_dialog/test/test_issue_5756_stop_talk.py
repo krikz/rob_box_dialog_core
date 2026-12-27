@@ -633,10 +633,10 @@ def test_no_more_replies_at_one_stop_than_the_limit(monkeypatch):
 def test_turn_with_the_name_of_the_robot_at_a_stop_holds_the_route_too(monkeypatch):
     """С роботом на остановке заговорили по имени: это обычный ход, но маршрут его ждёт и слушает дальше."""
     async def main():
-        ports = Ports([route("кабинет 101", "кабинет 102"), words(PITCH), words("Полдень."), words(BYE),
+        ports = Ports([route("кабинет 101", "кабинет 102"), words(PITCH), words("Полтора."), words(BYE),
                        words(PITCH)])
         engine = await arrived(ports)
-        decision = hear(engine, "Робот, который час?")
+        decision = hear(engine, "Робот, сколько тебе лет?")
         usual = asyncio.ensure_future(engine.run(decision))
         await asyncio.sleep(0)
         taken = frame_of(engine)
@@ -651,7 +651,7 @@ def test_turn_with_the_name_of_the_robot_at_a_stop_holds_the_route_too(monkeypat
     decision, taken, gone, ports = asyncio.run(main())
     assert decision.source == VOICE and taken is None
     asked = ports.asked[2][0][-1]["content"].splitlines()[-1]
-    assert asked.startswith("который час? [маршрут идёт: "), "ход с вейком - без пометки ответа"
+    assert asked.startswith("сколько тебе лет? [маршрут идёт: "), "ход с вейком - без пометки ответа"
     assert gone == ["кабинет 101"]
     assert ("ask", note("Спасибо")) in ports.log
 

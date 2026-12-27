@@ -201,7 +201,7 @@ def test_n813_silence_noun_is_tier1_and_does_not_reach_the_form():
 def test_addressed_turn_asks_the_model_without_passed_and_resets_the_form():
     """Та же проверка формы, что раньше висела на n813: адресованная реплика без «тишины» зовёт модель без ``passed``."""
     ports = _FormPorts([Answer(Command(speech="Тишина так тишина."), "deepseek")])
-    _turn(ports, Addressed("какой сегодня день", VOICE))
+    _turn(ports, Addressed("какой сегодня праздник", VOICE))
     assert ports.forms == [ADDRESSED_TURN]
     assert cm.current_form() == Form(), "после хода форма не течёт в чужие вызовы"
 
@@ -279,7 +279,7 @@ def test_passed_insisted_after_the_bridge_retry_is_the_mumble_as_before():
     с #5115 та реплика до моста не доходит."""
     assert kn.PASSED_INSISTED in kn.PASSED
     ports = _FormPorts([Answer(Invalid(kn.VIOLATION_PASSED_ADDRESSED, "passed=not_addressed"), "deepseek", calls=2)])
-    agg = _turn(ports, Addressed("какой сегодня день", VOICE))
+    agg = _turn(ports, Addressed("какой сегодня праздник", VOICE))
     assert len(ports.said) == 1 and ports.said[0][0] in phrases.catalog()[kn.PASSED_ADDRESSED_PHRASE]
     assert ports.said[0][2] is None
     assert ports.stages[-1] == ("done", "finished", "passed") and (agg.stage, agg.status) == ("done", "finished")

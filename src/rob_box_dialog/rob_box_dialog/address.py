@@ -313,8 +313,11 @@ def _greeting_wake(decision: Addressed, greeting: Optional[SceneFrame]) -> Addre
 
 
 def _command(text: str, rest: str, wake_words: Sequence[str]) -> str:
-    """Запасной разбор Tier-1 (``Addressed.command``): слова после вейка, если перед ним было что-то ещё; иначе «»."""
+    """Запасной разбор Tier-1 (``Addressed.command``): слова после вейка, если перед ним было что-то ещё; иначе «».
+    Имя дважды подряд («…спросить: робокс, робокс, сколько времени») - один зов."""
     command = wake_command(text, wake_words)
+    after_second = strip_wake_word(command, wake_words)
+    command = after_second if command.endswith(after_second) else command
     return command if command and command != rest.strip(" ,.!?;:-–—") else ""
 
 

@@ -319,7 +319,7 @@ def test_words_said_on_the_road_are_not_written_to_the_next_stop(monkeypatch):
 
 def test_words_said_on_the_road_are_not_written_even_if_the_model_answers_at_the_stop(monkeypatch):
     """Спросили в дороге, модель ответила уже после приезда: сказано всё равно в дороге."""
-    question = "который час?"
+    question = "сколько тебе лет?"
 
     async def main():
         ports = Road(monkeypatch, [route("столовая"), words("Полдень."), words(PITCH)], far="столовая", slow=question)

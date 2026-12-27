@@ -5,6 +5,7 @@
 """
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 
@@ -273,11 +274,25 @@ def test_the_song_ordered_by_the_model_is_not_ordered_twice():
     assert [face.emotion if face else None for _stage, face in ports.stages].count("happy") == 1
 
 
+def test_the_time_beside_a_song_is_told_by_code_too():
+    """«Скажи, сколько времени» рядом с песней: обе просьбы исполняет код (``clock_ask``), модель не зовётся."""
+    class Clock(_Ports):
+        async def execute(self, actions, snapshot, turn_id):
+            results = await super().execute(actions, snapshot, turn_id)
+            return [replace(result, data={"formatted_time": "семнадцать пять"}) if result.tool == "get_current_time"
+                    else result for result in results]
+
+    ports = Clock()
+    done = _run(ports, "сыграй калинку и скажи сколько времени", route=f"{kn.PLAY_ROUTE}:named")
+    assert ports.order("ask", "get_current_time", "request_music") == ["get_current_time", "request_music"]
+    assert ports.said == ["Сейчас семнадцать пять.", SAID] and done.status == "finished"
+
+
 def test_what_was_read_for_the_words_is_not_owed_after_the_song():
-    """«Скажи, сколько времени» - время модель прочла и сказала; заказ песни без слов - не ответ без слов."""
+    """«Скажи, сколько времени в Токио» - время модель прочла и сказала; заказ песни без слов - не ответ без слов."""
     ports = _Ports(Answer(Command(actions=(ToolCall("get_current_time", {}),)), "deepseek"),
                    Answer(Command(speech="Сейчас пять вечера."), "deepseek"))
-    done = _run(ports, "сыграй калинку и скажи сколько времени", route=f"{kn.PLAY_ROUTE}:named")
+    done = _run(ports, "сыграй калинку и скажи сколько времени в токио", route=f"{kn.PLAY_ROUTE}:named")
     assert ports.order("ask", "get_current_time", "request_music") == [
         "ask", "get_current_time", "ask", "request_music"]
     assert ports.said == ["Сейчас пять вечера.", SAID] and done.status == "finished"

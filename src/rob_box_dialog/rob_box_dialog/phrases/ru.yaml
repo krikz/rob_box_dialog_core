@@ -225,6 +225,13 @@ publish.kept: ["Не публикую, ничего не отправлено."]
 local.rejected.needs_publish_confirmation: ["{question}"]
 # Поездка, которой человек не просил глаголом движения (knowledge.TRIP_ASK_TOOLS, trip_ask): робот предлагает её
 # и едет только после «да». {targets} - цели поездок по порядку («санузел, потом холл»).
+# «Который час?», «какое завтра число?» — ответ кодом по данным тула часов (``clock_ask``).
+clock.time: ["Сейчас {time}."]
+clock.today: ["Сегодня {weekday}, {date}."]
+clock.tomorrow: ["Завтра {weekday}, {date}."]
+clock.after_tomorrow: ["Послезавтра {weekday}, {date}."]
+clock.yesterday: ["Вчера {was} {weekday}, {date}."]
+clock.before_yesterday: ["Позавчера {was} {weekday}, {date}."]
 trip_ask.question: ["Поехать: {targets}? Скажи «да» — поеду."]
 trip_ask.declined: ["Хорошо, не еду."]
 # Маршрут по просьбе из чата Telegram (больше одной поездки, #3868): точки по порядку, под вопросом - кнопки.

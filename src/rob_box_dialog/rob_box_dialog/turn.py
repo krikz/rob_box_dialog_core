@@ -120,6 +120,8 @@ from rob_box_dialog.address import GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_T
 from rob_box_dialog.agents import agent_spec, allows_tier1, tools_for
 from rob_box_dialog.chimera_ask import chimera_order, chimera_voice
 from rob_box_dialog.choir_ask import choir_asked
+from rob_box_dialog.clock_ask import TOOL as CLOCK_TOOL
+from rob_box_dialog.clock_ask import clock_answer, clock_asked
 from rob_box_dialog.code_order import code_order
 from rob_box_dialog.command import (Command, Expression, Form, Goal, Invalid, Performance, Result, ToolCall,
                                     current_form, explain, fit_speech, loud_actions, plans_trip, turn_form)
@@ -170,6 +172,8 @@ TRIP_ASKED, TRIP_CONFIRMED, TRIP_DECLINED = "trip_ask:asked", "trip_ask:confirme
 CODE_ORDER = "code_order"
 #: ...и стопа маршрута, который ход понял сам (:func:`halt_by_words`).
 HALT_BY_WORDS = "halt_by_words"
+#: ...и ответа кода о времени и числе (:func:`answer_clock`).
+CLOCK_BY_CODE = "clock"
 #: Раздел снимка с исходами действий прошлых ходов (окно ``turn_log``: ``tool`` — структурой, не в тексте реплик).
 RECENT_ACTIONS = "recent_actions"
 #: Раздел снимка хода с фразой: фоновая фраза того же собеседника (``Backlog.recent_unaddressed``, §7.3).
@@ -1176,6 +1180,27 @@ async def answer_recognized(engine: "TurnEngine", turn: "_Turn", snap: SessionSn
     return True
 
 
+async def answer_clock(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
+    """«Который час?», «какое завтра число?» (``clock_ask``): тул часов зовёт код и говорит то, о чём спросили, 0
+    вызовов LLM. Вопрос после вейка посреди фразы - тоже он (как запасной разбор Tier-1). ``False`` - спросили не об
+    этом, часов у агента нет или они не ответили: ход идёт модели."""
+    asked = clock_asked(turn.text) or clock_asked(turn.command)
+    if asked is None or len(turn.heard) > 1 or CLOCK_TOOL not in tools_for(agent_spec(snap.agent), snap.owners):
+        return False
+    results = await engine._execute(turn, (ToolCall(CLOCK_TOOL),), snap)
+    if engine._stale(turn, CLOCK_BY_CODE):
+        return True
+    done = [result for result in results if result.status == "done"]
+    typed = snap.agent == kn.TEXT_CHANNEL_AGENT
+    said = clock_answer(asked, done[0].data, digits=typed) or query_answer(done) if done else None
+    if not said:
+        return False
+    turn.stage, turn.reason = "done", CLOCK_BY_CODE
+    engine._log.info(f"{LOG_MARK} часы: ответ кодом, LLM не зовётся turn={turn.turn_id}")
+    engine._say(turn, said)
+    return True
+
+
 def answer_listen_only(engine: "TurnEngine", turn: "_Turn") -> bool:
     """Голое «робот» подхватило из бэклога просьбу слушать и не встревать (марафон-2 n301: «ты просто слушай и не
     влезай»; ``words.asks_to_listen``): подхват адресован, молчать нельзя, но и отвечать по существу не о чем - код
@@ -1213,14 +1238,17 @@ def sing_label(form: Form) -> str:
 
 async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> None:
     """Ход к LLM (``TurnEngine._understand``), если его не проглотила тишина (:func:`hold_silence`) и на него не ответил
-    код (:func:`answer_listen_only`, :func:`answer_recognized`), — в форме команды хода (:func:`command_form`):
+    код (:func:`answer_listen_only`, :func:`answer_recognized`, :func:`answer_clock`), — в форме команды хода
+    (:func:`command_form`):
     схема и валидатор моста видят её на время вызовов LLM этого хода. Заказ, который форма собирает сама, исполняет код
     (:func:`order_by_code`); рядом с ним просят и сказать своё - сначала слова (:func:`words_then_song`). Идущий маршрут
     слушает человека до модели (:func:`skip_by_words`, :func:`halt_by_words`)."""
     if hold_silence(engine, turn) or answer_listen_only(engine, turn) or await answer_recognized(engine, turn, snap):
         return
     await skip_by_words(engine, turn, snap)
-    if await halt_by_words(engine, turn, snap) or await words_then_song(engine, turn, snap):
+    if await answer_clock(engine, turn, snap) or await halt_by_words(engine, turn, snap):
+        return
+    if await words_then_song(engine, turn, snap):
         return
     form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap),
                         trip_places(engine, turn), known_people(engine._ports), goal_running(engine))

@@ -368,13 +368,14 @@ def test_silence_keeps_the_ride_wordless():
 
 
 def test_words_along_the_way_do_not_get_between_a_question_and_its_answer():
-    """«Сколько времени?» по дороге: пока робот думает и отвечает, «ещё еду» не звучит; после ответа тишина - заново."""
+    """«Сколько тебе лет?» по дороге: пока робот думает и отвечает, «ещё еду» не звучит; после ответа тишина -
+    заново."""
     def slowly(engine, ports):
         ports.on_step = lambda name: setattr(ports, "thinks", 5.0)
 
     ports = drive([trip("столовая"), trip("холл")], {"столовая": 60, "холл": 2}, prepare=slowly,
-                  meanwhile=(18, "сколько времени?", {"speech": "Полпервого ночи."}))
-    asked, answered = 18, next(at for at, text in ports.said if text == "Полпервого ночи.")
+                  meanwhile=(18, "сколько тебе лет?", {"speech": "Полтора года."}))
+    asked, answered = 18, next(at for at, text in ports.said if text == "Полтора года.")
     assert answered >= asked + 5
     assert not [text for at, text in ports.said if asked <= at < answered]
     after = [at for at, _ in ports.said if at > answered]
