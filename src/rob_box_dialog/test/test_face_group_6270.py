@@ -165,6 +165,23 @@ def test_a_turn_or_an_approach_that_did_not_work_out_does_not_cancel_the_tour(ne
     assert places == [near, "столовая"] and last.endswith("Дальше не еду: холл.")
 
 
+def test_the_errand_of_the_stop_is_not_a_request_for_photos():
+    """«Посчитай их, покажи столовую» - поручение себе, а не «пришли их»: было «Не знаю, чьи снимки слать» гостям."""
+    errand = "повернись к гостям, посчитай их, покажи столовую"
+    ports = Ports([Answer(parse({"speech": "Идём!", "actions": [trip("столовая", errand)]}), "stub"),
+                   Answer(parse({"actions": [{"tool": "get_perception_context", "args": {}}]}), "stub"),
+                   words("Все здесь! Это столовая.")])
+
+    async def main():
+        engine = engine_for(ports)
+        await engine.run(Addressed("Робот, проведи гостей в столовую", VOICE))
+        await asyncio.wait_for(settle(engine), 10.0)
+
+    asyncio.run(main())
+    said = [row[1] for row in ports.log if row[0] == "say"]
+    assert "Все здесь! Это столовая." in said and not any("снимки" in text for text in said)
+
+
 # --- правило --------------------------------------------------------------------------------------------------------
 
 

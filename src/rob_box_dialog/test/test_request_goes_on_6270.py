@@ -165,6 +165,21 @@ def test_a_place_left_out_of_the_route_goes_on(heard, first, asked, then):
     assert all(kn.GOAL_MORE_FRESH.format(places="столовая") in note for note in notes(ports))
 
 
+def test_a_tour_of_the_floor_that_ended_with_the_meeting_goes_on():
+    """«Встреть гостей и проведи по этажу», а в команде одна поездка без поручения (сухой стенд 27.12.2026: 1 раз из 5): дальше -
+    остальные точки карты; маршрут по местам был - не добавляем."""
+    heard = "Робот, встреть гостей в холле и проведи по этажу"
+    ports = Ports([route(trip("холл")), route(trip("столовая"), trip("кухня"))])
+    ports.waypoints = lambda: ("столовая", "кухня", "холл")
+    run_turns(ports, (heard, VOICE))
+    assert went(ports) == ["холл", "столовая", "кухня"]
+    assert kn.GOAL_MORE_FRESH.format(places="столовая, кухня") in notes(ports)[0]
+    ports = Ports([route(trip("холл"), trip("столовая"))])
+    ports.waypoints = lambda: ("столовая", "кухня", "холл")
+    run_turns(ports, (heard, VOICE))
+    assert went(ports) == ["холл", "столовая"] and len(ports.asked) == 1
+
+
 def test_a_turn_to_people_that_did_not_work_out_does_not_end_the_request():
     """Доехал, а повернуться к людям не вышло (тесно) - просьба на этом не кончается."""
     ports = Ports([route(trip("холл"), {"tool": kn.FACE_GROUP_TOOL, "args": {}}), route(trip("столовая"))],
