@@ -39,6 +39,7 @@ from rob_box_dialog import waypoint_names
 from rob_box_dialog.cast import Role
 from rob_box_dialog.expression import shows
 from rob_box_dialog.face_scene import FIELDS as FACE_FIELDS, FaceScene, problem as face_problem
+from rob_box_dialog.place_words import says_it_goes
 from rob_box_dialog.words import (approach_promised, done_claims, going_claims, has_form, music_promises,
                                   search_promises, voice_promises)
 
@@ -277,6 +278,10 @@ class Form:
     #: ответе на остановке без имени робота - ``VIOLATION_OFF_ROUTE``, в продолжении просьбы, что сама перечислила
     #: места, - ``VIOLATION_UNASKED_PLACE``. Не в ``FORM_FIELDS``.
     elsewhere: str = kn.VIOLATION_UNKNOWN_WAYPOINT
+    #: Куда робот едет или поедет сам: место идущей поездки, а стоит - следующее место маршрута (``turn.heading_now``).
+    #: «Еду в холл» - правда о нём, а о другом месте - только с поездкой в команде (:func:`_goes_elsewhere`). Пусто - не
+    #: едет или не знаем. Не в ``FORM_FIELDS``.
+    heading: Tuple[str, ...] = ()
     #: Имена и клички знакомых лиц (порт хода ``people``: тема ``/perception/people/names``, rob_box_project#6159):
     #: поиск или подъезд по имени не из них - нарушение ``VIOLATION_UNKNOWN_PERSON`` (:func:`_check_people`). ``None`` -
     #: имён не знаем: не сверяются. Не в ``FORM_FIELDS``.
@@ -1488,6 +1493,16 @@ def unkept_going_claims(cmd: Command, driving: bool = False) -> Tuple[str, ...]:
     return tuple(kind for kind in going_claims(cmd.speech or "") if not called & set(kn.GOING_CLAIMS[kind].tools))
 
 
+def _goes_elsewhere(cmd: Command, form: Form) -> Tuple[str, ...]:
+    """Места, куда речь обещает ехать (``place_words.says_it_goes``), а робот едет в другое (``Form.heading``), и поездки
+    в команде нет. Сухой стенд 27.12.2026: робота попросили подождать, потом - «поезжай лучше сразу в холл»; «Хорошо,
+    тогда еду сразу в холл.» - и через минуту поехал в столовую, по старому маршруту."""
+    if not form.heading or {a.tool for a in cmd.actions} & set(kn.GOING_CLAIMS["motion"].tools):
+        return ()
+    promised = says_it_goes(cmd.speech or "", form.waypoints or ())
+    return () if set(promised) & set(form.heading) else promised
+
+
 def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form = Form()) -> None:
     """Речь говорит о действии («Готово, хил-окно удалена.», «сохранил точку», «поехал», «говорю медленнее»,
     «пришлю снимки»), а тула,
@@ -1502,6 +1517,10 @@ def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form 
                    kn.GOING_CLAIMS["motion"].tools)
     if _speech_is_dropped(cmd, agent):
         return
+    elsewhere = _goes_elsewhere(cmd, form)
+    if elsewhere:
+        raise _Bad(kn.VIOLATION_DONE_CLAIM, f"speech обещает ехать: {', '.join(elsewhere)}, а едешь ты: "
+                   f"{', '.join(form.heading)}, и поездки в команде нет", kn.GOING_CLAIMS["motion"].tools)
     # план вереницы звучит до шагов: «удалил» в нём - неправда, даже если тул в команде есть (ADR-0165 §3, §9.1);
     # план одной поездки - так же: «Приехал в деканат.» до поездки - неправда (rob_box_project#5789)
     chain = action_chain.runs_as_chain(cmd.actions) or plans_trip(cmd)
