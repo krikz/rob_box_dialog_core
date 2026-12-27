@@ -156,7 +156,7 @@ from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks
 from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, catalogs_asked,
                                        find_named, item_slice, library_asked, map_item_tools, music_asked,
                                        needs_words, report_named, robot_asked, show_asked, speech_asked, stop_slice,
-                                       voice_asked, voice_named)
+                                       tour_asked, voice_asked, voice_named)
 from rob_box_dialog.turn_log import (PERFORM_STARTED, SPEECH_OVER, SPEECH_SOUNDING, SPEECH_WAITING, TOOL, USER,
                                      TurnAggregate, TurnLog, clip_sounding, note_started, pending_fillers,
                                      performing_kind, phrase_label, results_of, speaker_label, speech_state)
@@ -2273,12 +2273,19 @@ def carried_groups(called: Sequence[str]) -> Tuple[str, ...]:
     return (kn.FACES_GROUP,) if set(called) & set(kn.TOOL_GROUPS[kn.FACES_GROUP].tools) else ()
 
 
+def asked_by_person(turn: "_Turn") -> str:
+    """Слова человека в реплике хода; ход начал код (``knowledge.CODE_NOTE_SOURCES``) - ``""``. Поручение себе «посчитай их,
+    покажи столовую» читалось как «пришли их»: гид молча терял данные камеры и отвечал гостям «Не знаю, чьи снимки слать»
+    (сухой стенд 27.12.2026)."""
+    return "" if turn.source in kn.CODE_NOTE_SOURCES else turn.text
+
+
 def their_photos(engine: "TurnEngine", log: Any, turn: "_Turn", cmd: Command) -> Command:
     """«Пришли их» без id - ``person_photo`` последней группы (:mod:`face_group`, #4505).
 
     Слова модели не звучат. «Отправил» скажет бот после ``send_photo``.
     Группы нет - честная фраза, не обещание."""
-    fresh, done = face_group.with_their_photos(turn.text, cmd, engine._faces.for_source(turn.source), turn.acted)
+    fresh, done = face_group.with_their_photos(asked_by_person(turn), cmd, engine._faces.for_source(turn.source), turn.acted)
     if done:
         log.info(f"{LOG_MARK} «их» без id ({done}): слова модели не звучат, "
                  f"{[a.tool for a in fresh.actions]} turn={turn.turn_id}")
@@ -2573,7 +2580,7 @@ def query_more(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionResult
 def returns_to_model(turn: _Turn, last: bool, results: Sequence[ActionResult]) -> bool:
     """Исходы команды уходят модели следующей итерацией хода: данные ``query`` (``face_group.returns_to_model``) и
     подъезд к человеку в ходе остановки маршрута (``stop_move.returns``, rob_box_project#6035)."""
-    return face_group.returns_to_model(turn.text, last, results) or stop_move.returns(turn.source, last, results)
+    return face_group.returns_to_model(asked_by_person(turn), last, results) or stop_move.returns(turn.source, last, results)
 
 
 def results_to_model(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionResult],
@@ -4631,10 +4638,14 @@ def request_goes_on(engine: "TurnEngine", chain_run: ChainRun, chain: "action_ch
 
 def left_out(engine: "TurnEngine", chain_run: ChainRun, chain: "action_chain.Chain") -> Tuple[str, ...]:
     """Места, которые просьба назвала, а маршрут объехал не все. «Встреть гостей в холле и проводи их в столовую» - 2 команды
-    из 24 только со встречей, без поручения по приезде: просьба на этом и кончалась (сухой стенд 27.12.2026). Место одно
-    или его просили пропустить - ``()``."""
-    named = named_places(slice_text(chain_run.turn), known_waypoints(engine._ports) or ())
+    из 24 только со встречей, без поручения по приезде: просьба на этом и кончалась (сухой стенд 27.12.2026). Просили
+    провести по этажу (``tools_view.tour_asked``), а маршрут был в одно место - остальные точки карты. Место одно или его
+    просили пропустить - ``()``."""
+    said, known = slice_text(chain_run.turn), known_waypoints(engine._ports) or ()
     been = {*action_chain.places(chain.steps), *chain_run.skipped, *chain_run.visited}
+    if tour_asked(said) and len(set(action_chain.places(chain.steps))) < 2:
+        return tuple(place for place in known if place not in been)[:kn.GOAL_MORE_FRESH_MAX]
+    named = named_places(said, known)
     return tuple(place for place in named if place not in been) if len(named) > 1 else ()
 
 

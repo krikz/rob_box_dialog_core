@@ -273,9 +273,35 @@ def motion_named(text: str) -> bool:
     said = text or ""
     if has_word(said, kn.MOTION_VERB_STEMS) or has_form(said, _MOTION_FINITE_FORMS) or motion_led(said):
         return True
-    if infinitive_asked(said):
+    if infinitive_asked(said) or escort_asked(said):
         return True
     return turn_asked(said) and not has_word(said, kn.MOTION_EYES_STEMS)
+
+
+def escort_asked(text: str) -> bool:
+    """Просят ли проводить людей (``knowledge.ESCORT_FORMS``): «проведи гостей в столовую», «отведи их в холл», «проведи по
+    этажу». Кого ведут - сразу за глаголом: «проведи опрос среди гостей» и «проведи у нас урок» - не об езде."""
+    words = name_tokens(text or "")
+    return any(word in kn.ESCORT_FORMS and _escorted(words[at + 1:]) for at, word in enumerate(words))
+
+
+def _escorted(rest: Sequence[str]) -> bool:
+    """За глаголом - люди («их, пожалуйста, в холл») или место, по которому ведут («по этажу»)."""
+    near = rest[:kn.ESCORT_REACH]
+    stop = next((n for n, word in enumerate(near) if word in kn.ESCORT_STOPS), len(near))
+    return _through(rest[stop:]) or bool(set(near[:stop]) & set(kn.ESCORTED))
+
+
+def _through(rest: Sequence[str]) -> bool:
+    return tuple(rest[:1]) == ("по",) and bool(set(rest[1:2]) & set(kn.ESCORT_THROUGH))
+
+
+def tour_asked(text: str) -> bool:
+    """Просят ли показать этаж, не называя мест: «проведи гостей по этажу», «проведи нам экскурсию»."""
+    words = name_tokens(text or "")
+    if not any(word in kn.ESCORT_FORMS for word in words):
+        return False
+    return any(_through(words[at:]) for at in range(len(words))) or any(word.startswith("экскурси") for word in words)
 
 
 def infinitive_asked(text: str) -> bool:
