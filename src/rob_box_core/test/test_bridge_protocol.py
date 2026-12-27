@@ -16,7 +16,7 @@
 
   4. ``STREAMS`` консистентен между topic_id и ui_name (биекция).
 
-  5. ``MODES`` / ``FLOORS`` совпадают с Enum.
+  5. ``FLOORS`` совпадают с Enum; режимов аватара в протоколе нет (0.7.326).
 
 Запуск:
     cd src/rob_box_core && PYTHONPATH=. python3 -m pytest \\
@@ -37,13 +37,11 @@ from rob_box_core.bridge_protocol import (
     EVENTS,
     FLOORS,
     FrameTypeId,
-    MODES,
     STREAMS,
     VOICE_PIPELINE_DEFAULT_LANGUAGE,
     VOICE_WIRE_MODES,
     VoicePresetsError,
     Floor,
-    Mode,
     client_dispatched_commands,
     deprecated_commands,
     get_command,
@@ -138,11 +136,6 @@ class TestCommandsBasics:
         имя. Это было названо неверно ещё на этапе постановки задачи:
         канон — ``avatar_*`` (ADR-0080 §1.2), а ``supervisor_*`` остаётся
         рабочим legacy-алиасом. Инвертировано вместе с фиксом бага."""
-        assert get_command("avatar_set_mode") is not None
-        assert get_command("avatar_set_mode").server_dispatched
-        assert get_command("supervisor_set_mode") is not None
-        assert get_command("supervisor_set_mode").server_dispatched
-        # И симметрично для floor:
         assert get_command("avatar_acquire_floor") is not None
         assert get_command("avatar_acquire_floor").server_dispatched
         assert get_command("supervisor_acquire_floor") is not None
@@ -248,32 +241,20 @@ class TestStreams:
         assert get_stream("person_detections").topic_id == 0x1301
 
 
-# --- 3. Modes & Floors: Enum matches tuple ---------------------------------
+# --- 3. Floors: Enum matches tuple -----------------------------------------
 
 
-class TestModesAndFloors:
-    def test_modes_matches_enum(self):
-        assert set(MODES) == {m.value for m in Mode}
-
+class TestFloors:
     def test_floors_matches_enum(self):
         assert set(FLOORS) == {f.value for f in Floor}
-
-    def test_mode_values(self):
-        # Голосвание карточки: «avatar_*» (домен «аватар»). Канонические
-        # имена режимов из ADR-0028 §4.1.
-        assert "off" in MODES
-        assert "telegram_active" in MODES
-        assert "avatar_present" in MODES
-        assert "mixed" in MODES
-        assert "teleop_only" in MODES
-        assert "voice_only" in MODES
 
     def test_floor_values(self):
         assert FLOORS == ("teleop", "voice")
 
-    def test_modes_have_supervisor_commands(self):
-        """Каждый режим (кроме off) имеет supervisor_set_mode cmd."""
-        assert get_command("supervisor_set_mode") is not None
+    def test_there_is_no_mode_to_ask_for(self):
+        """Режимов аватара нет: шлем берёт руль, а не режим. Старый кадр 0x30 - неизвестный."""
+        assert get_command("avatar_set_mode") is None and get_command("supervisor_set_mode") is None
+        assert 0x30 not in vars(FrameTypeId).values()
 
 
 # --- 4. Errors: no duplicates, RATE_LIMIT marked unimplemented ------------
@@ -327,7 +308,6 @@ class TestErrors:
             "TOPIC_UNKNOWN",
             "PROTOCOL_VERSION",
             "FLOOR_HELD",
-            "MODE_CONFLICT",
             "INTERNAL",
         ):
             assert is_known_error(code), f"{code} должен быть в ERRORS"
@@ -545,9 +525,6 @@ class TestFrameTypes:
     def test_error_frame(self):
         assert FrameTypeId.ERROR == 0xFF
 
-    def test_supervisor_set_mode(self):
-        assert FrameTypeId.SET_MODE == 0x30
-
     def test_supervisor_acquire_floor(self):
         assert FrameTypeId.ACQUIRE_FLOOR == 0x31
 
@@ -586,7 +563,6 @@ class TestCatalogDrivenChecks:
 
     def test_supervisor_commands_require_v2(self):
         for cmd_name in (
-            "supervisor_set_mode",
             "supervisor_acquire_floor",
             "supervisor_release_floor",
             "supervisor_get_state",
