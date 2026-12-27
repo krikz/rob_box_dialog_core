@@ -223,40 +223,42 @@ def test_what_the_robot_would_do_at_the_place_is_skipped_with_it():
 # --- остальные правки - новой командой -----------------------------------------------------------------------------
 
 
-def verdict_at_a_stop(answer, text):
-    """Нарушения ответа модели на слова без имени робота в первом кабинете, впереди - 102 и холл; тулы того хода."""
+def reply_at_a_stop(monkeypatch, answer, text):
+    """Слова без имени робота в первом кабинете, впереди - 102 и холл: нарушения ответа модели, тулы того хода и куда
+    робот поехал потом."""
     class Judged(Checked, Road):
         pass
 
     async def main():
-        ports = Judged([route("кабинет 101", "кабинет 102", "холл", brief=BRIEF), words(PITCH), answer])
+        plan = Answer(parse({"speech": PLAN, "actions": [
+            trip("кабинет 101", BRIEF), trip("кабинет 102"), trip("холл")]}), "stub")
+        ports = Judged([plan, words(PITCH), answer])
         engine = await at_the_stop(ports)
-        turn = asyncio.ensure_future(engine.run(Addressed(text, STOP_REPLY)))
-        assert await until(lambda: len(ports.judged) == 3)
-        await engine.run(Addressed("Робот, стоп", VOICE))
-        await turn
-        await asyncio.wait_for(settle(engine), 2.0)
+        nobody_else(monkeypatch)
+        await engine.run(Addressed(text, STOP_REPLY))
+        await drive_on(ports, engine)
         return ports
 
     ports = asyncio.run(main())
-    return ports.judged[2], ports.asked[2][1]
+    return ports.judged[2], ports.asked[2][1], gone(ports)[1:]
 
 
-def test_order_is_changed_at_a_stop_without_the_name_of_the_robot():
-    judged, tools = verdict_at_a_stop(route("холл", "кабинет 102"), "Давайте сначала в холл, а потом остальное")
-    assert judged == [] and TRIP in tools
+def test_order_is_changed_at_a_stop_without_the_name_of_the_robot(monkeypatch):
+    judged, tools, then = reply_at_a_stop(monkeypatch, route("холл", "кабинет 102"),
+                                          "Давайте сначала в холл, а потом остальное")
+    assert judged == [] and TRIP in tools and then == ["холл", "кабинет 102"]
 
 
-def test_new_place_is_not_named_without_the_name_of_the_robot():
+def test_new_place_is_not_named_without_the_name_of_the_robot(monkeypatch):
     """Фраза без имени могла быть и не роботу: в место не из маршрута он поедет, когда его позовут."""
-    judged, _ = verdict_at_a_stop(route("склад"), "Поезжай лучше на склад, там чай пьют")
-    assert judged == [kn.VIOLATION_OFF_ROUTE]
+    judged, _, then = reply_at_a_stop(monkeypatch, route("склад"), "Поезжай лучше на склад, там чай пьют")
+    assert judged == [kn.VIOLATION_OFF_ROUTE] and then == ["кабинет 102", "холл"]
     assert "по имени" in HINTS[kn.VIOLATION_OFF_ROUTE] and "по имени" in kn.ROUTE_AMEND_HERE_NOTE
 
 
-def test_talk_at_a_stop_has_no_trips_in_the_tools():
-    _, tools = verdict_at_a_stop(words("Свежая, сегодняшняя."), "А газета свежая?")
-    assert TRIP not in tools and kn.STOP_TOOL in tools
+def test_talk_at_a_stop_has_no_trips_in_the_tools(monkeypatch):
+    _, tools, then = reply_at_a_stop(monkeypatch, words("Свежая, сегодняшняя."), "А газета свежая?")
+    assert TRIP not in tools and kn.STOP_TOOL in tools and then == ["кабинет 102", "холл"]
 
 
 # --- цель ------------------------------------------------------------------------------------------------------------
