@@ -1,14 +1,12 @@
-"""Tests for the harness-side ``DeepSeekProvider`` / ``MiMoProvider``.
+"""Tests for the harness-side ``DeepSeekProvider``.
 
-The tests focus on what the harness wrappers ADD on top of the
-upstream ``rob_box_llm.providers.deepseek.DeepSeekProvider`` /
-``MiMoProvider``:
+The tests focus on what the harness wrapper ADDS on top of the
+upstream ``rob_box_llm.providers.deepseek.DeepSeekProvider``:
 
-* env-based authentication (``DEEPSEEK_API_KEY`` / ``MIMO_API_KEY``
-  env vars, ``ConfigError`` on missing key),
-* the public surface (``HarnessDeepSeekProvider`` /
-  ``HarnessMiMoProvider``, ``build_deepseek_provider`` /
-  ``build_mimo_provider`` factories, ``RetryPolicy``),
+* env-based authentication (``DEEPSEEK_API_KEY`` env var,
+  ``ConfigError`` on missing key),
+* the public surface (``HarnessDeepSeekProvider``,
+  ``build_deepseek_provider`` factory, ``RetryPolicy``),
 * ``chat(messages, **kwargs)`` convenience wrapper,
 * retry-with-exponential-backoff on transient errors,
 * ``aclose()`` idempotency.
@@ -40,12 +38,6 @@ from rob_box_harness.providers.deepseek import (
     HarnessDeepSeekProvider,
     RetryPolicy,
     build_deepseek_provider,
-)
-from rob_box_harness.providers.mimo import (
-    MIMO_API_KEY_ENV,
-    MimoProvider,
-    HarnessMiMoProvider,
-    build_mimo_provider,
 )
 
 from rob_box_llm.errors import RateLimitError, TimeoutError
@@ -125,12 +117,6 @@ def deepseek_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(DEEPSEEK_API_KEY_ENV, "test-deepseek-key-123")
 
 
-@pytest.fixture
-def mimo_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Set MIMO_API_KEY in the environment for the duration of the test."""
-    monkeypatch.setenv(MIMO_API_KEY_ENV, "test-mimo-key-456")
-
-
 # ---------------------------------------------------------------------------
 # Auth / construction
 # ---------------------------------------------------------------------------
@@ -185,36 +171,6 @@ def test_build_deepseek_provider_factory(deepseek_env: None) -> None:
     """``build_deepseek_provider()`` returns a configured instance."""
     provider = build_deepseek_provider()
     assert provider.name == "deepseek"
-
-
-# ---------------------------------------------------------------------------
-# MiMo provider
-# ---------------------------------------------------------------------------
-
-
-def test_mimo_provider_requires_api_key_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Missing MIMO_API_KEY must raise ConfigError."""
-    monkeypatch.delenv(MIMO_API_KEY_ENV, raising=False)
-    with pytest.raises(ConfigError) as exc_info:
-        HarnessMiMoProvider(api_key=None)
-    assert MIMO_API_KEY_ENV in str(exc_info.value)
-
-
-def test_mimo_provider_name_is_mimo(mimo_env: None) -> None:
-    """MiMo provider's harness name must be ``"mimo"``."""
-    provider = HarnessMiMoProvider()
-    assert provider.name == "mimo"
-
-
-def test_mimo_alias_resolves(mimo_env: None) -> None:
-    """``MimoProvider`` is an alias for :class:`HarnessMiMoProvider`."""
-    assert MimoProvider is HarnessMiMoProvider
-
-
-def test_build_mimo_provider_factory(mimo_env: None) -> None:
-    """``build_mimo_provider()`` returns a configured instance."""
-    provider = build_mimo_provider()
-    assert provider.name == "mimo"
 
 
 # ---------------------------------------------------------------------------

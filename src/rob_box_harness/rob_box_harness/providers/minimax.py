@@ -374,12 +374,7 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
 
     @property
     def capabilities(self) -> ProviderCapabilities:
-        """Forward to the upstream provider.
-
-        The upstream ``MiniMaxProvider`` exposes text + streaming +
-        tools + image_input. ``streaming_tools`` is intentionally
-        ``False`` — see the class docstring of the upstream provider.
-        """
+        """Что умеет провайдер, спрашивают у него самого (``rob_box_llm.providers.minimax``)."""
         return self._inner.capabilities
 
     def capabilities_for(self, model: str | None) -> ProviderCapabilities:

@@ -1,30 +1,8 @@
-"""``ToolRegistry`` — the dialogue tools the LLM is offered.
+"""``ToolRegistry`` — тулы, которые видит модель: вид на каталог :mod:`rob_box_core.tool_catalog`, без ROS.
 
-This module is the harness-side **view** of the tool catalog. It stays
-intentionally pure Python — no ``rclpy``, no ``openai-agents``, no ROS2
-transport — so the catalog is unit-testable without a ROS2 runtime, which
-is why it exists as a separate layer at all.
-
-What changed
-------------
-The specs used to be *hand-written here*, in parallel with the ``MCPTool``
-classes in ``rob_box_mcp_tools`` that actually implement ``execute()``. Two
-declarations of the same contract drifted, badly and silently:
-
-* ``navigate_to_waypoint`` advertised ``name`` while ``execute()`` took
-  ``waypoint`` — every LLM-driven waypoint navigation failed validation.
-* ``move_direction`` advertised ``duration`` against a ``distance``
-  parameter — ``TypeError`` on every call that used it.
-* 13 tools registered by ``mcp_server`` were missing here entirely, so the
-  LLM could not call them at all (``stop_navigation``, the
-  whole mapping FSM, ``set_volume``/``set_pitch``/``set_speed``, …).
-* 29 of 38 shared descriptions had decayed into one-line stubs
-  (``play_sound``: 782 characters of guidance reduced to 40).
-
-Specs are now derived from :mod:`rob_box_core.tool_catalog`, which is
-generated from the tool classes by ``tools/gen_tool_catalog.py`` and kept
-honest by ``test_tool_catalog_is_current``. Adding a tool means writing one
-``MCPTool`` subclass and regenerating — there is no second list to update.
+Своих описаний и схем здесь нет и быть не должно: два списка уже расходились. Модели ``navigate_to_waypoint`` обещал
+параметр ``name``, а исполнитель ждал ``waypoint`` — ни одна её поездка не проходила проверку; 13 тулов робота модель
+не видела вовсе.
 """
 
 from __future__ import annotations

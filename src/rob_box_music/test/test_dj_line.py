@@ -123,11 +123,6 @@ def test_the_name_itself_is_still_only_a_placeholder(text):
     assert err.value.reason == "name"
 
 
-def test_asking_about_a_track_is_not_asking_about_star_trek():
-    assert not dl.mentions("Star Trek", "когда будет другой трек", latin)
-    assert dl.mentions("Star Trek", "когда будет стар трек", latin)
-
-
 def test_prompt_does_not_offer_a_theme_too_long_to_substitute():
     """Подстановки длинной темы нет, а промпт её предлагал: фраза модели с ``{theme}`` отвергалась."""
     _system, user = dl.prompt(dl.LineFacts(1, 4, "мегасет для игроков из мелодий разных игр", None, 4))
@@ -149,11 +144,6 @@ def test_prompt_shows_facts_and_forbids_writing_them():
     assert "«Тетрис»" in user and "подъём" in user and "{total} = 4" in user
 
 
-def test_mentions_uses_validator_name_key():
-    assert dl.mentions("Марио", "когда будет марио?") and dl.mentions("Аладдин", "где аладдина треки")
-    assert not dl.mentions("Super Mario Bros", "супер, где тетрис?")
-
-
 SET = {"track_no": 2, "tracks": 4, "melody": "Тетрис", "next_melodies": ["Аладдин", "Контра"], "not_found": ["Марио"]}
 
 
@@ -163,30 +153,10 @@ def test_now_playing_text_is_built_from_facts():
     assert "свой мотив" in dl.now_playing_text({"track_no": 1, "tracks": 4, "melody": ""})
 
 
-def test_when_text_answers_only_from_facts():
-    assert dl.when_text(SET, "контру") == "«Контра» по плану через 2 трека — трек 4."
-    assert dl.when_text(SET, "марио").startswith("«Марио» в библиотеке мелодий не нашлось")
-    assert dl.when_text(SET, "тетрис").startswith("«Тетрис» играет прямо сейчас — трек 2 из 4")
-    assert dl.when_text(SET, "зельда") is None
-
-
-def test_when_text_on_last_track_of_two_track_set():
+def test_now_playing_text_on_the_last_track():
     last = {"theme": "Марио, Тетрис", "track_no": 2, "tracks": 2, "melody": "Марио Ворлд",
             "played": [[1, "Тетрис"]], "next_melodies": [], "not_found": []}
-    expected = "«Тетрис» уже был — трек 1. «Тетрис» в этом сете больше не будет по плану — это последний трек сета."
-    assert dl.when_text(last, "тетрис") == expected
-    assert dl.when_text(last, "марио").startswith("«Марио Ворлд» играет прямо сейчас — трек 2 из 2")
     assert dl.now_playing_text(last) == "Сейчас играет «Марио Ворлд». Это последний трек сета."
-
-
-def test_when_text_next_only_when_next_track_is_composed_with_it():
-    first = {"theme": "Марио, Тетрис", "track_no": 1, "tracks": 2, "melody": "Тетрис", "played": [],
-             "next_melodies": ["Марио Ворлд"], "next_known": False}
-    assert dl.when_text(first, "марио") == "«Марио Ворлд» по плану через 1 трек — трек 2."
-    assert dl.when_text({**first, "next_known": True}, "марио") == "«Марио Ворлд» будет следующим — трек 2."
-    # тема названа, а в оставшихся треках этого нет — «больше не будет», не выдумка
-    assert dl.when_text({**first, "next_melodies": []}, "марио") == ("«Марио» в этом сете больше не будет по плану — "
-                                                                     "до конца сета 1 трек.")
 
 
 def test_mojibake_hook_name_is_not_substituted():

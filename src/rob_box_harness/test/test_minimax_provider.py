@@ -39,7 +39,7 @@ from openai import (
     AsyncOpenAI,
 )
 
-from rob_box_harness.config import HarnessConfig, LLMConfig
+from rob_box_harness.config import LLMConfig
 from rob_box_harness.errors import ConfigError
 from rob_box_harness.providers.minimax import (
     DEFAULT_BASE_URL,
@@ -355,52 +355,18 @@ def test_explicit_api_key_wins_over_env(monkeypatch: pytest.MonkeyPatch) -> None
 # ---------------------------------------------------------------------------
 
 
-def test_build_from_config_with_env_secret() -> None:
-    """The factory resolves the API key from the env map (no inline.
-    literal) and threads ``model`` / ``timeout_s`` through."""
-    cfg = HarnessConfig.from_dict(
-        {
-            "harness": {"kind": "echo"},
-            "llm": {
-                "provider": "minimax",
-                "model": "MiniMax-M3",
-                "timeout_s": 12,
-                "api_key": "${MINIMAX_API_KEY}",
-            },
-        },
-        secrets={"MINIMAX_API_KEY": "sk-test"},
-    )
-    p = build_minimax_provider(cfg.llm)
+def test_build_from_config() -> None:
+    """The factory takes the key, ``model`` and ``timeout_s`` from the config."""
+    cfg = LLMConfig(provider="minimax", model="MiniMax-M3", timeout_s=12, api_key="sk-test")
+    p = build_minimax_provider(cfg)
     assert p.name == "minimax"
     assert isinstance(p, MiniMaxProvider)
 
 
 def test_build_from_config_with_explicit_env_argument(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The ``env=`` kwarg of ``build_minimax_provider`` overrides the.
-    OS env so tests can isolate the environment without monkey-patching.
-
-    ``HarnessConfig.from_dict`` resolves ``${MINIMAX_API_KEY}`` from
-    the explicit ``secrets=`` map (or ``os.environ`` fallback).
-    ``build_minimax_provider`` then re-resolves the key via the
-    ``env=`` kwarg, which lets a test inject a different key without
-    touching the OS env.
-    """
-    # Pass ``secrets={"MINIMAX_API_KEY": "sk-from-config"}`` so
-    # HarnessConfig is happy, then override with the factory's
-    # ``env=`` map to prove the kwarg takes precedence.
-    cfg = HarnessConfig.from_dict(
-        {
-            "harness": {"kind": "echo"},
-            "llm": {
-                "provider": "minimax",
-                "api_key": "${MINIMAX_API_KEY}",
-            },
-        },
-        secrets={"MINIMAX_API_KEY": "sk-from-config"},
-    )
-    p = build_minimax_provider(
-        cfg.llm, env={"MINIMAX_API_KEY": "sk-from-arg"}
-    )
+    """The ``env=`` kwarg lets a test inject a key without touching the OS env."""
+    monkeypatch.delenv(MINIMAX_API_KEY_ENV, raising=False)
+    p = build_minimax_provider(LLMConfig(provider="minimax"), env={"MINIMAX_API_KEY": "sk-from-arg"})
     assert p.name == "minimax"
 
 

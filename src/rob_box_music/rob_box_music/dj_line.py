@@ -253,13 +253,6 @@ def _check_literal(literal: str, facts: LineFacts, fold: Fold) -> None:
             raise LineInvalid("name", f"название буквами ({key}…) — только подстановкой {{hook}}/{{theme}}")
 
 
-def mentions(name: str, text: str, fold: Fold = plain_fold) -> bool:
-    """Называет ли ``text`` мелодию ``name`` (тот же ключ, что у валидатора: начало значимого слова, падеж не
-    важен) — «когда будет Марио?» против «Super Mario Bros» и «Марио»."""
-    words = _spoken(text, fold)
-    return any(w.startswith(key) for key in _name_keys([name], fold) for w in words)
-
-
 def tracks_word(n: int) -> str:
     """«трек/трека/треков» к числу ``n``."""
     return plural(n, "трек", "трека", "треков")
@@ -302,64 +295,6 @@ def now_playing_text(facts: Mapping[str, Any]) -> str:
     return " ".join(parts)
 
 
-def _ahead_text(facts: Mapping[str, Any], asked: str, fold: Fold) -> Optional[str]:
-    """X в оставшихся треках: ``next_melodies[i]`` — трек N+1+i; «следующим» — только когда трек N+1 уже
-    скомпонован (``next_known``) и его мелодия — X."""
-    no = int(facts.get("track_no") or 0)
-    for i, name in enumerate(facts.get("next_melodies") or (), start=1):
-        if name and mentions(name, asked, fold):
-            if i == 1 and facts.get("next_known"):
-                return f"«{name}» будет следующим — трек {no + 1}."
-            return f"«{name}» по плану через {i} {tracks_word(i)} — трек {no + i}."
-    return None
-
-
-_THEME_SPLIT = re.compile(r"[,;:/+()\n—–]|\s-\s|\b(?:и|and)\b", re.IGNORECASE)
-
-
-def _theme_names(theme: str) -> Tuple[str, ...]:
-    return tuple(p.strip() for p in _THEME_SPLIT.split(theme or "") if p and p.strip())
-
-
-def _not_ahead_text(facts: Mapping[str, Any], name: str) -> str:
-    no, total = int(facts.get("track_no") or 0), int(facts.get("tracks") or 0)
-    left = total - no
-    tail = "это последний трек сета" if left <= 0 else f"до конца сета {left} {tracks_word(left)}"
-    return f"«{name}» в этом сете больше не будет по плану — {tail}."
-
-
-def when_text(facts: Mapping[str, Any], asked: str, fold: Fold = plain_fold) -> Optional[str]:
-    """«Когда будет / где X» по фактам сета (06.10: «Тетрис будет следующим» на последнем треке, а Тетрис уже был):
-
-    * X играет — «играет прямо сейчас»;
-    * X уже звучал в этом сете — «уже был, трек K» (и когда будет ещё, если будет);
-    * X в оставшихся треках — «следующим» (трек N+1 скомпонован с X) или «по плану через i»;
-    * X — часть темы без мелодий — «не нашлось в библиотеке»;
-    * X — часть темы, а в оставшихся треках его нет (или сет кончается) — «больше не будет».
-
-    X не совпал ни с одним фактом и ни с одной частью темы — ``None`` (вопрос уходит LLM)."""
-    melody = facts.get("melody")
-    if melody and mentions(melody, asked, fold):
-        return f"«{melody}» играет прямо сейчас — трек {facts.get('track_no')} из {facts.get('tracks')}."
-    played = [(n, t) for n, t in facts.get("played") or () if t and mentions(t, asked, fold)]
-    ahead = _ahead_text(facts, asked, fold)
-    if played:
-        no, title = played[-1]
-        return " ".join([f"«{title}» уже был — трек {no}.", ahead or _not_ahead_text(facts, title)])
-    return ahead or _absent_text(facts, asked, fold)
-
-
-def _absent_text(facts: Mapping[str, Any], asked: str, fold: Fold) -> Optional[str]:
-    """X не играет, не звучал и не впереди: не нашлось в библиотеке, или часть темы, которой больше не будет."""
-    for name in facts.get("not_found") or ():
-        if mentions(name, asked, fold):
-            return f"«{name}» в библиотеке мелодий не нашлось — в этом сете не будет. {now_playing_text(facts)}"
-    for name in _theme_names(str(facts.get("theme") or "")):
-        if mentions(name, asked, fold):
-            return _not_ahead_text(facts, name)
-    return None
-
-
 def payload_line(payload: Any) -> Any:
     """Строка из аргументов ``submit_dj_line`` (лишние поля — нет)."""
     if not isinstance(payload, Mapping) or set(payload) != {"line"}:
@@ -375,7 +310,6 @@ def facts_for(track_no: int, tracks: int, theme: str, hook: Optional[str], energ
     return LineFacts(track_no, tracks, theme, hook, energy, prev, tuple(n for n in names if n))
 
 
-__all__ = ["facts_for", "FIELDS", "LINE_MAX", "LineFacts", "LineInvalid", "mentions", "now_playing_text",
+__all__ = ["facts_for", "FIELDS", "LINE_MAX", "LineFacts", "LineInvalid", "now_playing_text",
            "payload_line", "persona_title", "PHASES", "plain_fold", "prompt", "schema", "SET_NOT_FOUND",
-           "set_not_found_text", "SUBMIT_TOOL", "template_line", "TEMPLATES", "tool", "tracks_word", "validate_line",
-           "when_text"]
+           "set_not_found_text", "SUBMIT_TOOL", "template_line", "TEMPLATES", "tool", "tracks_word", "validate_line"]

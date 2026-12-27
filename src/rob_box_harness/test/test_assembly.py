@@ -13,7 +13,7 @@ import pytest
 
 from rob_box_harness.core import assembly
 from rob_box_harness.core.assembly import AgentSpec
-from rob_box_harness.providers import DummyLLMProvider
+from rob_box_llm.providers.fake import FakeLLMProvider
 
 
 # ---------------------------------------------------------------------------
@@ -24,8 +24,8 @@ from rob_box_harness.providers import DummyLLMProvider
 
 
 @pytest.fixture
-def stub_llm_builder(monkeypatch: pytest.MonkeyPatch) -> DummyLLMProvider:
-    """Replace ``build_provider`` with a deterministic DummyLLMProvider.
+def stub_llm_builder(monkeypatch: pytest.MonkeyPatch) -> FakeLLMProvider:
+    """Replace ``build_provider`` with a deterministic FakeLLMProvider.
 
     The replacement ignores the provider name and base URL — that's the
     whole point of a stub. Returns the single provider instance so tests
@@ -35,9 +35,9 @@ def stub_llm_builder(monkeypatch: pytest.MonkeyPatch) -> DummyLLMProvider:
     Autouse so every test in this file gets a stubbed LLM without
     threading the fixture through every signature.
     """
-    provider = DummyLLMProvider()
+    provider = FakeLLMProvider()
 
-    def _fake(name: str, **_kwargs: object) -> DummyLLMProvider:
+    def _fake(name: str, **_kwargs: object) -> FakeLLMProvider:
         # ``name`` is preserved on the call so a test can assert
         # ``provider.last_messages`` if needed; we don't echo it back.
         return provider
@@ -49,7 +49,7 @@ def stub_llm_builder(monkeypatch: pytest.MonkeyPatch) -> DummyLLMProvider:
 
 
 @pytest.fixture(autouse=True)
-def _stub_llm_builder_auto(stub_llm_builder: DummyLLMProvider) -> DummyLLMProvider:
+def _stub_llm_builder_auto(stub_llm_builder: FakeLLMProvider) -> FakeLLMProvider:
     """Autouse wrapper: every assembly test gets a stubbed LLM provider.
 
     The real ``build_provider`` needs API keys (DEEPSEEK_API_KEY /
@@ -120,8 +120,8 @@ def test_build_llm_chain_wraps_every_built_provider(monkeypatch: pytest.MonkeyPa
 
     built: list[str] = []
 
-    def _named(name: str, **_kwargs: object) -> DummyLLMProvider:
-        provider = DummyLLMProvider()
+    def _named(name: str, **_kwargs: object) -> FakeLLMProvider:
+        provider = FakeLLMProvider()
         provider.name = name
         built.append(name)
         return provider
@@ -129,7 +129,7 @@ def test_build_llm_chain_wraps_every_built_provider(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("rob_box_harness.core.assembly.build_provider", _named)
     wrapped: list[str] = []
 
-    def _wrap(provider: DummyLLMProvider) -> DummyLLMProvider:
+    def _wrap(provider: FakeLLMProvider) -> FakeLLMProvider:
         wrapped.append(provider.name)
         return provider
 
