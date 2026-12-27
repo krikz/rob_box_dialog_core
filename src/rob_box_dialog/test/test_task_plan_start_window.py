@@ -171,7 +171,7 @@ def stub_engine(top=None, epoch=0, execute=None):
     engine = SimpleNamespace(session=SimpleNamespace(snapshot=snapshot), _log=logging.getLogger("test"),
                              _say=lambda turn, text, voice=None, emotion=None: spoken.append(text),
                              _event=lambda kind, turn, text="", data=None: events.append((kind, text, data)),
-                             _execute=execute)
+                             _execute=execute, _ports=SimpleNamespace())
     return engine, spoken, events
 
 

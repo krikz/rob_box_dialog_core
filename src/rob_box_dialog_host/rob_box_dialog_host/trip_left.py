@@ -5,6 +5,9 @@
 по прямой. Хост держит последнее (:class:`TripLeft`) и отдаёт портом ``V2Ports.trip_left``: ход пишет его в раздел
 ``trip`` снимка («далеко ещё?»), вереница - в слова по дороге («Ещё метров 15 — и столовая.»).
 
+Первое сообщение поездки - ``{"left_m": null, "started": true}``: навигация приняла цель, и до неё есть путь. Числа
+ещё нет, но «Еду к точке холл.» говорить уже можно (:attr:`TripLeft.starts`, порт ``V2Ports.trip_starts``).
+
 Ноль - не «приехал»: им навигация отвечает, пока плана нет, а у цели поездка кончается раньше нуля. Тема замолчала -
 через :data:`FRESH_S` числа тоже нет. Чистый модуль: публикация, подписка и часы - у хоста.
 """
@@ -22,9 +25,10 @@ VERSION = 1
 FRESH_S = 3.0
 
 
-def payload(left_m: Optional[float]) -> str:
-    """Сообщение темы; ``None`` - поездка кончилась."""
-    return json.dumps({"version": VERSION, "left_m": None if left_m is None else round(float(left_m), 2)})
+def payload(left_m: Optional[float], started: bool = False) -> str:
+    """Сообщение темы; ``None`` - поездка кончилась, а с ``started`` - только началась."""
+    left = None if left_m is None else round(float(left_m), 2)
+    return json.dumps({"version": VERSION, "left_m": left, **({"started": True} if started else {})})
 
 
 def parse(text: Any) -> Optional[float]:
@@ -37,21 +41,31 @@ def parse(text: Any) -> Optional[float]:
     return float(left) if number and math.isfinite(left) and left > 0 else None
 
 
+def begins(text: Any) -> bool:
+    """Сообщение темы - начало поездки."""
+    try:
+        return json.loads(text).get("started") is True
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 class TripLeft:
-    """Последний остаток пути и когда он пришёл (часы хоста ``clock``)."""
+    """Последний остаток пути и когда он пришёл (часы хоста ``clock``); сколько поездок началось - ``starts``."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._left: Optional[float] = None
         self._at = -math.inf
+        self.starts = 0
 
     def feed(self, text: Any) -> None:
         """Сообщение темы (``msg.data``)."""
         self._left, self._at = parse(text), self._clock()
+        self.starts += begins(text)
 
     def meters(self) -> Optional[float]:
         """Сколько метров осталось сейчас или ``None``: не едет или навигация молчит дольше :data:`FRESH_S`."""
         return self._left if self._clock() - self._at <= FRESH_S else None
 
 
-__all__ = ["FRESH_S", "TOPIC", "TripLeft", "VERSION", "parse", "payload"]
+__all__ = ["FRESH_S", "TOPIC", "TripLeft", "VERSION", "begins", "parse", "payload"]

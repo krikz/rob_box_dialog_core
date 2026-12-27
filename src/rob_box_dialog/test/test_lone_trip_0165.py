@@ -137,6 +137,29 @@ def test_code_promises_only_after_the_trip_has_started(monkeypatch):
     assert len(refused) == 1 and "Руль занят" in refused[0], "отказал сразу - «Еду» не прозвучало"
 
 
+def test_code_promises_as_soon_as_navigation_says_it_has_started(monkeypatch):
+    """Робот 27.12.2026 17:27Z: цель принята через 0,1 с после просьбы, а «Еду к точке холл.» звучало через 3 с."""
+    monkeypatch.setattr(kn, "TRIP_START_WINDOW_S", 30.0)
+    monkeypatch.setattr(kn, "TRIP_START_POLL_S", 0.01)
+    starts = [4]  # прежние поездки этого дня
+
+    async def main():
+        ports = Road([ride(speech=None)])
+        ports.trip_starts = lambda: starts[0]
+        engine = engine_for(ports)
+        await engine.run(Addressed("Робот, поезжай в холл", VOICE))
+        assert await until(lambda: ports.going is not None)
+        await asyncio.sleep(0.05)
+        assert said(ports) == [], "тул ещё может отказать - обещать рано"
+        starts[0] += 1
+        assert await until(lambda: said(ports))
+        ports.arrive()
+        await settle(engine)
+        return said(ports)
+
+    assert asyncio.run(main()) == ["Еду к точке холл.", "Приехал."]
+
+
 # --- кому по-прежнему ----------------------------------------------------------------------------------------------------
 
 

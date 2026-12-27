@@ -219,6 +219,13 @@ def trip_left(ports: Any) -> Optional[float]:
     return ask() if callable(ask) else None
 
 
+def trip_starts(ports: Any) -> int:
+    """Сколько поездок уже началось - по необязательному порту ``trip_starts``. Число выросло - навигация приняла цель, и
+    до неё есть путь. Порта нет - всегда ноль: о начале поездки никто не скажет."""
+    ask = getattr(ports, "trip_starts", None)
+    return ask() if callable(ask) else 0
+
+
 def trip_view(trips: Sequence[Any], left: Optional[float] = None) -> Optional[Mapping[str, Any]]:
     """Раздел ``trip`` снимка хода: робот в пути и куда. ``trips`` - запросы поездок в порядке отправки; цель называют
     слова вызова последнего (прежнюю цель он вытеснил, rob_box_project#5632): точка или координаты. Слежение за
@@ -4754,16 +4761,17 @@ async def _run_step(engine: "TurnEngine", chain_run: ChainRun, chain: action_cha
 
 async def _opening_step(engine: "TurnEngine", chain_run: ChainRun, chain: action_chain.Chain,
                         step: "action_chain.Step", snap: SessionSnapshot, ref: str) -> "action_chain.StepOutcome":
-    """Первый шаг вереницы, чей план ждёт окно старта (:func:`holds_plan`): шаг уходит сразу, план - когда окно
-    старта (``knowledge.TRIP_START_WINDOW_S``) прошло без исхода шага или шаг за окно сделан (:func:`release_plan`).
+    """Первый шаг вереницы, чей план ждёт окно старта (:func:`holds_plan`): шаг уходит сразу, план - когда робот
+    поехал, окно старта прошло без исхода шага (:func:`_until_start`) или шаг за окно сделан (:func:`release_plan`).
     Отказ за окно - плана нет: вереница на этом кончилась (провал поездки гасит остаток); у поездки в одно место плана
     нет и при удаче - «Я уже на точке холл.» говорит итог. Погасили вереницу, пока окно шло (отмена задачи), - шаг
     гасится с ней, как без ожидания плана."""
     import asyncio  # noqa: PLC0415 — asyncio тянет socket: импорт пакета чистый (test_purity)
 
+    before = trip_starts(engine._ports)
     running = asyncio.ensure_future(_chain_step(engine, chain_run.turn, step, snap, ref))
     try:
-        await asyncio.wait({running}, timeout=kn.TRIP_START_WINDOW_S)
+        await _until_start(engine, running, before)
     except asyncio.CancelledError:
         running.cancel()
         raise
@@ -4771,6 +4779,17 @@ async def _opening_step(engine: "TurnEngine", chain_run: ChainRun, chain: action
     refused = early is not None and (chain_run.lone or early.status not in ("done", "pending"))
     release_plan(engine, chain_run, chain, refused=refused)
     return await running
+
+
+async def _until_start(engine: "TurnEngine", running: Awaitable[Any], before: int) -> None:
+    """Окно старта шага ``running``: до его исхода, до слова навигации «поехал» (:func:`trip_starts` больше ``before``)
+    или до ``knowledge.TRIP_START_WINDOW_S`` - что раньше."""
+    import asyncio  # noqa: PLC0415 — asyncio тянет socket: импорт пакета чистый (test_purity)
+
+    clock = asyncio.get_running_loop().time
+    until = clock() + kn.TRIP_START_WINDOW_S
+    while not running.done() and trip_starts(engine._ports) <= before and clock() < until:
+        await asyncio.wait({running}, timeout=min(kn.TRIP_START_POLL_S, until - clock()))
 
 
 async def _chain_step(engine: "TurnEngine", turn: _Turn, step: "action_chain.Step", snap: SessionSnapshot,
