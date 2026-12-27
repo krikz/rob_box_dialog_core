@@ -92,10 +92,10 @@ def test_no_keeps_the_robot_where_it_stands(reply):
 
 def test_other_words_drop_the_question_and_go_to_the_model():
     def told(host):
-        host.owners.command = Command(speech="Семь вечера.")
+        host.owners.command = Command(speech="Полтора года.")
 
-    host = chat(round_command(), HEARD, told, "а который час", "поехали")
-    assert host.sent[:2] == [QUESTION, "Семь вечера."]
+    host = chat(round_command(), HEARD, told, "а сколько тебе лет", "поехали")
+    assert host.sent[:2] == [QUESTION, "Полтора года."]
     assert host.owners.requests == [] and host.owners.asked == 3, "«поехали» после другой темы - обычная реплика"
 
 

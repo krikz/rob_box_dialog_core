@@ -133,9 +133,9 @@ def test_no_keeps_the_robot_in_place(reply):
 
 
 def test_another_phrase_drops_the_offer_and_goes_to_the_model():
-    ports = Ports([Answer(one_trip(), "stub"), words("Семь вечера.")])
-    engine, _ = run_turns(ports, (HEARD, VOICE), ("а который час", VOICE))
-    assert ports.log == [("ask", HEARD), ("say", QUESTION_ONE), ("ask", "а который час"), ("say", "Семь вечера.")]
+    ports = Ports([Answer(one_trip(), "stub"), words("Полтора.")])
+    engine, _ = run_turns(ports, (HEARD, VOICE), ("а сколько тебе лет", VOICE))
+    assert ports.log == [("ask", HEARD), ("say", QUESTION_ONE), ("ask", "а сколько тебе лет"), ("say", "Полтора.")]
     assert trip_ask.pending(engine.session) is None and went(ports) == []
 
 
