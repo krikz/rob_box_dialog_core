@@ -997,7 +997,8 @@ CONTEXT_BUDGET_TOKENS: Mapping[str, int] = MappingProxyType({
 #: ``operator_journal`` — журнал ТАРС (§7.4): записи моложе своего ``ttl`` и сводка за сутки с датой.
 #: ``trip`` — робот в пути (rob_box_project#5524): ``driving`` и ``to`` — куда, словами вызова тула поездки (точка или
 #: координаты), или ``following`` — за кем едет слежение (rob_box_project#6036: имя вызова или :data:`FOLLOW_ANYONE`;
-#: за предметом - слово предмета из вызова, rob_box_project#6074).
+#: за предметом - слово предмета из вызова, rob_box_project#6074). ``meters_left`` — сколько метров пути осталось,
+#: если навигация сказала («далеко ещё?», ADR-0165 §9.5).
 #: Есть, только пока тул поездки этого агента не ответил (``turn.trip_view``); робот стоит — раздела нет.
 #: ``robot_tasks`` — что делает Личность робота сейчас, для ТАРС (rob_box_project#5895, слово владельца 15.12.2026:
 #: «вывести текущие задачи»): маршрут (тип, точки, сколько шагов сделано, какая следующая) и действия в работе (тул,
@@ -4529,7 +4530,8 @@ DONE_CLAIMS: Mapping[str, MusicPromise] = MappingProxyType({
         alone=("поехал", "поехала", "выезжаю", "приехал", "приехала", "доехал", "доехала", "подъехал", "подъехала",
                "отъехал", "отъехала", "двигаюсь"),
         tools=MOTION_TOOLS + ("stop_navigation",),
-        unless_before=DONE_CLAIM_UNLESS_BEFORE),
+        # «далеко ещё?» - «Почти приехал, метров пять»: ещё не приехал (ADR-0165 §9.5)
+        unless_before=(*DONE_CLAIM_UNLESS_BEFORE, "почти")),
     # передача личности (rob_box_project, чат Telegram 17.12 15:41Z: «Принял, передаю личности дословно: …» при
     # actions=[] - у агента чата и тула такого не было, владелец восемь раз просил «передай это личности»):
     # глагол передачи рядом со словом о личности или задании - утверждение, правдой его делает только тул задания
@@ -4995,13 +4997,15 @@ class ChainVerb:
     ``plan`` — фраза плана кода, до события («Удаляю: хил-один, хил-два.»; утверждать сделанное ей нельзя — тест
     ``done_claims``); ``did`` — сделанные шаги в итоге; ``missed`` — не сделанные, причину говорит фраза владельца.
     По ходу вереницы (ADR-0165 §9.5): ``next`` — какой шаг идёт теперь, ``still`` — долгий шаг ещё идёт; пусто —
-    шаг не долгий, говорить о нём нечего."""
+    шаг не долгий, говорить о нём нечего. ``left`` — то же, что ``still``, когда навигация сказала, сколько осталось
+    (слот ``{meters}``); пусто — у шага одного пути до места нет."""
 
     plan: str
     did: str
     missed: str
     next: str = "chain.next.generic"
     still: str = ""
+    left: str = ""
 
 
 def _chain_verb(name: str, **along: str) -> ChainVerb:
@@ -5020,13 +5024,13 @@ CHAIN_VERBS: Mapping[str, ChainVerb] = MappingProxyType({
     "delete_map": _CHAIN_DELETE,
     "save_waypoint": _CHAIN_SAVE,
     "memory_save": _CHAIN_SAVE,
-    "navigate_to_waypoint": _chain_verb("trip", next="trip", still="trip"),
+    "navigate_to_waypoint": _chain_verb("trip", next="trip", still="trip", left="trip"),
     # подъезд к человеку (rob_box_project#6035): «Готово. Подъехал: Маша.», а не «Сделал: Маша.»
     APPROACH_TOOL: _chain_verb("approach", still="approach"),
     # поиск знакомого кончается подъездом к нему (rob_box_project#6151): «Готово. Подъехал: Максим.»
     FIND_TOOL: _chain_verb("approach", still="find"),
     # предмет карты (rob_box_project#4369): «Готово. Подъехал: Барсик.», «Запомнил: Барсик.»
-    MAP_ITEM_TRIP_TOOL: _chain_verb("approach", still="approach"),
+    MAP_ITEM_TRIP_TOOL: _chain_verb("approach", still="approach", left="trip"),
     MAP_ITEM_NAME_TOOL: _CHAIN_SAVE,
     "request_music": _chain_verb("music"),
     # озвучка на точках маршрута из чата (rob_box_project#3868): «Скажу вслух: Купите слона!», а не «Делаю: …»
@@ -5042,14 +5046,20 @@ CHAIN_SKIPPED_PHRASE = "chain.skipped"
 CHAIN_MOTION_FAILED_PHRASE = "chain.motion_failed"
 #: Вереница вышла за лимит своего типа (:data:`CHAIN_TASKS`) и не начинается.
 CHAIN_TOO_LONG_PHRASE = "chain.too_long"
-#: Фразы с именами шагов (слот ``{items}``); остальные фразы вереницы слотов не имеют.
+#: До места осталось не больше :data:`CHAIN_NEAR_M` по словам навигации: «Почти на месте: …» вместо числа.
+CHAIN_NEAR_PHRASE = "chain.near"
+CHAIN_NEAR_M = 1.5
+#: Фразы с именами шагов (слот ``{items}``).
 CHAIN_ITEM_PHRASES: Tuple[str, ...] = tuple(dict.fromkeys((
     *(key for verb in (CHAIN_VERB_DEFAULT, *CHAIN_VERBS.values())
       for key in (verb.plan, verb.did, verb.missed, verb.next, verb.still) if key),
-    CHAIN_SKIPPED_PHRASE, CHAIN_MOTION_FAILED_PHRASE,
+    CHAIN_SKIPPED_PHRASE, CHAIN_MOTION_FAILED_PHRASE, CHAIN_NEAR_PHRASE,
 )))
+#: ...с именем и остатком пути (слоты ``{items}`` и ``{meters}``); остальные фразы вереницы слотов не имеют.
+CHAIN_LEFT_PHRASES: Tuple[str, ...] = tuple(dict.fromkeys(verb.left for verb in CHAIN_VERBS.values() if verb.left))
 CHAIN_PHRASES: Tuple[str, ...] = (
-    *CHAIN_ITEM_PHRASES, CHAIN_DONE_PHRASE, CHAIN_STOPPED_PHRASE, CHAIN_TIMEOUT_PHRASE, CHAIN_TOO_LONG_PHRASE,
+    *CHAIN_ITEM_PHRASES, *CHAIN_LEFT_PHRASES, CHAIN_DONE_PHRASE, CHAIN_STOPPED_PHRASE, CHAIN_TIMEOUT_PHRASE,
+    CHAIN_TOO_LONG_PHRASE,
 )
 PHRASE_KEYS = PHRASE_KEYS + CHAIN_PHRASES
 #: По ходу вереницы робот не молчит (ADR-0165 §9.5; слово владельца 05.11.2026 09:17Z: «коротко комментирует по ходу и

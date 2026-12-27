@@ -70,8 +70,9 @@ def test_every_chain_phrase_is_in_the_catalog():
 
 
 def test_chain_phrase_slots():
+    slots = {**dict.fromkeys(kn.CHAIN_ITEM_PHRASES, {"items"}), **dict.fromkeys(kn.CHAIN_LEFT_PHRASES, {"items", "meters"})}
     for key in kn.CHAIN_PHRASES:
-        assert _slots(key) == ({"items"} if key in kn.CHAIN_ITEM_PHRASES else set()), key
+        assert _slots(key) == slots.get(key, set()), key
 
 
 def test_code_plan_claims_nothing_done():

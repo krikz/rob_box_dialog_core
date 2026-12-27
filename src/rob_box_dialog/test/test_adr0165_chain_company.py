@@ -86,12 +86,35 @@ def test_still_is_only_about_a_long_step():
     assert ac.step_still(ac.chain_of([delete("кухня")]), 0) == ""
 
 
+@pytest.mark.parametrize("left, said", [
+    (0.4, "Почти на месте: столовая."),
+    (1.5, "Почти на месте: столовая."),
+    (1.6, "Ещё метра 2 — и столовая."),
+    (4.4, "Ещё метра 4 — и столовая."),
+    (7.3, "Ещё метров 7 — и столовая."),
+    (9.7, "Ещё метров 10 — и столовая."),
+    (12.6, "Ещё метров 15 — и столовая."),
+    (31.0, "Ещё метров 30 — и столовая."),
+    (87.0, "Ещё метров 90 — и столовая."),
+])
+def test_way_left_is_told_as_a_person_would_say_it(left, said):
+    assert ac.step_still(ac.chain_of([trip("столовая")]), 0, left=left) == said
+
+
+def test_step_without_one_way_to_its_place_is_told_without_meters():
+    """Поиск человека объезжает карту, подъезд ведёт свой код: остаток пути навигации - не про них."""
+    for tool, args, key in ((kn.FIND_TOOL, {"name": "Максим"}, "chain.still.find"),
+                            (kn.APPROACH_TOOL, {"name": "Маша"}, "chain.still.approach")):
+        chain = ac.chain_of([ToolCall(tool, args)])
+        assert ac.step_still(chain, 0, left=7.0) == phrases.text(key, items=args["name"])
+
+
 def test_words_along_the_way_claim_nothing():
     """«Дальше …» и «ещё еду» - не о сделанном (§9.5): сделанное называет ``did`` и только после события владельца."""
     verbs = (kn.CHAIN_VERB_DEFAULT, *kn.CHAIN_VERBS.values())
-    for key in {key for verb in verbs for key in (verb.next, verb.still) if key}:
+    for key in {key for verb in verbs for key in (verb.next, verb.still, verb.left, kn.CHAIN_NEAR_PHRASE) if key}:
         for variant in range(len(phrases.catalog()[key])):
-            said = phrases.text(key, variant, items="хил-один")
+            said = phrases.text(key, variant, items="хил-один", meters="метров 15")
             assert done_claims(said) == (), said
 
 
@@ -245,6 +268,26 @@ def test_long_ride_is_not_silent():
     quiet = sorted([at for at, _ in ports.said] + [at for at, _ in ports.faces])
     gaps = [b - a for a, b in zip(quiet, quiet[1:])]
     assert max(gaps) <= kn.CHAIN_PAUSE_FACE_S + kn.CHAIN_AWKWARD_PAUSE_S + 1.0
+
+
+def test_long_ride_tells_how_far_it_is_when_navigation_knows():
+    """Та же поездка, а навигация называет остаток пути: 30 м со скоростью полметра в секунду."""
+    def by_speed(engine, ports):
+        ports.trip_left = lambda: 30.0 - ports.now() / 2
+
+    ports = drive([trip("столовая"), trip("холл")], {"столовая": 58, "холл": 2}, prepare=by_speed)
+    told = [text for at, text in along(ports) if at < 58]
+    assert [re.search(r"метров \d+", text)[0] for text in told] == ["метров 20", "метров 9"]
+    assert all(re.fullmatch(r"Ещё метров \d+ — и столовая\.|Осталось метров \d+: столовая\.", text) for text in told)
+
+
+def test_ride_where_navigation_is_silent_goes_without_meters():
+    def silent_navigation(engine, ports):
+        ports.trip_left = lambda: None
+
+    ports = drive([trip("столовая"), trip("холл")], {"столовая": 30, "холл": 2}, prepare=silent_navigation)
+    [text] = [text for at, text in along(ports) if at < 30]
+    assert text in [phrases.text("chain.still.trip", n, items="столовая") for n in range(4)]
 
 
 def test_arrival_is_told_when_the_next_trip_has_started():

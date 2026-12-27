@@ -20,7 +20,7 @@ from rob_box_dialog.execute import ActionRequest
 from rob_box_dialog.owners import TOOL_OWNERS
 from rob_box_dialog.session import SceneFrame, Session, SessionSnapshot
 from rob_box_dialog.tools_view import available_tools
-from rob_box_dialog.turn import Answer, TurnEngine, trip_view, trips_in_flight
+from rob_box_dialog.turn import Answer, TurnEngine, trip_left, trip_view, trips_in_flight
 from test_issue_5632_long_trips import CANCELED, POINT, SNAP, TRIP, WINDOW_S, Ports, Trips, _answer, _settled, _texts
 
 OWNERS = tuple(TOOL_OWNERS)
@@ -288,6 +288,25 @@ def test_trip_section_names_the_last_goal_sent():
     assert trip_view((first, second)) == {"driving": True, "to": "столовая"}
 
 
+def test_trip_section_tells_how_far_the_place_is_when_navigation_knows():
+    """«Далеко ещё?» (ADR-0165 §9.5): число - на глаз, без сантиметров; у слежения и поиска пути до места нет."""
+    to_point = _request("navigate_to_waypoint", {"waypoint": POINT})
+    to_spot = _request("navigate_to_coordinates", {"x": 1.5, "y": -2})
+    assert trip_view((to_point,), 12.63) == {"driving": True, "to": POINT, "meters_left": 15}
+    assert trip_view((to_spot,), 0.3) == {"driving": True, "to": {"x": 1.5, "y": -2}, "meters_left": 1}
+    for tool in (kn.FOLLOW_TOOL, kn.FIND_TOOL):
+        assert "meters_left" not in trip_view((_request(tool, {"name": "Максим"}),), 12.63), tool
+    assert trip_view((), 12.63) is None, "робот стоит"
+
+
+def test_host_without_the_way_left_port_does_not_know_it():
+    class Host:
+        def trip_left(self):
+            return 4.2
+
+    assert trip_left(object()) is None and trip_left(Host()) == 4.2
+
+
 def test_trip_is_a_snapshot_section_between_position_and_providers():
     order = kn.CONTEXT_SECTIONS
     assert order.index("position") < order.index("trip") < order.index("providers")
@@ -328,6 +347,15 @@ def test_saying_i_am_driving_is_true_on_the_way_and_words_without_action_at_rest
     tools = [tool for tool in kn.TOOLS_ALWAYS]
     assert isinstance(validate(cmd, tools, busy=Busy()), Invalid)
     assert validate(cmd, tools, busy=Busy(driving=True)) == cmd
+
+
+@pytest.mark.parametrize("speech", [
+    "Почти приехал — метров пять.", "Почти доехал, осталось метра три.", "Осталось метров пятнадцать.",
+    "Ещё не доехал: метров пятнадцать.", "Почти на месте, ещё метра два.",
+])
+def test_saying_how_far_it_is_claims_no_arrival(speech):
+    """«Далеко ещё?»: «почти приехал» - ещё не приехал (ADR-0165 §9.5)."""
+    assert validate(Command(speech=speech), list(kn.TOOLS_ALWAYS), busy=Busy(driving=True)) == Command(speech=speech)
 
 
 @pytest.mark.parametrize("speech", ["Приехал на точку аудитория 212.", "Я доехал."])
@@ -395,6 +423,25 @@ def test_wait_said_on_the_way_reaches_the_model_with_the_stop_tool_and_the_trip(
     assert ports.trips.executor.trips() == ()
     assert _texts(ports) == [f"Еду к точке {POINT}.", "Останавливаюсь."], "о стопе говорит стоп, упрёка следом нет"
     assert ports.trips.late == []
+
+
+def test_how_far_asked_on_the_way_is_answered_from_the_way_left():
+    """«Далеко ещё?» посреди пути (ADR-0165 §9.5): модель видит остаток пути навигации, слова идут без повтора."""
+
+    async def scenario():
+        ports = DrivingPorts([_answer(TRIP), Answer(Command(speech="Почти приехал: метров пятнадцать."), "stub")])
+        ports.trip_left = lambda: 14.2
+        engine = _engine(ports)
+        await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await engine.run(Addressed("Робот, далеко ещё?", VOICE))
+        ports.trips.release()
+        await _settled(ports.trips)
+        return ports
+
+    ports = asyncio.run(scenario())
+    (_, _), (_, context) = ports.seen
+    assert f'<trip>{{"driving":true,"to":"{POINT}","meters_left":15}}</trip>' in context
+    assert "Почти приехал: метров пятнадцать." in _texts(ports)
 
 
 def test_after_arrival_the_next_turn_is_at_rest_again():
