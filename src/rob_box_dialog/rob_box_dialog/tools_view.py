@@ -531,22 +531,25 @@ def available_tools(snapshot: SessionSnapshot, caps: Optional[Any] = None, agent
     return tuple(get_tool(name) for name in names)
 
 
-def stop_slice(offered: Sequence[ToolCatalogEntry], snapshot: SessionSnapshot,
-               agent: str = "personality", reply: bool = False) -> Tuple[ToolCatalogEntry, ...]:
+def stop_slice(offered: Sequence[ToolCatalogEntry], snapshot: SessionSnapshot, agent: str = "personality",
+               reply: bool = False, amend: bool = False) -> Tuple[ToolCatalogEntry, ...]:
     """Срез хода остановки маршрута (``knowledge.STOP_SOURCE``, rob_box_project#5756 шаг 2) из среза хода
     ``offered``: тулы зрения ``knowledge.STOP_TURN_TOOLS`` стоят сразу за всегда-видимыми (поручение «глянь, там ли
     …» по словам их не открывает), за ними - наблюдение ``knowledge.STOP_WATCH_TOOLS`` (rob_box_project#6158) и подъезд
     к человеку ``knowledge.STOP_MOTION_TOOLS`` (rob_box_project#6035), если они есть у агента; других тулов движения нет
     при любых словах поручения: дальше везёт маршрут, а не этот ход. Ход-ответ человеку (``reply``) может маршрут
-    остановить: «дальше не надо» - стоп ``knowledge.STOP_TOOL``, если он есть в ``offered`` (маршруту есть куда ехать).
+    остановить: «дальше не надо» - стоп ``knowledge.STOP_TOOL``, если он есть в ``offered`` (маршруту есть куда ехать),
+    а словами правки (``amend``: «сто первую пропусти») - и поменять: поездка к точке ``knowledge.TRIP_OFFER_TOOL``.
     Не больше ``TOOLS_VISIBLE_MAX``: лишнее уходит с хвоста. Пустой срез (тишина, провайдер без тулов) остаётся
     пустым. Отдельная функция, а не параметр :func:`available_tools`: его подпись - шов, который подменяют стенды
     вариантов понимания (``scripts/dialog/understanding_variants.py`` робота)."""
     if not offered:
         return ()
     allowed = set(tools_for(agent_spec(agent), snapshot.owners))
-    first = kn.TOOLS_ALWAYS + ((kn.STOP_TOOL,) if reply else ())
-    still = [tool.name for tool in offered if tool.name not in kn.MOTION_TOOLS and (reply or tool.name != kn.STOP_TOOL)]
+    route = ((kn.STOP_TOOL,) if reply else ()) + ((kn.TRIP_OFFER_TOOL,) if amend else ())
+    first = kn.TOOLS_ALWAYS + route
+    still = [tool.name for tool in offered
+             if tool.name in route or tool.name not in (*kn.MOTION_TOOLS, kn.STOP_TOOL)]
     seeing = [name for name in kn.STOP_TURN_TOOLS + kn.STOP_WATCH_TOOLS + kn.STOP_MOTION_TOOLS if name in allowed]
     head = [name for name in still if name in first]
     rest = [name for name in still if name not in head and name not in seeing]
