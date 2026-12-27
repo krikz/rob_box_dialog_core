@@ -436,17 +436,21 @@ def _named(text: str, field: str) -> set:
     said, own_voice = without_forms(text, kn.PERSON_VOICE_FORMS)  # «запомни мой голос» - не голос робота
     names = {name for name, group in kn.TOOL_GROUPS.items() if has_word(said, getattr(group, field))
              or (field == "stems" and (has_form(said, group.forms) or _verb_and_object(said, group)))}
-    if field == "stems" and (own_voice or introduces_self(text)):  # «здравствуй, я Саша»: основой это не поймать
-        names.add(kn.SELF_INTRO_GROUP)
-    if field == "stems" and face_asked(text):  # «покажи победу»: «покажи» без «победы» лицо не просит
-        names.add(kn.FACE_ASK_GROUP)
-    if field == "stems" and has_speech_manner(text):  # «хватит тянуть резину» - про темп речи
-        names.add(kn.VOICE_STEP_GROUP)
-    if field == "stems" and motion_led(text):  # «едет в зал»: основой глагола это не поймать (#5691)
-        names.add(kn.MOTION_GROUP)
-    if field == "stems" and forget_ask.meant(text):  # «забудь, где я работаю» - стереть записанное (#7152)
-        names.add(kn.FORGET_GROUP)
-    return names
+    if field != "stems":
+        return names
+    return names | _by_rule(text) | ({kn.SELF_INTRO_GROUP} if own_voice else set())
+
+
+def _by_rule(text: str) -> set:
+    """Группы, которые открывает правило: ни основой, ни формой таблицы эти слова не поймать."""
+    rules = (
+        (kn.SELF_INTRO_GROUP, introduces_self),  # «здравствуй, я Саша»
+        (kn.FACE_ASK_GROUP, face_asked),  # «покажи победу»: «покажи» без «победы» лицо не просит
+        (kn.VOICE_STEP_GROUP, has_speech_manner),  # «хватит тянуть резину» - про темп речи
+        (kn.MOTION_GROUP, motion_led),  # «едет в зал»: глагол распознан как другой (#5691)
+        (kn.FORGET_GROUP, forget_ask.meant),  # «забудь, где я работаю» - стереть записанное (#7152)
+    )
+    return {group for group, opens in rules if opens(text)}
 
 
 def _verb_and_object(text: str, group: kn.ToolGroup) -> bool:

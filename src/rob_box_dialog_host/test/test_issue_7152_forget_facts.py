@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from rob_box_dialog_host.fact_forget import count_facts, forget_facts
 from rob_box_dialog_host.voice_memory import VoiceMemory
 
 SASHA, BORIS = "spk_sasha", "spk_boris"
@@ -30,7 +31,7 @@ def _facts(memory, speaker_id):
 
 def test_the_same_record_goes_alone(memory):
     """Дословная запись стирается одна, хотя «чай» есть и в другой."""
-    assert memory.forget_facts(SASHA, "любит зелёный чай.") == [TEA]
+    assert forget_facts(memory, SASHA, "любит зелёный чай.") == [TEA]
     assert _facts(memory, SASHA) == [ALLERGY, SISTER]
 
 
@@ -41,21 +42,21 @@ def test_the_same_record_goes_alone(memory):
 ])
 def test_by_words_all_of_them_must_be_there(memory, asked, left):
     """Стирание необратимо: по словам подходят записи со всеми словами просьбы в любой форме; пустая просьба - ничего."""
-    memory.forget_facts(SASHA, asked)
+    forget_facts(memory, SASHA, asked)
     assert _facts(memory, SASHA) == left
 
 
 def test_everything_is_everything_of_this_person(memory):
-    assert memory.count_facts(SASHA) == 3
-    assert memory.forget_facts(SASHA) == [SISTER, ALLERGY, TEA]
-    assert memory.count_facts(SASHA) == 0
+    assert count_facts(memory, SASHA) == 3
+    assert forget_facts(memory, SASHA) == [SISTER, ALLERGY, TEA]
+    assert count_facts(memory, SASHA) == 0
     assert _facts(memory, BORIS) == [TEA] and _facts(memory, None) == ["В лаборатории есть чай"]
 
 
 @pytest.mark.parametrize("nobody", ["", None])
 def test_nobody_has_nothing_to_forget(memory, nobody):
     """Собеседник неизвестен - не стирается ничего, в том числе общее."""
-    assert memory.forget_facts(nobody) == [] and memory.forget_facts(nobody, "чай") == []
+    assert forget_facts(memory, nobody) == [] and forget_facts(memory, nobody, "чай") == []
     assert len(_facts(memory, SASHA)) == 3 and len(_facts(memory, None)) == 1
 
 
@@ -63,6 +64,6 @@ def test_the_search_does_not_find_what_was_forgotten(memory):
     """Поиск читает и реплики: реплика о том же уходит с записью, иначе «забытое» нашлось бы снова."""
     memory.save_turn("user", "я люблю орехи, но на орехи аллергия", speaker_id=SASHA)
     memory.save_turn("user", "а на улице дождь", speaker_id=SASHA)
-    memory.forget_facts(SASHA, "аллергия на орехи")
+    forget_facts(memory, SASHA, "аллергия на орехи")
     assert memory.search("орехи", speaker_id=SASHA) == []
     assert [hit["content"] for hit in memory.search("дождь", speaker_id=SASHA)] == ["а на улице дождь"]
