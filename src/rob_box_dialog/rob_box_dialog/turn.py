@@ -1295,7 +1295,8 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     places, elsewhere = trip_places(engine, turn)
     form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap), places,
                         known_people(engine._ports), goal_running(engine), elsewhere)
-    form = replace(form, heading=heading_now(engine, turn), trip_told=trip_question_judged(engine, turn))
+    form = replace(form, heading=heading_now(engine, turn), trip_told=trip_question_judged(engine, turn),
+                   places_due=places_due(engine, turn))
     over = " поверх играющего" if form.sing_over else ""
     kinds = "" if form.backing else " подложка=песня,рэп"  # сказка, анекдот, стих - без бита, музыку не просили
     tools = list(form.closed_tools()) or "-"
@@ -1749,6 +1750,15 @@ def trip_told(engine: "TurnEngine", turn: "_Turn") -> bool:
     там дальше везёт он."""
     moving = bool(trips_in_flight(engine._ports)) or route_waits(engine)
     return turn.source not in kn.STOP_SOURCES and kn.TRIP_OFFER_TOOL in asked_trip_tools(slice_text(turn), moving)
+
+
+def places_due(engine: "TurnEngine", turn: "_Turn") -> Tuple[str, ...]:
+    """Места, куда человек этим ходом велел ехать (``Form.places_due``): глагол езды и названные точки карты; просят показать
+    этаж (``tools_view.tour_asked``) - все точки. Ход начал код, ехать не велели - ``()``."""
+    said, known = asked_by_person(turn), known_waypoints(engine._ports) or ()
+    if not said or not known or not trip_told(engine, turn):
+        return ()
+    return named_places(said, known) or (tuple(known[:kn.MAP_PLACES_MAX]) if tour_asked(said) else ())
 
 
 def trip_question_judged(engine: "TurnEngine", turn: "_Turn") -> bool:
