@@ -80,11 +80,11 @@ def search(monkeypatch, caplog):
     """Поиск с подменённой сетью: ``search(ddgs=…, net=…, environ=…)`` → ``(WebSearch, Net)``."""
     caplog.set_level(logging.INFO)
 
-    def build(ddgs=None, net=None, environ=None):
+    def build(ddgs=None, net=None, environ=None, clock=lambda: 0.0):
         monkeypatch.setattr(web_search, "_ddgs_class", lambda: ddgs)
         net = net or Net()
         environ = {"DEEPSEEK_API_KEY": KEY} if environ is None else environ
-        return WebSearch(logging.getLogger("search"), transport=net, environ=environ), net
+        return WebSearch(logging.getLogger("search"), transport=net, environ=environ, clock=clock), net
 
     return build
 
@@ -166,7 +166,7 @@ def test_nobody_answered_is_a_refusal_never_zero_results(search, caplog, reply, 
 def test_empty_query_is_refused_without_asking_anyone(search):
     web, net = search(ddgs_with([ROW]))
     answer = web.find("   ")
-    assert not answer.success and answer.error == "empty_query" and net.calls == []
+    assert not answer.success and answer.data["reason"] == answer.error == "empty_query" and net.calls == []
 
 
 # ── Погода, новости, курсы ───────────────────────────────────────────────
@@ -195,7 +195,7 @@ def test_weather_is_asked_from_the_forecast_and_without_a_place_it_is_the_home_o
     answer = web.find("погода завтра")
     assert answer.success and answer.data["backend"] == "open-meteo" and asked == ["Самара", "прогноз"]
     row, = answer.data["results"]
-    assert row["title"] == "Прогноз погоды: Самара, Россия" and row["body"].startswith("Сейчас (08:30): −1")
+    assert row["title"] == "Прогноз погоды: Самара, Россия" and row["body"].startswith("Сейчас (08:30): минус 1")
     assert {call.method for call in net.calls} == {"GET"} and not any(KEY in repr(call) for call in net.calls)
 
 
@@ -214,9 +214,7 @@ def test_silent_forecast_is_a_refusal_not_an_old_forecast(search, reply):
 
 
 def test_rates_are_asked_from_the_bank(search):
-    bank = ('<ValCurs Date="26.12.2026"><Valute><CharCode>USD</CharCode><Nominal>1</Nominal>'
-            "<Value>81,9040</Value></Valute></ValCurs>").encode()
-    web, net = search(ddgs_with([{"title": "t", "body": "82,75", "href": "h"}]), Net((200, bank)))
+    web, net = search(ddgs_with([{"title": "t", "body": "82,75", "href": "h"}]), Net((200, BANK)))
     answer = web.find("курс доллара сегодня")
     assert answer.data["backend"] == "rates" and "81,90" in answer.data["results"][0]["body"] and len(net.calls) == 1
 
@@ -229,6 +227,40 @@ def test_news_are_read_from_the_feed_and_a_named_topic_is_searched(search):
     assert answer.data["backend"] == "rss" and answer.data["results"][0]["body"] == "О чём"
     assert [call.url for call in net.calls] == ["https://www.interfax.ru/rss.asp"]
     assert web.find("новости Илона Маска").data["backend"] == "ddgs"
+
+
+BANK = ('<ValCurs Date="26.12.2026"><Valute><CharCode>USD</CharCode><Nominal>1</Nominal>'
+        "<Value>81,9040</Value></Valute></ValCurs>").encode()
+
+
+def test_an_answer_is_kept_for_ten_minutes_and_for_three_hours_when_the_source_is_silent(search):
+    now = [0.0]
+    web, net = search(net=Net((200, BANK)), clock=lambda: now[0])
+
+    def rate():
+        return web.find("курс доллара").success, len(net.calls)
+
+    assert [rate(), rate()] == [(True, 1), (True, 1)]  # второй раз — из памяти
+    now[0] = web_search.KEEP_S
+    assert rate() == (True, 2)
+    net.reply = OSError("сеть")
+    now[0] += web_search.STALE_S - 1
+    assert rate() == (True, 3)  # спросили и не дождались — ответ прежний
+    now[0] += 1
+    assert rate() == (False, 4)
+
+
+def test_a_place_is_looked_up_once_and_memory_is_bounded(search):
+    asked: list = []
+    now = [0.0]
+    web, _ = search(net=forecast("Самара", asked), environ={"HOME_PLACE": "Самара"}, clock=lambda: now[0])
+    for _ in range(3):
+        web.find("погода завтра")
+        now[0] += web_search.STALE_S
+    assert asked == ["Самара", "прогноз", "прогноз", "прогноз"]
+    for number in range(web_search.KEPT_MAX + 5):
+        web.find(f"погода в Городе{'а' * number}")
+    assert len(web._kept) == web_search.KEPT_MAX
 
 
 # ── Боевой HTTP ──────────────────────────────────────────────────────────

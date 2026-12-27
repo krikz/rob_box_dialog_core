@@ -38,7 +38,7 @@ rbx-chat --providers deepseek --debug                            # интера�
 | `src/rob_box_llm` | провайдеры LLM, STT и TTS (`stt_providers/minimax_provider` — распознавание MiniMax) |
 | `src/rob_box_harness` | агентный каркас: агенты, решения, политика подтверждений |
 | `src/rob_box_dialog` | ход диалога, адресация, профиль продукта, фразы и основы промптов |
-| `src/rob_box_dialog_host` | связка хода: мост команд, порты диалога, память, каталог голосов |
+| `src/rob_box_dialog_host` | связка хода: мост команд, порты диалога, память, каталог голосов, день и час для модели |
 | `src/rob_box_music` | модель музыки (её знание читают фразы медиа) |
 | `src/rob_box_mcp_tools` | ROS-free часть: `base`, `owner_event`, `voice_request`, `tool_outcome`, `tools.system` (время, громкость, скорость речи), `tools.memory` |
 | `scripts/rap_sync` | спайк «речь в такт» (#3709): слепые A/B пауз MiniMax, кормит `rob_box_dialog.plan.rap_pauses` |

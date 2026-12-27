@@ -134,6 +134,8 @@ from rob_box_dialog.context import build_context
 from rob_box_dialog.deadline import TIMEOUT_PHRASE, DeadlineExpired, ProviderFailed, TurnDeadline, latency_line
 from rob_box_dialog.execute import end_wait_s, full_wait, promising, wait_s
 from rob_box_dialog.expression import face_label, show_seconds, shown_scene, shows
+from rob_box_dialog.fresh_ask import TOOL as FRESH_TOOL
+from rob_box_dialog.fresh_ask import fresh_asked
 from rob_box_dialog.given_words import sung_as_given
 from rob_box_dialog.grammar import Tier1Command, Voices, match, own_voices, voice_ref
 from rob_box_dialog.heard import (HEARD_MARK, STOP_REASK_REASON, should_reask_stop,
@@ -186,6 +188,8 @@ CONFIRM_BY_WORDS = "confirm_by_words"
 CLOCK_BY_CODE = "clock"
 #: ...и подложки, которую код поставил идущему выступлению (:func:`back_performance`).
 BACKED_BY_CODE = "backing"
+#: Что ход делал, если его отменили, пока код читал для модели (:func:`read_by_code`).
+READ_BY_CODE = "read_by_code"
 #: Раздел снимка с исходами действий прошлых ходов (окно ``turn_log``: ``tool`` — структурой, не в тексте реплик).
 RECENT_ACTIONS = "recent_actions"
 #: Раздел снимка хода с фразой: фоновая фраза того же собеседника (``Backlog.recent_unaddressed``, §7.3).
@@ -1606,13 +1610,24 @@ def _count(names: Optional[Tuple[str, ...]]) -> str:
     return "?" if names is None else str(len(names))
 
 
-async def read_memory_condition(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot,
-                                messages: List[Any]) -> bool:
-    """Условие «учти, что знаешь про меня»: факты подтверждённого собеседника — в первый запрос LLM."""
-    if not asks_own_memory_condition(turn.text) or not memory.memory_owner(snap):
+def read_first(turn: "_Turn", snap: SessionSnapshot) -> Optional[ToolCall]:
+    """Что прочитать до модели: она всё равно начала бы с этого же вызова. «Учти, что знаешь про меня» - факты
+    подтверждённого собеседника; вся реплика - вопрос о погоде, новостях или курсе (``fresh_ask``) - свежее из сети."""
+    if asks_own_memory_condition(turn.text) and memory.memory_owner(snap):
+        return ToolCall("memory_context", {"query": turn.text})
+    query = fresh_asked(request_of(turn)) or fresh_asked(turn.command)
+    if query and FRESH_TOOL in tools_for(agent_spec(snap.agent), snap.owners):
+        return ToolCall(FRESH_TOOL, {"query": query})
+    return None
+
+
+async def read_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, messages: List[Any]) -> bool:
+    """Прочитать это (:func:`read_first`) и положить в первый запрос LLM; ``True`` - ход за это время отменили."""
+    call = read_first(turn, snap)
+    if call is None:
         return False
-    results = await engine._execute(turn, (ToolCall("memory_context", {"query": turn.text}),), snap)
-    if engine._stale(turn, "memory_condition"):
+    results = await engine._execute(turn, (call,), snap)
+    if engine._stale(turn, READ_BY_CODE):
         return True
     more = query_more(engine, turn, results)
     if more is not None:
@@ -5122,7 +5137,7 @@ class TurnEngine:
         carry = self._carry[1] if self._carry[0] == turn.source else ()
         tools = form_tools(offered_tools(self, turn, snap, carry), current_form(), snap.agent, snap.owners)
         messages: List[Any] = self._messages(turn, snap)
-        if await read_memory_condition(self, turn, snap, messages):
+        if await read_by_code(self, turn, snap, messages):
             return
         for iteration in range(kn.LLM_QUERY_ITERATIONS_MAX + 1 + kn.SPEECH_PUSHES_MAX):  # + повторы за словами
             last = iteration >= kn.LLM_QUERY_ITERATIONS_MAX

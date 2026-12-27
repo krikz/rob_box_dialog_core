@@ -33,18 +33,23 @@ _SUN = ("закат", "восход", "рассвет")
 _SUN_NEAR = ("солнц", "врем", "сколько", "когда")
 #: «Погода в доме» — песня, «почему меняется погода» — вопрос не о том, что за окном.
 _NOT_ABOUT = (
-    "песн", "нот", "аккорд", "текст", "слова", "фильм", "книг", "караоке", "midi", "rttl", "почему", "зачем", "отчего",
-    "примет", "влия", "истори", "рекорд", "самы", "самая", "климат", "предсказ", "меняет", "анекдот", "стих", "поговорк",
-    "послов", "загадк", "игр", "сервис", "приложен")
+    "песн", "нот", "аккорд", "текст", "слова", "фильм", "книг", "караоке", "midi", "rttl", "почему", "зачем",
+    "отчего", "примет", "влия", "истори", "рекорд", "самы", "самая", "климат", "предсказ", "меняет", "анекдот",
+    "стих", "поговорк", "послов", "загадк", "игр", "сервис", "приложен")
 #: Слова запроса, которые не место: по началу.
 _ASIDE = (
-    *_ABOUT, *_SUN, *_SUN_NEAR, "прогноз", "температур", "воздух", "градус", "ощуща", "дожд", "снег", "ветер", "ветра", "влажн",
-    "давлен", "облач", "мороз", "сегодня", "завтра", "послезавтра", "сейчас", "недел", "выходн", "дней", "дня", "день",
-    "дни", "днем", "утр", "вечер", "ночь", "ночи", "сутки", "январ", "феврал", "март", "апрел", "мая", "май", "июн", "июл",
-    "август", "сентябр", "октябр", "ноябр", "декабр", "понедельник", "вторник", "сред", "четверг", "пятниц", "суббот",
-    "воскресен", "год", "точн", "подробн", "почасов", "ближайш", "гисметео", "gismeteo", "яндекс", "weather", "forecast",
-    "today", "tomorrow", "росси", "город", "улиц", "какая", "какой", "какие", "будет", "ожида", "сводк", "данн")
-_SMALL: FrozenSet[str] = frozenset("в во на для и о об по с со у к до от ли за из не как там the in for".split())
+    *_ABOUT, *_SUN, *_SUN_NEAR, "прогноз", "температур", "воздух", "градус", "ощуща", "дожд", "снег", "ветер",
+    "ветра", "ветрен", "влажн", "давлен", "облач", "мороз", "холод", "тепло", "тепла", "жарк", "скольз", "гололед",
+    "гроза", "грозу", "грозы", "зонт", "сегодня", "завтра", "послезавтра", "сейчас", "недел", "выходн", "дней", "дня",
+    "день", "дни", "днем", "утр", "вечер", "ночь", "ночи", "сутки", "понедельник", "вторник", "сред", "четверг",
+    "пятниц", "суббот", "год", "точн", "подробн", "почасов", "ближайш", "гисметео", "gismeteo", "яндекс", "weather",
+    "forecast", "today", "tomorrow", "росси", "улиц", "какая", "какой", "какие", "будет", "ожида", "сводк", "данн",
+    "брать", "взять", "нужен")
+#: ...и целиком: «в мае» — время, а в Майкопе — место; так же Апрелевка, Воскресенск, Городец, Солнечногорск.
+_ASIDE_WHOLE = re.compile(
+    r"(?:январ|феврал|апрел|июн|июл|сентябр|октябр|ноябр|декабр)[ьяею]|(?:март|август|город)[аеу]?|ма[йяею]|"
+    r"воскресень[еяю]|солнечн(?:о|ая|ый|ое|ые|ую|ой)")
+_SMALL: FrozenSet[str] = frozenset("в во на для и о об по с со у к до от ли за из не как что там the in for".split())
 
 #: Коды погоды ВМО словами.
 _SKY: Mapping[int, str] = {
@@ -59,10 +64,24 @@ _NEAR_DAYS = ("сегодня", "завтра", "послезавтра")
 #: Чем кончается место в запросе («в Казани») → чем в словаре мест («Казань»): по порядку, что вероятнее.
 _NOUN_ENDS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("ске", ("ск",)), ("граде", ("град",)), ("бурге", ("бург",)), ("ове", ("ов", "ово")), ("еве", ("ев", "ево")),
-    ("ине", ("ин", "ино", "ина")), ("оне", ("он", "она")), ("ах", ("и", "ы", "а")), ("ях", ("и",)), ("и", ("и", "ь", "я")),
-    ("е", ("а", "", "е", "о", "я")), ("ы", ("а", "ы")), ("у", ("", "а", "у")))
+    ("ине", ("ин", "ино", "ина")), ("оне", ("он", "она")), ("вце", ("вец",)), ("ьце", ("ец",)),
+    ("поле", ("поль", "пол")), ("авле", ("авль",)), ("дале", ("даль",)), ("меле", ("мель",)), ("ыре", ("ырь", "ыр")), ("дце", ("дец",)),
+    ("жке", ("жка", "жок")), ("ае", ("ай", "ая")), ("ое", ("ой", "ое")), ("ее", ("ей", "ее")),
+    ("е", ("а", "", "е", "о", "я", "ь")), ("ком", ("кий", "кой", "кое")), ("ном", ("ный", "ной", "ное")),
+    ("нем", ("ний",)), ("ом", ("ый", "ой")), ("ой", ("ая", "ой")), ("ах", ("и", "ы", "а")), ("ях", ("и", "я")), ("и", ("и", "ь", "я")),
+    ("ы", ("а", "ы")), ("у", ("", "а", "у")))
 _ADJECTIVE_ENDS: Tuple[Tuple[str, str], ...] = (
-    ("нем", "ний"), ("ком", "кий"), ("гом", "гий"), ("ом", "ый"), ("ой", "ая"), ("ких", "кие"), ("ых", "ые"), ("их", "ие"))
+    ("ольшом", "ольшой"), ("ухом", "ухой"), ("иевом", "иев"), ("иеве", "иев"), ("нем", "ний"), ("чем", "чий"),
+    ("ком", "кий"), ("гом", "гий"), ("ом", "ый"), ("ней", "няя"), ("ой", "ая"), ("ких", "кие"), ("ых", "ые"), ("их", "ие"))
+#: Чьи области узнаются и без страны.
+_NEAR = ("Россия", "Украина")
+#: Как место зовут — и как оно записано в словаре: разговорное, одноимённое с деревней, без русского имени в словаре.
+_KNOWN_AS: Mapping[str, str] = {
+    "питер": "Санкт-Петербург", "петербург": "Санкт-Петербург", "спб": "Санкт-Петербург", "мск": "Москва",
+    "екб": "Екатеринбург", "ростов": "Ростов-на-Дону", "нижнем": "Нижний Новгород", "челны": "Набережные Челны",
+    "комсомольск": "Комсомольск-на-Амуре", "орле": "Орёл", "крым": "Симферополь", "подмосковье": "Москва",
+    "мурманск": "Murmansk", "ставрополь": "Stavropol’", "алма-ата": "Алматы", "анталья": "Анталия",
+    "шарм-эш-шейх": "Шарм-эль-Шейх", "шарм-аль-шейх": "Шарм-эль-Шейх", "гоа": "Панаджи", "бали": "Денпасар"}
 
 
 def asked(query: str) -> Optional[str]:
@@ -73,7 +92,8 @@ def asked(query: str) -> Optional[str]:
         any(word.startswith(_SUN) for word in plain) and any(word.startswith(_SUN_NEAR) for word in plain))
     if not about or any(word.startswith(_NOT_ABOUT) for word in plain):
         return None
-    return " ".join(word for word, key in zip(words, plain) if key not in _SMALL and not key.startswith(_ASIDE))
+    return " ".join(word for word, key in zip(words, plain)
+                    if key not in _SMALL and not key.startswith(_ASIDE) and not _ASIDE_WHOLE.fullmatch(key))
 
 
 def rows(query: str, fetch: Fetch, home: str) -> List[Dict[str, str]]:
@@ -87,19 +107,25 @@ def rows(query: str, fetch: Fetch, home: str) -> List[Dict[str, str]]:
         "hourly": "temperature_2m,weather_code",
         "daily": "weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max,wind_speed_10m_max,"
                  "sunrise,sunset"}))
-    where = ", ".join(dict.fromkeys(filter(None, (found["name"], found.get("admin1"), found.get("country")))))
+    abroad = found.get("country") if found.get("country") not in _NEAR or not found.get("admin1") else None
+    where = ", ".join(dict.fromkeys(filter(None, (found["name"], found.get("admin1"), abroad))))
     return [{"title": f"Прогноз погоды: {where}", "body": _told(data), "url": "https://open-meteo.com/"}]
 
 
 def _place(name: str, fetch: Fetch) -> Optional[Mapping[str, Any]]:
-    """Самое людное место с этим именем: Москва — та, что в России, а не в Айдахо."""
+    """Самое людное место с этим именем: Москва — та, что в России, а не в Айдахо. Свой городок ближе чужого города:
+    Луга — под Петербургом, хотя в Сенегале больше."""
     found: List[Mapping[str, Any]] = []
     for spelled in _spellings(name):
         answer = fetch(PLACES_URL + urlencode({"name": spelled, "count": 10, "language": "ru"}))
         found += [row for row in answer.get("results") or () if _plain(row.get("name")) == _plain(spelled)]
-        if any((row.get("population") or 0) >= A_CITY for row in found):
+        if any(_people(row) >= A_CITY for row in found):
             break
-    return max(found, key=lambda row: row.get("population") or 0, default=None)
+    return max(found, key=_people, default=None)
+
+
+def _people(row: Mapping[str, Any]) -> int:
+    return (row.get("population") or 1) * (10 if row.get("country") == "Россия" else 1)
 
 
 def _spellings(name: str) -> List[str]:
@@ -108,8 +134,10 @@ def _spellings(name: str) -> List[str]:
     head = "".join(f"{_adjective(word)} " for word in before)
     noun, tail = (last, "") if "-на-" not in last else (last[:last.index("-на-")], last[last.index("-на-"):])
     ends = next(((end, ways) for end, ways in _NOUN_ENDS if noun.lower().endswith(end)), ("", ("",)))
-    stem = noun[:len(noun) - len(ends[0])]
-    return list(dict.fromkeys([*(f"{head}{stem}{way}{tail}" for way in ends[1]), name]))
+    stem = noun[:len(noun) - len(ends[0])].replace("ске-", "ск-")  # «Петропавловске-Камчатском»
+    spelled = list(dict.fromkeys([*(f"{head}{stem}{way}{tail}" for way in ends[1]), name]))
+    known = next((_KNOWN_AS[_plain(one)] for one in spelled if _plain(one) in _KNOWN_AS), None)
+    return [known] if known else spelled
 
 
 def _adjective(word: str) -> str:
@@ -145,9 +173,9 @@ def _told(data: Mapping[str, Any]) -> str:
 
 
 def _warmth(value: float) -> str:
-    """«−2», «0», «+5»: ноль — без знака."""
+    """«минус 2», «0», «плюс 5». Знак словом: «от −2 до −1» модель прочла вслух как «от двух до минус одного»."""
     whole = round(value)
-    return f"{whole:+d}".replace("-", "−") if whole else "0"
+    return f"{'минус' if whole < 0 else 'плюс'} {abs(whole)}" if whole else "0"
 
 
 def _sky(code: Any) -> str:

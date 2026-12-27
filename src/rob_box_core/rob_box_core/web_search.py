@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import ssl
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -46,8 +47,8 @@ BACKEND_RATES = "rates"
 HOME_ENV, HOME = "HOME_PLACE", "Москва"
 #: Новостей — не меньше: из трёх подряд идущих главное может и выпасть.
 NEWS_MIN = 6
-#: Причина отказа, когда не ответил никто (поле ``reason``: по нему диалог выбирает фразу).
-SEARCH_UNAVAILABLE = "search_unavailable"
+#: Причины отказа — не ответил никто, искать нечего (поле ``reason``: по нему диалог выбирает фразу).
+SEARCH_UNAVAILABLE, EMPTY_QUERY = "search_unavailable", "empty_query"
 DEEPSEEK_SEARCH_URL = "https://api.deepseek.com/v1/tools/search"
 DEEPSEEK_KEY_ENV = "DEEPSEEK_API_KEY"
 #: API: запрос 1–128 символов.
@@ -55,7 +56,11 @@ DEEPSEEK_QUERY_MAX = 128
 #: Вместе — внутри срока класса ``query`` (15 с, ``rob_box_dialog.knowledge.ACTION_CLASSES``) с запасом в секунду.
 DDGS_TIMEOUT_S = 10
 DEEPSEEK_TIMEOUT_S = 4.0
-LIVE_TIMEOUT_S = 4.0
+#: Погода ждёт дважды: место и прогноз.
+LIVE_TIMEOUT_S = 6.0
+#: Прогноз, лента и курс за десять минут не меняются; источник молчит — годится ответ не старше трёх часов. На колонке
+#: 27.12.2026 прогноз приходил то за полсекунды, то за девять. Место на карте не переезжает — его помним всегда.
+KEEP_S, STALE_S, KEPT_MAX = 600.0, 3 * 3600.0, 32
 MAX_RESULTS = 10
 SNIPPET_CHARS = 280
 #: ``summary`` DeepSeek написан для модели и длиннее сниппета DuckDuckGo; обрезка — потолок на токены.
@@ -105,16 +110,20 @@ class WebSearch:
 
     def __init__(
         self, log: Any, *, transport: Transport = urllib_transport, environ: Optional[Mapping[str, str]] = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._log = log  # ``info``, ``warning`` и ``error``: логгер узла ROS, ``logging`` или лог колонки
         self._transport = transport
         self._environ = os.environ if environ is None else environ
+        self._clock = clock
+        self._kept: Dict[str, Tuple[float, bytes]] = {}  # адрес → когда и что ответил
 
     def find(self, query: str, max_results: int = 5) -> SearchAnswer:
         """Свежие строки по запросу. Источник промолчал — следующий; промолчали все — отказ, а не «0 результатов»."""
         query = (query or "").strip()
         if not query:
-            return SearchAnswer(False, {}, "Пустой поисковый запрос — уточни, что искать.", "empty_query")
+            return SearchAnswer(False, {"status": "rejected", "reason": EMPTY_QUERY},
+                                "Пустой поисковый запрос — уточни, что искать.", EMPTY_QUERY)
         silent: List[Tuple[str, str]] = []
         for backend, ask in self._sources(query, max(1, min(int(max_results or 5), MAX_RESULTS))):
             try:
@@ -172,9 +181,24 @@ class WebSearch:
     # ── Источники ────────────────────────────────────────────────────────
 
     def _get(self, url: str) -> bytes:
-        status, raw = self._transport("GET", url, {"User-Agent": "rob-box"}, None, LIVE_TIMEOUT_S)
-        if status != 200:
-            raise _Silent(f"HTTP {status}")
+        """Ответ по адресу: недавний — из памяти, источник молчит — и не самый свежий."""
+        at, kept = self._kept.get(url, (float("-inf"), b""))
+        age = self._clock() - at
+        if age < KEEP_S or kept and url.startswith(weather.PLACES_URL):
+            return kept
+        try:
+            status, raw = self._transport("GET", url, {"User-Agent": "rob-box"}, None, LIVE_TIMEOUT_S)
+            if status != 200:
+                raise _Silent(f"HTTP {status}")
+        except Exception as exc:  # noqa: BLE001 — что бы ни подвело, прежний ответ ещё годен
+            if age >= STALE_S:
+                raise
+            self._log.warning(f"[search_web] {url[:60]} молчит ({exc}) — ответ {age / 60:.0f} мин назад")
+            return kept
+        self._kept.pop(url, None)
+        self._kept[url] = (self._clock(), raw)
+        for old in list(self._kept)[:-KEPT_MAX]:
+            del self._kept[old]
         return raw
 
     def _get_json(self, url: str) -> Mapping[str, Any]:
