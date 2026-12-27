@@ -34,13 +34,13 @@ rbx-chat --providers deepseek --debug                            # интера�
 
 | Каталог | Что |
 |---|---|
-| `src/rob_box_core` | общие типы, миграции памяти (`migrations/*.sql`), зеркало сообщений диалога |
+| `src/rob_box_core` | общие типы, поиск в интернете, миграции памяти (`migrations/*.sql`), зеркало сообщений диалога |
 | `src/rob_box_llm` | провайдеры LLM, STT и TTS (`stt_providers/minimax_provider` — распознавание MiniMax) |
 | `src/rob_box_harness` | агентный каркас: агенты, решения, политика подтверждений |
 | `src/rob_box_dialog` | ход диалога, адресация, профиль продукта, фразы и основы промптов |
 | `src/rob_box_dialog_host` | связка хода: мост команд, порты диалога, память, каталог голосов |
 | `src/rob_box_music` | модель музыки (её знание читают фразы медиа) |
-| `src/rob_box_mcp_tools` | ROS-free часть: `base`, `owner_event`, `voice_request` + тул `tools.web_search` (поиск) |
+| `src/rob_box_mcp_tools` | ROS-free часть: `base`, `owner_event`, `voice_request`, `tool_outcome`, `tools.system` (время, громкость, скорость речи), `tools.memory` |
 | `scripts/rap_sync` | спайк «речь в такт» (#3709): слепые A/B пауз MiniMax, кормит `rob_box_dialog.plan.rap_pauses` |
 | `rbx_console.py` | entry point `rbx-chat`: консоль стенда из чекаута робота (стенд — `scripts/dialog*` робота) |
 | `scripts/lint` | копия гардов кода робота (CC, классы, швы, `TEMP(ADR-0148)`) |
@@ -76,6 +76,6 @@ python scripts/lint/check_version_tag.py --tag vX.Y.Z
 
 CI гоняет ту же проверку на push тега `v*` (`.github/workflows/ci.yml`, job `guards`). Теги `v0.7.1`, `v0.7.9`
 и `v0.7.12` вышли со строкой на патч старше — так больше не делаем. v0.7.14 — порт фиксов диалога из rob_box_project (порт не сломан, patch): #5006 — на сроке медиа «ещё собираю» (`media.timeout_pending`), не отказ; #5007 — «говорю медленнее» без `set_speed` ловит `DONE_CLAIMS["speed"]`; n211 — «запомнил двоих» не заявление о новой записи (`unless_after`); #4984 — «говори басом», склеенное STT в чужое слово перед «как диктор», снова шаг тона; отказ одиночного провайдера называет его по имени. Ш3 (v0.7.2) добавил в пакет
-адаптеры речи (`rob_box_llm.stt_providers.minimax_provider`), тул поиска `rob_box_mcp_tools.tools.web_search`
+адаптеры речи (`rob_box_llm.stt_providers.minimax_provider`), поиск (теперь это `rob_box_core.web_search`)
 и консоль `rbx-chat` (добавка модулей, существующий порт не сломан — patch). Если меняется порт или формат профиля,
 поднимается мажорная версия. Потребитель поднимает тег отдельным PR у себя (ADR-0167 §3).
