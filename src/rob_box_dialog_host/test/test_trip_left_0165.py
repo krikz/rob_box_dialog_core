@@ -53,3 +53,23 @@ def test_host_gives_the_turn_the_way_left():
     left.feed(tl.payload(7.5))
     assert V2Ports(None, None, None, None, trip_left=left.meters).trip_left() == 7.5
     assert V2Ports(None, None, None, None).trip_left() is None, "хост без темы - не знает"
+
+
+def test_start_of_the_trip_is_counted_and_carries_no_meters():
+    """Начало поездки - слово «поехал», а не число: путь в этот миг может быть ещё от прежней цели."""
+    left = tl.TripLeft(Clock())
+    for text in (tl.payload(12.0), tl.payload(None), "{}", "[1]", "не json", None, '{"started": 1}'):
+        left.feed(text)
+    assert left.starts == 0
+    left.feed(tl.payload(None, started=True))
+    assert left.starts == 1 and left.meters() is None
+    left.feed(tl.payload(None, started=True))
+    assert left.starts == 2
+
+
+def test_host_gives_the_turn_the_count_of_starts():
+    left = tl.TripLeft(Clock())
+    ports = V2Ports(None, None, None, None, trip_starts=lambda: left.starts)
+    left.feed(tl.payload(None, started=True))
+    assert ports.trip_starts() == 1
+    assert V2Ports(None, None, None, None).trip_starts() == 0, "хост не считает - окно старта идёт до конца"

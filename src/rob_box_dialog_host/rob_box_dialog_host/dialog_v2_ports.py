@@ -181,8 +181,8 @@ class V2Ports:
                  waypoints: Callable[[], Optional[Sequence[str]]] = lambda: None,
                  people: Callable[[], Optional[Sequence[str]]] = lambda: None,
                  map_items: Callable[[], Optional[Sequence[str]]] = lambda: None,
-                 trip_left: Callable[[], Optional[float]] = lambda: None, trip_confirm: Any = None,
-                 way_back: Any = None) -> None:
+                 trip_left: Callable[[], Optional[float]] = lambda: None, trip_starts: Callable[[], int] = lambda: 0,
+                 trip_confirm: Any = None, way_back: Any = None) -> None:
         self._node = node
         #: Имена точек активной карты (хост: тема ``/navigation/waypoints``, ``waypoint_registry``);
         #: ``None`` - не знает.
@@ -194,6 +194,9 @@ class V2Ports:
         self._map_items = map_items
         #: Остаток пути идущей поездки, м (хост: тема ``/navigation/trip_left``, ``trip_left``); ``None`` - не знает.
         self._trip_left = trip_left
+        #: Сколько поездок уже началось (та же тема, ``TripLeft.starts``): выросло - «Еду к точке …» можно говорить
+        #: (``turn.trip_starts``). Хост не считает - всегда ноль.
+        self.trip_starts = trip_starts
         #: Спрашивать ли перед поездкой (``trip_confirm_store.TripConfirmStore``, ``turn.confirm_mode``); ``None`` - хост
         #: режима не держит, и слова о нём - обычные слова.
         self.trip_confirm = trip_confirm
