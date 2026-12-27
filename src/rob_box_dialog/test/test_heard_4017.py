@@ -33,7 +33,7 @@ from rob_box_dialog.heard import (
     stop_hypotheses_diverge,
     stop_reask_phrase,
 )
-from rob_box_dialog.session import MusicStateRef, Session
+from rob_box_dialog.session import MusicStateRef, Session, SessionSnapshot
 from rob_box_dialog.turn import Answer, TurnEngine
 from rob_box_dialog.words import STOP_CLEAR, STOP_DISPUTED, STOP_NONE, stop_verdict
 
@@ -125,6 +125,41 @@ def test_a_word_that_does_not_exist_is_repaired_anywhere(text, said):
 @pytest.mark.parametrize("text", ["нас семеро", "спой семерым", "говори с семьёй", "сыграй в семёрку"])
 def test_real_words_about_seven_and_family_stay(text):
     assert repair(text) == Repaired(text)
+
+
+# -- «говорю …» вместо «говори …» ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text, said", [
+    ("говорю нормально", "говори нормально"),
+    ("Говорю чуть медленнее", "говори чуть медленнее"),
+    ("говорю голосом весельчак", "говори голосом весельчак"),
+    ("верни обычный голос говорю своим обычным голосом", "верни обычный голос говори своим обычным голосом"),
+    ("говорю химерой", "говори химерой"),
+    ("говорю семерой", "говори химерой"),
+    ("говорю как обычно", "говори как обычно"),
+    ("говорю потише", "говори потише"),
+    ("говорю звуками", "говори звуками"),
+])
+def test_speak_heard_as_i_speak_is_a_request_again(text, said):
+    """Яндекс, 27.12.2026: «говори нормально» четырнадцать раз из четырнадцати пришло как «говорю …» (#7152)."""
+    assert repair(text).text == said
+
+
+@pytest.mark.parametrize("text", [
+    "я говорю медленнее тебя", "не говорю громко", "говорю тебе правду", "говорю как есть", "я тебе говорю нормально",
+    "говорю", "говорю и показываю",
+])
+def test_a_story_about_speaking_is_not_repaired(text):
+    assert repair(text) == Repaired(text)
+
+
+def test_the_repaired_request_is_understood_by_the_code():
+    """Починка нужна, только если код начинает понимать: темп и голос - Tier-1, модель не зовётся."""
+    snapshot = SessionSnapshot(agent="personality", session_id="t", epoch=0, started_at=0.0)
+    for heard in ("говорю нормально", "говорю медленнее", "говорю обычным голосом", "говорю громче"):
+        assert match(heard, snapshot) is None, heard
+        assert match(repair(heard).text, snapshot) is not None, heard
 
 
 def test_both_tables_work_in_one_phrase():
