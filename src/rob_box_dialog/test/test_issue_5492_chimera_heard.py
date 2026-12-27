@@ -7,13 +7,21 @@
 * «Робот, говори химерой детским.» - как «робот говорит химеры детским»: ``set_voice`` в срезе не было, модель ответила
   «Химера умеет только вызовы существ»; со второй попытки пришло «робот говори химеры детским» - Tier-1 сработал.
 
+Живой робот 26.12.2026, 12:27-12:28 UTC: «говори химерой» дважды подряд пришло как «говори семерой», и робот отвечал
+«Семерым - целая команда!». Слова «семерой» в русском нет, его чинит адресация (``heard.repair``).
+
 Реестр голосов - настоящий (``tts_voice_registry``), как в ходе на роботе.
 """
 
 import pytest
 
+from robot_wake_fixture import ROBOT_WAKE  # noqa: E402 - тестовый профиль робота
+
 from rob_box_dialog import knowledge as kn
+from rob_box_dialog.address import decide
+from rob_box_dialog.backlog import Backlog, Heard
 from rob_box_dialog.grammar import Tier1Command, match
+from rob_box_dialog.rap_ask import chimera_rap
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog.tools_view import available_tools, groups_for, voice_asked
 from rob_box_dialog_host import tts_voice_registry as registry
@@ -48,6 +56,27 @@ HEARD = [
 def test_a_phrase_as_stt_heard_it_still_changes_the_voice(text, voice):
     assert match(text, IDLE, _voices("minimax")) == _set_voice(voice, "chimera"), text
     assert match(text, IDLE, _voices("chimera")) == _set_voice(voice), text
+
+
+def _addressed(text):
+    """Реплика с микрофона, как её видит ход: вейк снят, искажённые слова починены."""
+    heard = Heard(text=text, t=100.0, source="respeaker", doa_deg=None, person_ref="", voice_s=0.0, faces=frozenset())
+    return decide(heard, Backlog(), list(ROBOT_WAKE))
+
+
+@pytest.mark.parametrize("text, voice", [
+    ("робот говори семерой", "chimera_male"),
+    ("робот говори семерой детской", "chimera_child"),
+])
+def test_chimera_heard_as_a_word_that_does_not_exist(text, voice):
+    said = _addressed(text)
+    assert match(said.command or said.text, IDLE, _voices("minimax")) == _set_voice(voice, "chimera")
+    assert said.stt_fixes == ("«семерой» → «химерой»",)
+
+
+def test_a_rap_by_chimera_heard_the_same_way():
+    """12:41 UTC, «зачитай рэпчик химерой»."""
+    assert chimera_rap(_addressed("робот зачитай рэпчик семерой").text)
 
 
 NOT_HEARD = [
