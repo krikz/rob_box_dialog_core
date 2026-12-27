@@ -2,8 +2,7 @@
 """test_encounter.py — тесты шва «Встреча» (issue #2442).
 
 Покрывает модуль ``rob_box_harness.encounter`` через его интерфейс:
-``EncounterSeam.current()`` (чтение) / ``EncounterSeam.observe()``
-(запись адаптером) и голосовой адаптер ``VoiceEncounterAdapter``.
+``EncounterSeam.current()`` (чтение) / ``EncounterSeam.observe()`` (запись).
 
 Acceptance-сценарий issue #2442 (п. 7а): голосовой сигнал (``кто=X``,
 ``уверенность=0.9``) и сигнал канала «лицо» (``кто=X``,
@@ -23,8 +22,6 @@ from rob_box_harness.encounter import (
     Encounter,
     EncounterChannel,
     EncounterSeam,
-    VoiceEncounterAdapter,
-    acquaintance_from_speaker_result,
 )
 from rob_box_harness.identity import Acquaintance, IdentitySeam
 from rob_box_harness.memory import InMemoryStore
@@ -168,76 +165,3 @@ def _init_store() -> InMemoryStore:
     store = InMemoryStore()
     _run(store.init())
     return store
-
-
-class TestVoiceEncounterAdapter:
-    def test_known_speaker_feeds_voice_channel(self):
-        seam = _seam()
-        adapter = VoiceEncounterAdapter(seam)
-        payload = {
-            "is_known": True,
-            "speaker_id": "u1",
-            "name": "Денис",
-            "confidence": 0.93,
-        }
-        enc = _run(adapter.on_speaker_result(payload, now=100.0))
-        assert enc.who == Acquaintance(id="u1", name="Денис", confidence=0.93)
-        assert enc.channels == {EncounterChannel.VOICE}
-        assert enc.confidence == pytest.approx(0.93)
-
-    def test_unknown_speaker_still_valid_encounter_without_who(self):
-        seam = _seam()
-        adapter = VoiceEncounterAdapter(seam)
-        enc = _run(adapter.on_speaker_result({"is_known": False}, now=0.0))
-        assert enc.who is None
-        assert enc.channels == {EncounterChannel.VOICE}
-
-    def test_registered_event_is_not_a_presence_signal(self):
-        seam = _seam()
-        adapter = VoiceEncounterAdapter(seam)
-        result = _run(
-            adapter.on_speaker_result(
-                {"event": "registered", "speaker_id": "u1"}, now=0.0
-            )
-        )
-        assert result is None  # ack не создаёт Встречу
-        assert seam.current(now=0.0) is None
-
-    def test_two_channels_via_adapter_and_direct_observe_merge(self):
-        """Тот же сценарий, что и acceptance, но voice идёт через адаптер."""
-        seam = _seam()
-        adapter = VoiceEncounterAdapter(seam)
-        payload = {
-            "is_known": True,
-            "speaker_id": "denis",
-            "name": "Денис",
-            "confidence": 0.9,
-        }
-        _run(adapter.on_speaker_result(payload, now=1000.0))
-        merged = _run(
-            seam.observe(
-                EncounterChannel.FACE,
-                Acquaintance(id="denis"),
-                0.8,
-                now=1000.4,
-            )
-        )
-        assert merged.channels == {EncounterChannel.VOICE, EncounterChannel.FACE}
-        assert merged.confidence == pytest.approx(0.9)
-
-
-class TestAcquaintanceFromSpeakerResult:
-    def test_junk_name_filtered(self):
-        a = acquaintance_from_speaker_result(
-            {"is_known": True, "speaker_id": "u1", "name": "Null", "confidence": 0.5}
-        )
-        assert a is not None
-        assert a.name is None
-
-    def test_missing_speaker_id_is_unresolved(self):
-        assert (
-            acquaintance_from_speaker_result({"is_known": True, "name": "X"}) is None
-        )
-
-    def test_unknown_is_none(self):
-        assert acquaintance_from_speaker_result({"is_known": False}) is None

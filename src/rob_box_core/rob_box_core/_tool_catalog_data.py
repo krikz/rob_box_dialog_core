@@ -1,20 +1,8 @@
-"""Dialogue tool catalog — GENERATED, do not edit by hand.
+"""Каталог тулов по умолчанию: его видят продукты без своего файла — колонка, консоль, тесты ядра.
 
-Source of truth: the ``MCPTool`` subclasses in
-``src/rob_box_mcp_tools/rob_box_mcp_tools/tools/*.py``.
-
-Regenerate with::
-
-    python tools/gen_tool_catalog.py
-
-``test_tool_catalog_is_current`` fails the build when this file drifts from
-the tool classes, which is what keeps the LLM-facing catalog and the
-executable tools from disagreeing (they did, for a long time — see the
-generator's module docstring).
-
-Consumers: ``rob_box_core.tool_catalog`` (typed access) and, through it,
-``rob_box_harness.core.tool_registry`` — neither may import ROS2, which is
-why this is checked-in data rather than an import-time reflection.
+У робота каталог свой, ``docker/sound/config/tool_catalog.json``: его пишет ``tools/gen_tool_catalog.py`` из классов
+тулов, а хост берёт по ``ROB_BOX_TOOL_CATALOG`` (``rob_box_core.tool_catalog``). Этот файл генератор не трогает: новый
+тул ядра вписывают сюда руками, тем же PR.
 """
 
 from __future__ import annotations

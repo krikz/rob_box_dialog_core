@@ -16,14 +16,12 @@ MiniMax is NOT the same as Xiaomi MiMo — the latter is already shipped as
 ``MiMoProvider`` against ``api.xiaomimimo.com``. Use this adapter only when
 you want MiniMax.
 
-Design constraints (see ``architecture/minimax-provider.md`` and
-``docs/adr/0002-minimax-provider.md``):
+Design constraints:
 
 * Inherits from ``_OpenAICompatibleProvider`` so we reuse the OpenAI Chat
   Completions wire format and the existing ``openai`` SDK.
-* ``streaming_tools=False`` — streaming tool-call delta aggregation is not yet
-  implemented in the wire-format adapter; callers must use ``complete()`` for
-  tool requests.
+* Tool calls work in both ``complete()`` and ``stream()``: the base class joins
+  the streamed argument deltas and yields every call assembled.
 * Image input is gated per-model by an explicit list
   (:data:`_MINIMAX_VISION_MODELS`, filled from live probes, not from a
   substring of the name). Other models raise ``CapabilityUnavailableError``
@@ -337,8 +335,6 @@ class MiniMaxProvider(_OpenAICompatibleProvider):
     DEFAULT_MODEL = "MiniMax-M3"
 
     # ``MiniMax-M3`` supports image input, tools and streaming text.
-    # Streaming tool calls are deliberately False — the OpenAI-compatible
-    # wire-format adapter doesn't aggregate streaming tool-call deltas.
     _CAPABILITIES = ProviderCapabilities(
         text=True,
         streaming_text=True,

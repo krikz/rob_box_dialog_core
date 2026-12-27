@@ -6,12 +6,6 @@ from rob_box_harness.executors.core_adapter import (
     MCPBridgeProviderAdapter,
     adapt_tool_provider,
 )
-from rob_box_harness.executors.local import (
-    HarnessIntrospection,
-    LocalSkillProvider,
-    LocalToolProvider,
-    build_default_local_skill_provider,
-)
 from rob_box_harness.executors.ros_mcp import (
     ROSMCPBridge,
     ROSMCPToolProvider,
@@ -23,10 +17,6 @@ __all__ = [
     "LocalSkillProviderAdapter",
     "MCPBridgeProviderAdapter",
     "adapt_tool_provider",
-    "HarnessIntrospection",
-    "LocalSkillProvider",
-    "LocalToolProvider",
-    "build_default_local_skill_provider",
     "ROSMCPBridge",
     "ROSMCPToolProvider",
     "descriptor_from_function_tool",

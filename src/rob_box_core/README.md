@@ -1,38 +1,27 @@
 # rob_box_core
 
-Cross-cutting abstractions shared by every rob_box harness. P0 foundation
-per `docs/adr/0001-harness-architecture.md` and `docs/refactoring-plan.md`.
+Договоры, которыми пользуются сразу и ядро, и робот: форма сообщений, имена топиков, таблицы, у которых должен быть
+один хозяин. Импортируется без ROS: где нужен `rclpy`, он подключается внутри функции или приходит узлом-параметром.
 
-This package is deliberately ROS-free at its core — the same code is exercised
-in unit tests without bringing up `rclpy`. ROS-specific helpers (logger adapter,
-param guard) are intentionally deferred to P1.
+| О чём | Модули |
+|---|---|
+| речь робота: что сказать, кому и каким голосом; кто говорит, тот зовёт этого клиента | `utterance.py`, `speech_client.py` |
+| лицо и события хода; состояние голоса для шлема и кольца | `expression_client.py`, `voice_state.py` |
+| тулы: каталог, порт исполнителя, какие из них музыкальные, разметка вызова в тексте | `tool_catalog.py`, `ports.py`, `music_tools.py`, `tool_call_markup.py` |
+| кто говорит: результат узнавания, клички, описание персонажа, «мусорные» имена | `speaker_wire.py`, `epithets.py`, `persona.py`, `speaker_names.py` |
+| что расслышано: гипотезы распознавания, нарезка на фразы, слова темы | `stt_hypotheses.py`, `speech_segmentation.py`, `topic_words.py` |
+| мост к шлему Quest и команды аватару | `bridge_protocol.py`, `avatar_command.py` |
+| память на диске: где файл и как меняется его схема | `tools_db.py`, `migrations/` |
+| у робота: батарея, трансформы, классы предметов, режим прогона, запуск голоса | `battery.py`, `tf_lookup.py`, `object_classes.py`, `e2e_mode.py`, `dialog_engine.py` |
+| служебное | `message_gate.py`, `metrics_server.py`, `provider_publisher.py`, `token_estimate.py`, `msg_stub.py`, `tools/` |
 
-## Modules
+Каталог тулов у робота свой: `docker/sound/config/tool_catalog.json`, хост берёт его по `ROB_BOX_TOOL_CATALOG`.
+`_tool_catalog_data.py` — каталог по умолчанию, для колонки, консоли и тестов; новый тул ядра вписывают туда руками.
 
-| Module             | What it gives you                                          |
-|--------------------|------------------------------------------------------------|
-| `clock.py`         | `Clock` ABC + `SystemClock` / `MockClock`. Time injection. |
-| `memory.py`        | `MemoryStore` port + `InMemoryStore`. Persistence.         |
-| `dialogue_state.py`| `DialogueState` + `DialogueStateMachine`. P0.3 wrapper.    |
+Новое кладите сюда, только если этим пользуются и ядро, и робот. Нужно одному — пусть там и живёт.
 
-## `dialogue_state` — important note
-
-The `DialogueState` enum here is a *new* type (still string-valued), not a
-re-export of `rob_box_voice.core.dialogue_manager.DialogueState`. Both enums
-share the same string values (`"IDLE"`, `"LISTENING"`, `"DIALOGUE"`,
-`"SILENCED"`) so they're interchangeable on the wire, but they're distinct
-types in Python. This is by design: P0 is additive only, the existing
-`DialogueManager` stays as-is until P1.
-
-`DialogueStateMachine` is the formal port — explicit transition table, illegal
-transitions raise, `on_enter` / `on_exit` hooks available. It is *not yet wired
-into* the live `DialogueNode`; that migration happens in P1 per the plan.
-
-## Testing
+## Проверка
 
 ```bash
-cd src/rob_box_core
-PYTHONPATH=. python3 -m pytest test/ -v
-PYTHONPATH=. python3 -m coverage run --source=rob_box_core -m pytest test/
-python3 -m coverage report --include='rob_box_core/*'
+cd src/rob_box_core && python -m pytest test
 ```

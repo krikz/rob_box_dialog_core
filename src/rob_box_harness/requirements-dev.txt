@@ -19,7 +19,7 @@ pytest-asyncio>=0.21
 # to enforce a minimum threshold on the harness module.
 pytest-cov>=4.0
 
-# YAML parser — used by rob_box_harness.config.load_config.
+# YAML parser — the tool table of rob_box_harness.core.confirmation_policy.
 PyYAML>=6.0
 
 # The LLM provider port lives in ``rob_box_llm``. A bare

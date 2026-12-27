@@ -1,21 +1,7 @@
-"""ToolProvider port — execution of tool calls issued by the LLM.
+"""Порт исполнителя тулов: какие тулы есть (``discover``), выполнить вызов модели (``execute``), закрыться (``aclose``).
 
-This module owns the abstract contract for tool execution; the
-richer ``ToolCall`` / ``ToolResult`` value objects are re-exported
-from ``rob_box_llm`` so the harness can pass them through to the
-LLM without round-tripping through dicts.
-
-ADR-0001 §2.4.2 lists three required methods:
-
-* :meth:`ToolProvider.discover` — list tool specs the provider can
-  execute (used by the LLM's tool-choice step).
-* :meth:`ToolProvider.execute`  — run a single call and return a
-  ``ToolResult`` (or raise on transport-level failure).
-* :meth:`ToolProvider.aclose`   — release resources.
-
-The :class:`FakeToolProvider` is the brain-dead in-memory
-implementation: a registered dict of ``name -> callable`` plus
-a discovery manifest. It is the workhorse of the smoke test.
+Вызов и ответ — ``ToolCall``/``ToolResult`` из ``rob_box_llm``. :class:`FakeToolProvider` — словарь «имя → функция» в
+памяти: для тестов и для оператора без тулов (``tool_provider=fake`` у супервизора робота).
 """
 
 from __future__ import annotations
@@ -32,9 +18,7 @@ class ToolSpec:
     """Description of a single tool exposed by a provider.
 
     ``parameters`` is the JSON Schema dict that the LLM uses to
-    decide what to call. ``name`` is the canonical identifier; two
-    providers MUST NOT register the same name under the same
-    harness — the harness registry raises on a collision.
+    decide what to call. ``name`` is the canonical identifier.
     """
 
     name: str
@@ -75,9 +59,7 @@ class ToolExecutionError(Exception):
     """Raised when a :class:`ToolProvider` cannot deliver a call.
 
     Distinct from a tool-level failure (which becomes a
-    ``ToolResult(is_error=True)``). This is a transport / wiring
-    problem that the harness should surface to ``on_error`` and
-    consider retrying.
+    ``ToolResult(is_error=True)``): this is a transport / wiring problem.
     """
 
     def __init__(
@@ -93,15 +75,7 @@ class ToolExecutionError(Exception):
 
 
 class FakeToolProvider(ToolProvider):
-    """In-memory tool provider driven by a name → (spec, handler) map.
-
-    Two ways to use it:
-
-    1. **Register tools up-front** — pass a dict to the constructor.
-    2. **Register tools later** — call :meth:`register` from the
-       harness's ``init`` lifecycle so the harness stays in control
-       of the manifest.
-    """
+    """Тулы в памяти: имя → (описание, функция), из конструктора или :meth:`register`. По умолчанию — ни одного."""
 
     name = "fake"
 
@@ -110,40 +84,9 @@ class FakeToolProvider(ToolProvider):
         tools: Mapping[str, tuple[ToolSpec, ToolHandler]] | None = None,
     ) -> None:
         self._tools: dict[str, tuple[ToolSpec, ToolHandler]] = dict(tools or {})
-        # Register the built-in "echo" tool so the smoke harness's
-        # DummyLLMProvider tool-call path works out of the box.
-        if "echo" not in self._tools:
-            self._register_builtin_echo()
-
-    def _register_builtin_echo(self) -> None:
-        """Register a built-in ``echo`` tool unless one already exists.
-
-        Tests may register their own ``echo`` tool with custom behaviour;
-        we only install the default when no ``echo`` tool has been
-        registered yet (either via constructor or ``register()``).
-        """
-        if "echo" in self._tools:
-            return
-        echo_spec = ToolSpec(
-            name="echo",
-            description="Echo back the provided arguments.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "text": {"type": "string", "description": "Text to echo back."},
-                },
-            },
-        )
-
-        async def _echo_handler(args: Mapping[str, Any]) -> str:
-            return f"echo: {args.get('text', '')}"
-
-        self._tools["echo"] = (echo_spec, _echo_handler)
 
     def register(self, spec: ToolSpec, handler: ToolHandler) -> None:
-        """Register a tool. Silently overrides an existing registration.
-        with the same name — tests use this to replace the built-in
-        ``echo`` tool with a custom capturing handler."""
+        """Register a tool; the same name silently replaces the earlier one."""
         self._tools[spec.name] = (spec, handler)
 
     async def discover(self) -> tuple[ToolSpec, ...]:
@@ -180,9 +123,7 @@ class FakeToolProvider(ToolProvider):
 def _stringify(value: Any) -> str:
     """Coerce a tool return value into a string for the LLM.
 
-    Plain strings pass through; everything else is ``repr()``'d to
-    keep the contract narrow. Concrete harnesses can override by
-    registering a richer handler.
+    Plain strings pass through; everything else is ``repr()``'d.
     """
     if isinstance(value, str):
         return value

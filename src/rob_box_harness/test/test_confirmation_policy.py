@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import pytest
 
-from rob_box_harness.config import ConfirmationPolicyConfig
 from rob_box_harness.core.confirmation_policy import (
     EMERGENCY_TOOLS,
     AcceptanceDecision,

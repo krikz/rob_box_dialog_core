@@ -114,47 +114,7 @@ def test_exhausted_pool_gets_numeric_suffix():
 # ── Пересмотр ────────────────────────────────────────────────────────────────
 
 
-def test_should_review_respects_interval():
-    day = ep.SECONDS_PER_DAY
-    assert ep.should_review(None, 1000.0) is True
-    assert ep.should_review(0.0, 10 * day) is False
-    assert ep.should_review(0.0, 31 * day) is True
-
-
-def test_find_distinctive_topic_only_for_new_dominant_theme():
-    tags = ep.extract_tags(
-        ["шахматы, дебют, эндшпиль", "ферзь, ладья, рокировка и гамбит"]
-    )
-    # Та же тема, что уже в профиле → повода менять кличку нет.
-    assert ep.find_distinctive_topic(["шахматы"], tags) is None
-    # Новая доминирующая тема → повод есть.
-    assert ep.find_distinctive_topic(["техно"], tags) == "шахматы"
-
-
-def test_find_distinctive_topic_ignores_weak_theme():
-    weak = [ep.TagScore(cluster="спорт", hits=1, share=0.1)]
-    assert ep.find_distinctive_topic([], weak) is None
-
-
 # ── Слой 2: кличка от LLM ────────────────────────────────────────────────────
-
-
-def test_llm_prompt_mentions_topic_and_replies():
-    prompt = ep.build_llm_prompt(
-        ["разбирал эндшпиль", "люблю дебюты"],
-        fallback="Гроссмейстер",
-        cluster="шахматы",
-        hints=["Гроссмейстер", "Магистр", "Кадет"],
-    )
-    assert "шахматы" in prompt
-    assert "эндшпиль" in prompt
-    # Кличка не для ушей юзера — это должно быть сказано модели прямо.
-    assert "самому человеку её не говорят" in prompt
-
-
-def test_llm_prompt_survives_empty_history():
-    prompt = ep.build_llm_prompt([], fallback="Странник")
-    assert "Странник" in prompt
 
 
 def test_sanitize_llm_epithet_strips_quotes_and_signature():
@@ -243,11 +203,6 @@ def test_sanitize_llm_epithet_keeps_ordinary_labels(good):
     assert ep.sanitize_llm_epithet(good) == good
 
 
-def test_llm_prompt_forbids_stranger_epithets():
-    prompt = ep.build_llm_prompt(["привет"], fallback="Наблюдатель")
-    assert "незнакомц" in prompt.lower()
-
-
 # ── Issue #2886: у отказа есть причина ───────────────────────────────────────
 
 
@@ -329,15 +284,6 @@ def test_issue_2887_short_name_matches_only_whole_word():
     """«Лев» не должен резать «Левша»: короткие имена — только целиком."""
     assert ep.check_llm_epithet("Мудрый левша", names=["Лев"])[0] == "Мудрый левша"
     assert ep.check_llm_epithet("Мудрый Лев", names=["Лев"]) == (None, "name")
-
-
-def test_issue_2887_prompt_asks_for_two_to_four_words_from_traits():
-    prompt = ep.build_llm_prompt(["я бегаю марафоны"], fallback="Атлет", cluster="спорт")
-    assert "ОДНО слово" not in prompt
-    assert "2–4 слов" in prompt
-    assert "Мудрый собеседник-спортсмен" in prompt
-    assert "рассказал о себе" in prompt
-    assert "имя" in prompt
 
 
 def _all_dictionary_labels():
@@ -437,19 +383,6 @@ def test_issue_2926_no_dictionary_label_means_refusal():
     assert not bad, f"словарные клички-«отказы»: {bad}"
 
 
-def test_issue_2926_prompt_no_longer_echoes_refusal_placeholder():
-    """Плейсхолдер пустой истории раньше буквально был «пока нечего показать»
-
-    — модель дословно повторяла его как кличку (issue #2926). Новый
-    плейсхолдер не похож на ответ, а промпт разрешает вернуть «-», когда
-    фактов о человеке нет.
-    """
-    prompt = ep.build_llm_prompt([], fallback="Странник")
-    assert "пока нечего показать" not in prompt.lower()
-    assert "-" in prompt
-    assert "фактов" in prompt.lower() or "не хватает" in prompt.lower()
-
-
 def test_issue_2926_check_llm_epithet_names_refusal_reason():
     label, why = ep.check_llm_epithet("Пока нечего показать")
     assert label is None
@@ -458,51 +391,3 @@ def test_issue_2926_check_llm_epithet_names_refusal_reason():
 
 # ── Issue #2934: переспрос LLM-клички, когда появились факты ────────────────
 
-
-def test_issue_2934_no_reask_before_enough_messages():
-    """Меньше EPITHET_REASK_MIN_MESSAGES реплик — фактов ещё мало, не спрашиваем."""
-    assert ep.should_reask_llm_epithet([], 0) is False
-    assert (
-        ep.should_reask_llm_epithet([], ep.EPITHET_REASK_MIN_MESSAGES - 1) is False
-    )
-
-
-def test_issue_2934_reask_once_facts_accumulated():
-    """Реплик накопилось достаточно, кличка всё ещё словарная — переспрашиваем."""
-    history = [{"ts": 1.0, "old": None, "new": "Странник", "reason": ep.REASON_FIRST_SEEN}]
-    assert (
-        ep.should_reask_llm_epithet(history, ep.EPITHET_REASK_MIN_MESSAGES) is True
-    )
-
-
-def test_issue_2934_empty_history_still_dictionary():
-    """Профиль без единой записи в истории тоже 'ещё словарный' (#2934)."""
-    assert ep.should_reask_llm_epithet([], ep.EPITHET_REASK_MIN_MESSAGES) is True
-
-
-def test_issue_2934_llm_epithet_is_not_overwritten():
-    """Если последний пересмотр — REASON_LLM, кличку не трогаем (#2887)."""
-    history = [
-        {"ts": 1.0, "old": None, "new": "Странник", "reason": ep.REASON_FIRST_SEEN},
-        {"ts": 2.0, "old": "Странник", "new": "Ночной паяльщик моторов", "reason": ep.REASON_LLM},
-    ]
-    assert (
-        ep.should_reask_llm_epithet(history, ep.EPITHET_REASK_MIN_MESSAGES * 10)
-        is False
-    )
-
-
-def test_issue_2934_new_topic_reason_still_dictionary():
-    """REASON_NEW_TOPIC — тоже словарный пересмотр (#1787), можно переспрашивать."""
-    history = [
-        {"ts": 1.0, "old": None, "new": "Странник", "reason": ep.REASON_FIRST_SEEN},
-        {
-            "ts": 2.0,
-            "old": "Странник",
-            "new": "Наблюдатель",
-            "reason": f"{ep.REASON_NEW_TOPIC}:техно",
-        },
-    ]
-    assert (
-        ep.should_reask_llm_epithet(history, ep.EPITHET_REASK_MIN_MESSAGES) is True
-    )

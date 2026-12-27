@@ -64,32 +64,13 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 # ── Настройки ────────────────────────────────────────────────────────────────
 
-# Доля упоминаний кластера, ниже которой тема не считается доминирующей.
-# 0.4 — из research §4.1 («новая доминирующая тема > 40% последних реплик»).
-DOMINANT_SHARE: float = 0.4
-
-# Минимальный интервал между пересмотрами эпитета (research §4.1: N=30).
-MIN_REVIEW_INTERVAL_DAYS: int = 30
-SECONDS_PER_DAY: int = 86400
-
 # Сколько слов минимум должно быть в выборке, чтобы вообще считать теги.
 # Одно слово «шахматы» в потоке из трёх слов — не тема, а случайность.
 MIN_WORDS_FOR_TAGS: int = 8
 
 # Причины смены эпитета (пишутся в epithet_history.reason).
 REASON_FIRST_SEEN = "first_seen"
-REASON_NEW_TOPIC = "new_topic"
 REASON_USER_OVERRIDE = "user_override"
-REASON_LLM = "llm"
-
-# Issue #2934 — при регистрации (REASON_FIRST_SEEN) о человеке ещё нет
-# фактов, и LLM честно отвечает «-» (#2927): словарная кличка остаётся
-# навсегда, клички из 2–4 слов (#2887) перестают появляться вообще.
-# Сколько реплик спикера должно накопиться, прежде чем есть смысл
-# попросить LLM снова — маленькое число: кличка фоновая, ждать
-# MIN_WORDS_FOR_TAGS-объёма речи означало бы держать очередной запрос
-# до момента, когда тема разговора уже сменится.
-EPITHET_REASK_MIN_MESSAGES: int = 3
 
 # Причины отказа LLM-клички (issue #2886: пишутся в лог speaker_id_node,
 # чтобы по логу было видно, какая проверка сработала).
@@ -112,9 +93,6 @@ LLM_EPITHET_MAX_WORDS: int = 4
 LLM_EPITHET_MIN_LEN: int = 5
 LLM_EPITHET_MAX_LEN: int = 48
 
-# Короткая кличка лица (``check_llm_epithet(..., short=True)``): 1–2 слова, до 20 знаков, как у словарных
-# («Странник», «Очкарик»). MiniMax-M3 присылал в поле кличка описание («Мужчина в тёмной одежде»).
-SHORT_EPITHET_MIN_WORDS: int = 1
 SHORT_EPITHET_MAX_WORDS: int = 2
 SHORT_EPITHET_MAX_LEN: int = 20
 
@@ -576,54 +554,6 @@ def choose_epithet(
 # ── Слой 2: кличка от LLM ────────────────────────────────────────────────────
 
 
-def build_llm_prompt(
-    messages: Sequence[str],
-    *,
-    fallback: str,
-    cluster: str = "default",
-    hints: Sequence[str] = (),
-) -> str:
-    """Собрать запрос к LLM на выдумывание клички.
-
-    Issue #2887 (решение Шифу 23.09.2026): просим 2–4 слова из черт
-    человека — того, что он рассказал о себе, — а не общую метку.
-    Словарный кандидат (``fallback``) и соседи по кластеру (``hints``)
-    идут в промпт как **слова-ориентиры по теме**, не как образец формы:
-    они однословные, а нужна кличка из нескольких слов.
-
-    Issue #2926 — живой прогон показал, что при пустой истории реплик
-    модель дословно повторяла плейсхолдер «(пока нечего показать)» как
-    саму кличку. Плейсхолдер переписан так, чтобы не выглядеть ответом
-    («реплик нет»), а промпт явно разрешает вернуть ``-``, когда фактов о
-    человеке не хватает: словарная кличка (``fallback``) уже записана в БД
-    и не нуждается в замене выдумкой без опоры на реальные черты.
-    """
-    recent = "\n".join(f"- {m}" for m in list(messages)[-5:] if m)
-    hint_line = ", ".join(hints[:3]) if hints else fallback
-    return (
-        "Ты придумываешь ВНУТРЕННЮЮ кличку собеседника для робота. "
-        "Она нужна, чтобы различать людей с одинаковыми именами и "
-        "рассказывать другим о тех, чьего имени робот не знает; самому "
-        "человеку её не говорят.\n\n"
-        f"Основная тема собеседника: {cluster}.\n"
-        f"Последние реплики:\n{recent or '(реплик нет)'}\n\n"
-        f"Слова-ориентиры по теме (можно взять за основу): {hint_line}.\n\n"
-        f"Верни кличку из {LLM_EPITHET_MIN_WORDS}–{LLM_EPITHET_MAX_WORDS} слов "
-        "на русском, первое слово с большой буквы, например «Мудрый "
-        "собеседник-спортсмен» или «Ночной паяльщик моторов». Собери её из "
-        "того, что человек рассказал о себе: занятия, увлечения, манера "
-        "речи — чтобы она подходила именно ему, а не любому. Без кавычек, "
-        "пояснений, цифр и знаков препинания (дефис внутри слова можно). "
-        "Не используй имя человека. Кличка должна быть уважительной: без "
-        "насмешек над внешностью, здоровьем, национальностью и без грубых "
-        "слов. Это человек, которого робот уже знает, — не называй его "
-        "незнакомцем, гостем, анонимом или чужаком. Если фактов о человеке "
-        "не хватает — не выдумывай ничего похожего на кличку и не пиши, что "
-        "нечего сказать: просто верни один символ «-», кличка тогда "
-        "останется прежней."
-    )
-
-
 def normalize_epithet(label: Optional[str]) -> str:
     """Ключ сравнения кличек: нижний регистр, ё→е, одиночные пробелы.
 
@@ -785,79 +715,12 @@ def is_stranger_epithet(label: Optional[str]) -> bool:
 # ── Пересмотр ────────────────────────────────────────────────────────────────
 
 
-def should_review(
-    last_review_ts: Optional[float],
-    now_ts: float,
-    *,
-    min_interval_days: int = MIN_REVIEW_INTERVAL_DAYS,
-) -> bool:
-    """Прошло ли достаточно времени с прошлого пересмотра эпитета.
-
-    ``None`` (никогда не пересматривали) → ``True``.
-    """
-    if last_review_ts is None:
-        return True
-    return (now_ts - float(last_review_ts)) >= min_interval_days * SECONDS_PER_DAY
-
-
-def should_reask_llm_epithet(
-    epithet_history: Sequence[dict],
-    message_count: int,
-    *,
-    min_messages: int = EPITHET_REASK_MIN_MESSAGES,
-) -> bool:
-    """Пора ли снова попросить LLM кличку, когда накопились факты (#2934).
-
-    При первом знакомстве (``REASON_FIRST_SEEN``) LLM спрашивают кличку
-    раньше, чем человек успел о себе что-то рассказать — #2927 сделал
-    честный отказ ``-`` штатным для этого момента, и без повторного
-    запроса словарная кличка остаётся навсегда: клички из 2–4 слов
-    (#2887) не появляются вообще.
-
-    ``True`` только пока кличка словарная: если последняя запись в
-    ``epithet_history`` — ``REASON_LLM``, LLM её уже придумала, и трогать
-    не нужно (#2887 — LLM-кличка не перезаписывается). Пустая история
-    (профиль без единого пересмотра) тоже считается «ещё словарной».
-
-    Частоту («не чаще раза на профиль за сессию») эта функция не
-    считает — у неё нет состояния между вызовами; это обязанность
-    вызывающего кода (``speaker_id_node._epithet_llm_reasked``).
-    """
-    if message_count < min_messages:
-        return False
-    if epithet_history and epithet_history[-1].get("reason") == REASON_LLM:
-        return False
-    return True
-
-
-def find_distinctive_topic(
-    current_tags: Sequence[str],
-    new_tags: Sequence[TagScore],
-    *,
-    min_share: float = DOMINANT_SHARE,
-) -> Optional[str]:
-    """Найти НОВУЮ доминирующую тему — повод пересмотреть кличку.
-
-    «Доминирующая» = доля >= ``min_share`` (research §4.1: >40%).
-    «Новая» = такого кластера ещё нет в ``current_tags`` профиля. Если
-    спикер просто продолжает говорить о том же — возвращаем ``None``, и
-    эпитет не трогаем (стабильность важнее реактивности, research §4.6).
-    """
-    known = {str(t).strip().lower() for t in current_tags if t}
-    for tag in new_tags or ():
-        if tag.share >= min_share and tag.cluster.lower() not in known:
-            return tag.cluster
-    return None
-
-
 __all__ = [
     "CLUSTER_KEYWORDS",
-    "EPITHET_REASK_MIN_MESSAGES",
     "LLM_EPITHET_MAX_LEN",
     "LLM_EPITHET_MAX_WORDS",
     "LLM_EPITHET_MIN_LEN",
     "LLM_EPITHET_MIN_WORDS",
-    "REASON_LLM",
     "GENERIC_DESCRIPTOR_WORDS",
     "REJECT_DESCRIPTION",
     "REJECT_EMPTY",
@@ -870,7 +733,6 @@ __all__ = [
     "REJECT_TAKEN",
     "REJECT_WORD_COUNT",
     "REFUSAL_EPITHET_WORDS",
-    "build_llm_prompt",
     "check_llm_epithet",
     "is_refusal_epithet",
     "is_stranger_epithet",
@@ -878,20 +740,14 @@ __all__ = [
     "sanitize_llm_epithet",
     "DEFAULT_POOL_NEUTRAL",
     "DEFAULT_POOL_RESTLESS",
-    "DOMINANT_SHARE",
     "EPITHET_LEXICON",
     "EpithetCandidate",
-    "MIN_REVIEW_INTERVAL_DAYS",
     "MIN_WORDS_FOR_TAGS",
     "REASON_FIRST_SEEN",
-    "REASON_NEW_TOPIC",
     "REASON_USER_OVERRIDE",
     "RESTLESS_SENTIMENT",
     "TagScore",
     "choose_epithet",
     "extract_tags",
-    "find_distinctive_topic",
     "score_sentiment",
-    "should_review",
-    "should_reask_llm_epithet",
 ]

@@ -47,14 +47,9 @@ class TestFakeToolProvider:
         assert result.content == "result ok"
         assert called == [{"key": "val"}]
 
-    def test_builtin_echo_tool(self) -> None:
-        provider = FakeToolProvider()
-        specs = _run(provider.discover())
-        assert any(s.name == "echo" for s in specs)
-
-        result = _run(provider.execute(ToolCall(id="c1", name="echo", arguments={"text": "hello"})))
-        assert result.is_error is False
-        assert "hello" in result.content
+    def test_a_fresh_provider_offers_nothing(self) -> None:
+        """Оператор с ``tool_provider=fake`` — чат без тулов: раньше модель видела встроенный ``echo``."""
+        assert _run(FakeToolProvider().discover()) == ()
 
     def test_unknown_tool_returns_error(self) -> None:
         provider = FakeToolProvider()
@@ -87,9 +82,10 @@ class TestFakeToolProvider:
 
     def test_register_overrides_existing(self) -> None:
         provider = FakeToolProvider()
-        provider.register(ToolSpec(name="echo", description="Custom"), lambda a: "custom")
-        result = _run(provider.execute(ToolCall(id="c1", name="echo", arguments={"text": "x"})))
-        assert result.content == "custom"
+        provider.register(ToolSpec(name="tool", description="First"), lambda a: "first")
+        provider.register(ToolSpec(name="tool", description="Second"), lambda a: "second")
+        result = _run(provider.execute(ToolCall(id="c1", name="tool", arguments={})))
+        assert result.content == "second"
 
 
 class TestToolSpec:
