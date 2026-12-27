@@ -12,11 +12,10 @@
 
 from __future__ import annotations
 
-from typing import FrozenSet, List, Mapping, Sequence, Tuple
+from typing import FrozenSet, Mapping, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog.second_ask import ASK_JOINS
-from rob_box_dialog.tools_view import motion_named, requested_groups
+from rob_box_dialog.second_ask import asks_beside
 from rob_box_dialog.words import name_tokens
 
 #: Предлог подложки → форма слова при нём: «под битбокс», «с битбоксом».
@@ -36,12 +35,6 @@ TOLD_STEMS: Tuple[str, ...] = ("стих", "сказк", "анекдот", "ис
 #: Группы тулов, слова которых заказ битбокса исполняет сам: музыка и звуки («бит», «битбокс»), громкость («…и
 #: погромче»).
 BEATBOX_GROUPS: FrozenSet[str] = frozenset(("music", "sound", "volume"))
-#: «…и пришли сюда файл»: запись присылает тот же заказ.
-FILE_GROUP = "song_file"
-#: Глаголы второй просьбы. «Давай», «ещё», «хочу» просьбой сами не бывают.
-SECOND_VERBS: FrozenSet[str] = frozenset((*kn.BEATBOX_ASK_VERBS, *kn.SPEECH_ASK_VERBS)) - frozenset((
-    "давай", "давайте", "дай", "дайте", "еще", "хочу", "хотим", "хочется", "можешь", "сможешь", "умеешь", "надо",
-    "нужно", "нужен", "жду", "ждем", "жги", "качни"))
 
 
 def _under_spots(tokens: Sequence[str]) -> Tuple[int, ...]:
@@ -89,30 +82,9 @@ def performs_over_beatbox(text: str) -> bool:
 
 
 def more_than_beatbox(text: str) -> bool:
-    """Рядом с битбоксом, через союз, просят другое: движение («…и поезжай на кухню»), тулы чужой группы, второй глагол
-    просьбы («…и расскажи анекдот», «включи мигалку и сделай битбокс»)."""
-    boxed = set(kn.BEATBOX_OBJECT_FORMS + kn.BEATBOX_VERB_FORMS)
-    return any(_another_ask(words) for words in _parts(name_tokens(text or "")) if not boxed & set(words))
-
-
-def _parts(tokens: Sequence[str]) -> List[List[str]]:
-    """Слова реплики кусками между союзами."""
-    parts: List[List[str]] = [[]]
-    for token in tokens:
-        if token in ASK_JOINS:
-            parts.append([])
-        else:
-            parts[-1].append(token)
-    return parts
-
-
-def _another_ask(words: Sequence[str]) -> bool:
-    """Кусок реплики без битбокса — просьба о другом, а не о файле с записью и не обещание человека читать."""
-    said = " ".join(words)
-    groups = set(requested_groups(said))
-    if FILE_GROUP in groups:
-        return False
-    return motion_named(said) or bool(groups - BEATBOX_GROUPS or set(words) & SECOND_VERBS)
+    """Рядом с битбоксом, через союз, просят другое: «…и поезжай на кухню», «…и расскажи анекдот», «включи мигалку и
+    сделай битбокс». Файл с записью и обещание человека читать — не другое."""
+    return asks_beside(text, kn.BEATBOX_OBJECT_FORMS + kn.BEATBOX_VERB_FORMS, BEATBOX_GROUPS)
 
 
 __all__ = ["beat_for_reader", "more_than_beatbox", "over_beatbox", "performs_over_beatbox"]

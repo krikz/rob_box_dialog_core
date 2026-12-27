@@ -87,7 +87,7 @@ def test_a_second_request_goes_to_the_model(text):
 
 
 @pytest.mark.parametrize("text", [
-    "спой песню про кота", "порычи аллигатором", "расскажи про хор", "какая погода"])
+    "спой песню про кота", "расскажи про хор", "какая погода"])
 def test_other_forms_are_not_ordered_by_code(text):
     assert code_order(_form(text), _snap()) is None
 
@@ -112,7 +112,8 @@ def test_the_order_needs_the_tool_of_the_agent():
 
 def test_what_the_code_orders_without_the_model():
     """``piece`` - «сыграй калинку», пьеса из библиотек робота (rob_box_project#3609), ``render`` - «дальше
-    вживую», ``next`` - «следующий трек» (rob_box_project#6949), ``beatbox`` - «зачитай битбокс» (#5542)."""
+    вживую», ``next`` - «следующий трек» (rob_box_project#6949), ``beatbox`` - «зачитай битбокс» (#5542). Крик зверя
+    код заказывает тоже, но зверя называет реплика (``knowledge.creature_form``), в таблице форм его нет."""
     by_code = {name: form for name, form in kn.SING_FORMS.items() if form.code_args is not None}
     assert set(by_code) == {"choir", "piece", "render", "next", "beatbox"}
     assert all(form.needs_tool for form in by_code.values())

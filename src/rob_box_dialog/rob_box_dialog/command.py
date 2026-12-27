@@ -340,17 +340,9 @@ def form_schema(schema: Mapping[str, Any], form: Optional[Form] = None) -> Dict[
 
 
 def tool_schema(name: str, form: Optional[Form] = None) -> Mapping[str, Any]:
-    """Схема тула, которую ход показывает модели и которой судит ответ. Каталог — как есть, кроме
-    ``chimera_perform`` в семье ``creature``: там остаются существо из реплики и его вызовы. Одна функция и для схемы
-    модели, и для :func:`validate`. Показ модели сужает поля ещё и вне этой семьи (``knowledge.chimera_model_schema``):
-    валидатор вне хода каталог не режет, иначе чужое действие стало бы «лишним полем», а не «не из enum».
-    """
-    form = form or current_form()
-    schema = get_tool(name).parameters
-    sing = form.sing_form
-    if name != kn.CHIMERA_TOOL or sing is None:
-        return schema
-    return kn.chimera_tool_schema(schema, sing)
+    """Схема тула, которую ход показывает модели и которой судит ответ: каталог, суженный формой хода
+    (``knowledge.form_tool_schema``)."""
+    return kn.form_tool_schema(name, get_tool(name).parameters, (form or current_form()).sing_form)
 
 
 def _tool_schema(name: str) -> Mapping[str, Any]:
@@ -2101,8 +2093,8 @@ HINTS: Mapping[str, str] = MappingProxyType({
                              "edit — музыка играет и её правят: позови edit_music, новый трек, сет и генерацию не "
                              "заказывай; битбокс поёт код: позови request_music (intent=melody, text — слова "
                              "человека), выступлением perform его не читай; голос "
-                             "существа (аллигатор, птица, слон, тюлень) — его клип: тот же chimera_perform "
-                             "(action=call), стихов и рэпа за существо не сочиняй; хор поёт ноты из библиотеки: позови "
+                             "зверя (аллигатор, птица, слон, тюлень) — крик: позови chimera_perform, стихов и рэпа "
+                             "за зверя не сочиняй; хор поёт ноты из библиотеки: позови "
                              "request_music (intent=melody, text — слова человека), слов песни не сочиняй",
 })
 

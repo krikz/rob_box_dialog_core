@@ -44,7 +44,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.command import (NOT_RUN, Busy, Command, Expression, Invalid, Result, current_form, explain,
                                     fit_speech, form_schema, is_empty, is_query_data, loud_actions, overlong_only,
-                                    parse, plans_trip, to_args, validate, words_only)
+                                    parse, plans_trip, to_args, tool_schema, validate, words_only)
 from rob_box_dialog.command import ToolCall as CommandCall
 from rob_box_dialog.degrade import CommandMode, select_mode
 from rob_box_dialog.owners import owned_tools
@@ -102,17 +102,9 @@ def _schemas(names: Iterable[str]) -> List[Mapping[str, Any]]:
     """OpenAI-схемы тулов каталога (как их строит порт хода)."""
     from rob_box_core.tool_catalog import get_tool  # noqa: PLC0415
 
-    out = []
-    for t in map(get_tool, names):
-        if t.name == kn.CHIMERA_TOOL:
-            parameters = kn.chimera_model_schema(t.parameters, current_form().sing_form)
-            actions = ((parameters.get("properties") or {}).get("action") or {}).get("enum") or ()
-            description = kn.chimera_offer_description(actions)
-        else:
-            parameters, description = t.parameters, t.description
-        out.append({"type": "function", "function": {"name": t.name, "description": description,
-                                                     "parameters": dict(parameters)}})
-    return out
+    return [{"type": "function", "function": {"name": tool.name, "description": tool.description,
+                                              "parameters": dict(tool_schema(tool.name))}}
+            for tool in map(get_tool, names)]
 
 
 def mode_note(mode: CommandMode, request: ModeRequest, schema: Mapping[str, Any] | None = None,

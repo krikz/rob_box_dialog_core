@@ -1,6 +1,7 @@
-"""Промежуточная фраза и клип Химеры (rob_box_project#5572, пункты 2 и 3).
+"""Промежуточная фраза и крик зверя (rob_box_project#5572, пункты 2 и 3).
 
-Живой ход 12.12.2026 14:15:43Z, ядро 0.7.51: «робот сделай офигенный битбокс про себя».
+Живой ход 12.12.2026 14:15:43Z, ядро 0.7.51: «робот сделай офигенный битбокс про себя». Битбокс тогда был таким же клипом,
+как крики зверей: сейчас его поёт хор, а клипами остались они.
 
     14:15:49.813 промежуточная фраза: ждём llm 6.0 с                 (TTS берёт «Секунду, думаю.» в синтез)
     14:15:50.735 ответ модели: chimera_perform call качающий
@@ -30,9 +31,9 @@ from rob_box_dialog.turn import Answer, TurnEngine, cancel_filler
 from rob_box_dialog.turn_log import ASSISTANT, TurnLog, note_started, pending_fillers
 
 HEARD = "робот сделай офигенный битбокс про себя"  # реплика Шифу, как её отдал STT
-#: Битбокс с ядра 0.7.276 заказывает код (rob_box_project#5542); клип модель зовёт на такую просьбу.
+#: Названного зверя заказывает код; модель зовёт крик на просьбу, где зверя не назвали.
 ASKED = "робот покажи химеру"
-CLIP = {"action": "call", "creature": "битбокс", "call": "качающий"}
+CLIP = {"creature": "слон", "call": "труба"}
 FILLER = "Секунду, думаю."
 ASK_DELAY_S = 0.15  # модель отвечает позже срока промежуточной фразы
 PROGRESS_S = 0.03
@@ -214,7 +215,7 @@ def test_a_filler_is_not_the_answer_in_the_window():
     assert _window(log) == [
         ("user", "сделай офигенный битбокс про себя"),
         (ASSISTANT, FILLER),
-        (ASSISTANT, "[ответ действием: chimera_perform call (creature: битбокс; call: качающий) — идёт (started)]"),
+        (ASSISTANT, "[ответ действием: chimera_perform слон (call: труба) — идёт (started)]"),
     ]
 
 
@@ -232,7 +233,7 @@ def test_words_of_the_turn_still_replace_the_action_reply():
 
 def test_the_whole_live_turn_leaves_the_clip_in_the_window():
     """Ход целиком: владелец речи подтверждает снятие фразы (``cancelled``, 0 знаков) — заглушки в окне нет,
-    реплика о клипе есть; следующий ход знает, что битбокс был."""
+    реплика о клипе есть; следующий ход знает, что крик был."""
     ports = _Ports([ToolCall(kn.CHIMERA_TOOL, CLIP)])
     engine = _engine(ports)
     confirm = ports.cancel_speech
@@ -244,4 +245,4 @@ def test_the_whole_live_turn_leaves_the_clip_in_the_window():
     ports.cancel_speech = cancel_and_confirm
     asyncio.run(engine.run(Addressed(ASKED, VOICE)))
     texts = [text for role, text in _window(engine.log) if role == ASSISTANT]
-    assert texts == ["[ответ действием: chimera_perform call (creature: битбокс; call: качающий) — идёт (started)]"]
+    assert texts == ["[ответ действием: chimera_perform слон (call: труба) — идёт (started)]"]
