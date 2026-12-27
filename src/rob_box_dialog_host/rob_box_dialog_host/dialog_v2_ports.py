@@ -188,7 +188,8 @@ class V2Ports:
                  on_ask: Callable[..., None] = lambda provider, *, ok, duration_s: None,
                  waypoints: Callable[[], Optional[Sequence[str]]] = lambda: None,
                  people: Callable[[], Optional[Sequence[str]]] = lambda: None,
-                 map_items: Callable[[], Optional[Sequence[str]]] = lambda: None) -> None:
+                 map_items: Callable[[], Optional[Sequence[str]]] = lambda: None,
+                 trip_left: Callable[[], Optional[float]] = lambda: None) -> None:
         self._node = node
         #: Имена точек активной карты (хост: тема ``/navigation/waypoints``, ``waypoint_registry``);
         #: ``None`` - не знает.
@@ -198,6 +199,8 @@ class V2Ports:
         self._people = people
         #: Клички предметов карты (хост: тема ``/map_layer/items``, ``map_item_registry``); ``None`` - не знает.
         self._map_items = map_items
+        #: Остаток пути идущей поездки, м (хост: тема ``/navigation/trip_left``, ``trip_left``); ``None`` - не знает.
+        self._trip_left = trip_left
         #: Таймер очереди лица (#4083): ``later(через_с, fire) -> handle.cancel()``; тест подменяет его своим.
         self._later = later
         #: Итог вызова цепочки LLM (провайдер, ok, задержка) - хост ставит метрики (#4328); ядро без prometheus.
@@ -270,6 +273,10 @@ class V2Ports:
         """Поездки этого агента в пути (``Executor.trips``): по ним ход открывает стоп поездки при любых словах и
         пишет в снимок, куда робот едет (rob_box_project#5524)."""
         return self.executor.trips()
+
+    def trip_left(self) -> Optional[float]:
+        """Сколько метров пути осталось идущей поездке (``turn.trip_left``) или ``None`` - не едет или хост не знает."""
+        return self._trip_left()
 
     async def execute(self, actions: Sequence[CommandCall], snapshot: SessionSnapshot,
                       turn_id: str) -> List[ActionResult]:

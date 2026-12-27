@@ -164,6 +164,9 @@ chain.next.generic: ["Дальше: {items}."]
 chain.next.trip: ["Дальше: {items}.", "Следующая остановка: {items}.", "Теперь: {items}."]
 chain.still.trip: ["Ещё еду: {items}.", "Пока в пути: {items}.", "Еду потихоньку: {items}.", "Качусь: {items}."]
 chain.still.approach: ["Ещё подъезжаю: {items}.", "Подъезжаю потихоньку: {items}."]
+# ...когда навигация сказала, сколько осталось ({meters} — «метров 15», «метра 3»: action_chain.about)
+chain.left.trip: ["Ещё {meters} — и {items}.", "Осталось {meters}: {items}."]
+chain.near: ["Почти на месте: {items}."]
 chain.still.find: ["Ещё ищу: {items}.", "Пока ищу: {items}."]
 # итог цели маршрута (rob_box_project#6270, knowledge.GOAL_RESULT_PHRASES): сколько сделано из скольких
 goal.result.sell: ["Продано {done} из {target}."]

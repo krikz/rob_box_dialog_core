@@ -420,17 +420,37 @@ def step_news(chain: Chain, fresh: Sequence[StepOutcome], k: int, pick: Pick = p
     return " ".join([*_told(fresh, False, chain.steps), pick(verb.next, items=_item(step))])
 
 
-def step_still(chain: Chain, k: int, pick: Pick = phrases.text) -> str:
-    """Долгий шаг ещё идёт: «Ещё еду: столовая.» (``ChainVerb.still``); ``""`` - шаг не долгий, говорить о нём нечего."""
+def step_still(chain: Chain, k: int, pick: Pick = phrases.text, left: Optional[float] = None) -> str:
+    """Долгий шаг ещё идёт: «Ещё еду: столовая.» (``ChainVerb.still``); ``""`` - шаг не долгий, говорить о нём нечего.
+    ``left`` - сколько метров пути осталось по словам навигации: «Ещё метров 15 — и столовая.» (``ChainVerb.left``), а
+    ближе ``CHAIN_NEAR_M`` - «Почти на месте: столовая.»."""
     step = chain.steps[k]
-    key = kn.CHAIN_VERBS.get(step.call.tool, kn.CHAIN_VERB_DEFAULT).still
-    return pick(key, items=_item(step)) if key else ""
+    verb = kn.CHAIN_VERBS.get(step.call.tool, kn.CHAIN_VERB_DEFAULT)
+    if left is None or not verb.left:
+        return pick(verb.still, items=_item(step)) if verb.still else ""
+    if left <= kn.CHAIN_NEAR_M:
+        return pick(kn.CHAIN_NEAR_PHRASE, items=_item(step))
+    return pick(verb.left, meters=about(left), items=_item(step))
+
+
+def rough_meters(left: float) -> int:
+    """Остаток пути, как его назвал бы человек: до десяти метров - с точностью до метра, до тридцати - до пяти, дальше -
+    до десяти."""
+    step = 1 if left < 10 else 5 if left < 30 else 10
+    return max(1, int(left / step + 0.5) * step)
+
+
+def about(left: float) -> str:
+    """Остаток пути словами, на глаз: «метра 3», «метров 15»."""
+    meters = rough_meters(left)
+    return f"{'метра' if meters in (2, 3, 4) else 'метров'} {meters}"
 
 
 __all__ = [
     "Chain",
     "Step",
     "StepOutcome",
+    "about",
     "chain_of",
     "code_plan",
     "describe",
@@ -442,6 +462,7 @@ __all__ = [
     "plan_claims",
     "quote",
     "quoted",
+    "rough_meters",
     "runs_as_chain",
     "speaks_at_stops",
     "step_label",

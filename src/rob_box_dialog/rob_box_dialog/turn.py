@@ -187,13 +187,21 @@ def trips_in_flight(ports: Any) -> Tuple[Any, ...]:
     return tuple(ask()) if callable(ask) else ()
 
 
-def trip_view(trips: Sequence[Any]) -> Optional[Mapping[str, Any]]:
+def trip_left(ports: Any) -> Optional[float]:
+    """Сколько метров пути осталось идущей поездке - по необязательному порту ``trip_left`` (хост держит число
+    навигации); порта нет, робот не едет или навигация молчит - ``None``."""
+    ask = getattr(ports, "trip_left", None)
+    return ask() if callable(ask) else None
+
+
+def trip_view(trips: Sequence[Any], left: Optional[float] = None) -> Optional[Mapping[str, Any]]:
     """Раздел ``trip`` снимка хода: робот в пути и куда. ``trips`` - запросы поездок в порядке отправки; цель называют
     слова вызова последнего (прежнюю цель он вытеснил, rob_box_project#5632): точка или координаты. Слежение за
     человеком (rob_box_project#6036) - за кем: имя вызова или ``knowledge.FOLLOW_ANYONE``; за предметом
     (rob_box_project#6074) - слово предмета из вызова. Поиск знакомого (rob_box_project#6151) - кого ищет: имя
     вызова. Поездка к предмету карты (rob_box_project#4369) - предмет словом вызова: «диван», «Барсик». Не едет -
-    ``None``."""
+    ``None``. ``left`` - остаток пути (:func:`trip_left`): у поездки к месту он идёт полем ``meters_left``, на
+    глаз."""
     if not trips:
         return None
     tool = getattr(trips[-1], "tool", None)
@@ -203,10 +211,11 @@ def trip_view(trips: Sequence[Any]) -> Optional[Mapping[str, Any]]:
         return {"driving": True, "searching": _followed(trips[-1].args)}
     args = trips[-1].args
     place = args.get(kn.MAP_ITEM_ARG if tool == kn.MAP_ITEM_TRIP_TOOL else kn.NAV_WAYPOINT_ARG)
+    far = {} if left is None else {"meters_left": action_chain.rough_meters(left)}
     if isinstance(place, str) and place.strip():
-        return {"driving": True, "to": place.strip()}
+        return {"driving": True, "to": place.strip(), **far}
     if all(isinstance(args.get(axis), (int, float)) and not isinstance(args.get(axis), bool) for axis in ("x", "y")):
-        return {"driving": True, "to": {"x": args["x"], "y": args["y"]}}
+        return {"driving": True, "to": {"x": args["x"], "y": args["y"]}, **far}
     return {"driving": True}
 
 
@@ -3437,7 +3446,8 @@ async def accompanied(engine: "TurnEngine", chain_run: ChainRun, chain: action_c
 async def accompany(engine: "TurnEngine", chain_run: ChainRun, chain: action_chain.Chain) -> None:
     """Пока вереница идёт, робот не молчит (ADR-0165 §9.5, решения Шифу 05.11 и В8): пауза затянулась - код говорит
     новое по событиям шагов (``action_chain.step_news``: «Доехал: столовая. Дальше: аудитория 101.»), на долгой дороге
-    изредка «Ещё еду: …», а сказать нечего - лицо паузы (:func:`pause_face`). Чем занять паузу, решает счёт тишины
+    изредка «Ещё метров 15 — и столовая.» (:func:`trip_left`; навигация молчит - «Ещё еду: …»), а сказать нечего - лицо
+    паузы (:func:`pause_face`). Чем занять паузу, решает счёт тишины
     ``chain_company.Pauses``; паузы нет, пока звучит робот или музыка и пока с ним говорят (:func:`no_pause`). У вереницы
     задания оператора (``knowledge.CHAIN_QUIET_SOURCES``: её итог тоже молчит) - только лица. Агенту без динамиков (чат,
     шлем) сопровождение не нужно: там ход вереницы виден текстом."""
@@ -3479,7 +3489,9 @@ def pause_words(engine: "TurnEngine", chain_run: ChainRun, chain: action_chain.C
         text = action_chain.step_news(chain, chain_run.fresh, k, engine._pick)
         chain_run.fresh, chain_run.named = (), k
         return text, fill
-    return (action_chain.step_still(chain, k, engine._pick) if fill == chain_company.STILL else ""), fill
+    if fill == chain_company.STILL:
+        return action_chain.step_still(chain, k, engine._pick, trip_left(engine._ports)), fill
+    return "", fill
 
 
 def no_pause(engine: "TurnEngine", chain_run: ChainRun) -> bool:
@@ -4614,7 +4626,7 @@ class TurnEngine:
             sections["music_state"] = after_stop(sections.get("music_state"))
         recent = recent_results(past, results_of(self.log, turn.turn_id), memory.memory_owner(notes_side(turn, snap)))
         turn.seen = tuple(recent[-kn.TURN_WINDOW_MAX_TURNS:])  # опора слов о состоянии (``state_claim``)
-        told = {**sections, TRIP: trip_view(trips_in_flight(self._ports)),
+        told = {**sections, TRIP: trip_view(trips_in_flight(self._ports), trip_left(self._ports)),
                 RECENT_UNADDRESSED: list(turn.recent),
                 BACKGROUND_SINCE_REPLY: list(turn.background),
                 BACKGROUND_SUMMARY: dict(turn.background_summary),
