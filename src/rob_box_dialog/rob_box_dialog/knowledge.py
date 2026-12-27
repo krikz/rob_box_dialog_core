@@ -3863,6 +3863,27 @@ ROUTE_ASK_TTL_S = 300.0
 #: Оператор держит робота (кадр ``OperatorHold``): поездка из чата не начинается (``chats.ChatPorts``).
 MOTION_HELD_PHRASE = "motion.rejected.operator_hold"
 PHRASE_KEYS = PHRASE_KEYS + (TRIP_ASK_ROUTE, MOTION_HELD_PHRASE, "face_group.failed.operator_hold")
+#: Режим подтверждения поездок (``trip_confirm``; слово владельца 27.12.2026, Telegram 06:05Z): что робот отвечает, когда
+#: его меняют словами. Ключи - ``trip_confirm.ALWAYS`` и ``NEVER``.
+TRIP_CONFIRM_PHRASES: Mapping[str, str] = MappingProxyType({
+    "always": "trip_confirm.always", "never": "trip_confirm.never"})
+PHRASE_KEYS = PHRASE_KEYS + tuple(TRIP_CONFIRM_PHRASES.values())
+#: О режиме спросили или сказали по-своему («а как сделать, чтобы ты не переспрашивал?»): пометка к словам человека, иначе
+#: модель обещала бы то, чего не сделает. Узнаётся по основам :data:`TRIP_CONFIRM_STEMS`.
+TRIP_CONFIRM_NOTE = (" [перед поездкой ты сейчас {now}. Меняет это человек словами «всегда спрашивай перед поездкой» и «не"
+                     " переспрашивай», сам ты этого не меняешь: спросят - назови ему эти слова]")
+TRIP_CONFIRM_NOW: Mapping[str, str] = MappingProxyType({
+    "always": "всегда спрашиваешь", "never": "не спрашиваешь", "": "не спрашиваешь, если велели ехать"})
+TRIP_CONFIRM_STEMS: Tuple[str, ...] = ("подтвержд", "переспраш", "переспрос")
+#: Просят ехать, а режим - «всегда спрашивай»: вопрос задаст код (``turn.offer_trip``). Без пометки модель, помня просьбу о
+#: режиме, спрашивала сама - словами, без команды, и «да» было не о чем (сухой стенд 27.12.2026: 6 просьб из 9).
+TRIP_ASKED_BY_CODE_NOTE = (" [перед поездкой спрошу «поехать?» я, код, и повезу после «да»: сам не спрашивай, пришли поездку"
+                           " командой сразу]")
+#: ...а спросила всё равно, вместо поездки («Поехать в холл?», ``trip_confirm.asks_to_go``): нарушение и повтор. Бывает и на
+#: «поезжай в холл, не переспрашивай» (1 из 4). Судится, когда ехать велели, а режим назван (``Form.trip_told``).
+VIOLATION_TRIP_QUESTION = "trip_question"
+TRIP_QUESTION_HINT = ("человек уже велел ехать, спрашивать об этом не надо: пришли поездку командой; если перед поездкой нужно"
+                      " «да», его спросит код")
 #: Ответ на предложение поехать - закрытая грамматика, как у вопроса тула (``trip_ask.answer``): реплика целиком из
 #: слов :data:`TOOL_ANSWER_YES` / :data:`TOOL_ANSWER_NO` / :data:`TOOL_ANSWER_FILLER`, основ согласия ехать
 #: :data:`TRIP_ASK_VERBS`, связок :data:`TRIP_ASK_LINKS` (целым словом) и слов целей вопроса («да, в санузел», «к Петру

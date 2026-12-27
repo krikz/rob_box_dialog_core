@@ -181,7 +181,7 @@ class V2Ports:
                  waypoints: Callable[[], Optional[Sequence[str]]] = lambda: None,
                  people: Callable[[], Optional[Sequence[str]]] = lambda: None,
                  map_items: Callable[[], Optional[Sequence[str]]] = lambda: None,
-                 trip_left: Callable[[], Optional[float]] = lambda: None) -> None:
+                 trip_left: Callable[[], Optional[float]] = lambda: None, trip_confirm: Any = None) -> None:
         self._node = node
         #: Имена точек активной карты (хост: тема ``/navigation/waypoints``, ``waypoint_registry``);
         #: ``None`` - не знает.
@@ -193,6 +193,9 @@ class V2Ports:
         self._map_items = map_items
         #: Остаток пути идущей поездки, м (хост: тема ``/navigation/trip_left``, ``trip_left``); ``None`` - не знает.
         self._trip_left = trip_left
+        #: Спрашивать ли перед поездкой (``trip_confirm_store.TripConfirmStore``, ``turn.confirm_mode``); ``None`` - хост
+        #: режима не держит, и слова о нём - обычные слова.
+        self.trip_confirm = trip_confirm
         #: Таймер очереди лица (#4083): ``later(через_с, fire) -> handle.cancel()``; тест подменяет его своим.
         self._later = later
         #: Итог вызова цепочки LLM (провайдер, ok, задержка) - хост ставит метрики (#4328); ядро без prometheus.

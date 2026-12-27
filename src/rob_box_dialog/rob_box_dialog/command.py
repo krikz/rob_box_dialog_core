@@ -40,6 +40,7 @@ from rob_box_dialog.cast import Role
 from rob_box_dialog.expression import shows
 from rob_box_dialog.face_scene import FIELDS as FACE_FIELDS, FaceScene, problem as face_problem
 from rob_box_dialog.place_words import says_it_goes
+from rob_box_dialog.trip_confirm import asks_to_go
 from rob_box_dialog.words import (approach_promised, done_claims, going_claims, has_form, music_promises,
                                   search_promises, voice_promises)
 
@@ -282,6 +283,9 @@ class Form:
     #: «Еду в холл» - правда о нём, а о другом месте - только с поездкой в команде (:func:`_goes_elsewhere`). Пусто - не
     #: едет или не знаем. Не в ``FORM_FIELDS``.
     heading: Tuple[str, ...] = ()
+    #: Человек велел ехать, а о вопросе перед поездкой в разговоре уже сказано (``trip_confirm``): спрашивать словами
+    #: вместо поездки нельзя (:func:`_check_trip_question`). Не в ``FORM_FIELDS``.
+    trip_told: bool = False
     #: Имена и клички знакомых лиц (порт хода ``people``: тема ``/perception/people/names``, rob_box_project#6159):
     #: поиск или подъезд по имени не из них - нарушение ``VIOLATION_UNKNOWN_PERSON`` (:func:`_check_people`). ``None`` -
     #: имён не знаем: не сверяются. Не в ``FORM_FIELDS``.
@@ -879,6 +883,7 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
         lambda: _check_promises(cmd, agent, form),
         lambda: _check_done_claim(cmd, agent, busy, form),
         lambda: _check_stop_approach(cmd, agent, form),
+        lambda: _check_trip_question(cmd, form),
         lambda: _check_chain_mixed(cmd),
         lambda: _check_chain_length(cmd),
         lambda: _check_args_without_action(cmd),
@@ -1548,6 +1553,15 @@ def _check_stop_approach(cmd: Command, agent: str, form: Form = Form()) -> None:
                    (kn.APPROACH_TOOL,))
 
 
+def _check_trip_question(cmd: Command, form: Form = Form()) -> None:
+    """Ехать велели (``Form.trip_told``), а модель вместо поездки спросила сама («Поехать в холл?»,
+    ``trip_confirm.asks_to_go``): «да» было бы не о чем. Нарушение ``VIOLATION_TRIP_QUESTION`` - повтор с подсказкой:
+    поездка - командой, а нужен ли вопрос, решает и спрашивает код (``turn.offer_trip``)."""
+    spoken = " ".join(text for text in (cmd.speech, cmd.ask.text if cmd.ask is not None else None) if text)
+    if form.trip_told and not any(a.tool in kn.TRIP_ASK_TOOLS for a in cmd.actions) and asks_to_go(spoken):
+        raise _Bad(kn.VIOLATION_TRIP_QUESTION, f"вопрос вместо поездки: {spoken[:60]}", kn.TRIP_ASK_TOOLS)
+
+
 def _check_chain_mixed(cmd: Command) -> None:
     """Знакомство или выступление рядом с длинной вереницей (``action_chain.mixed``, ADR-0165 §4.1): у них свой
     собеседник и своя отмена, шагами вереницы они не бывают. Нарушение ``VIOLATION_CHAIN_MIXED`` - повтор с
@@ -2085,6 +2099,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_UNKNOWN_WAYPOINT: kn.UNKNOWN_WAYPOINT_HINT,
     kn.VIOLATION_OFF_ROUTE: kn.OFF_ROUTE_HINT,
     kn.VIOLATION_UNASKED_PLACE: kn.UNASKED_PLACE_HINT,
+    kn.VIOLATION_TRIP_QUESTION: kn.TRIP_QUESTION_HINT,
     kn.VIOLATION_UNKNOWN_PERSON: kn.UNKNOWN_PERSON_HINT,
     kn.VIOLATION_SOUND_ANSWER: "на вопрос звук не отвечает",
     kn.VIOLATION_REPLY_UNSAID: f"человек на остановке ответил тебе и ждёт слов, а {kn.MEMORY_SAVE_TOOL} не слышно:"

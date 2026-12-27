@@ -20,6 +20,8 @@
 чата, робота может не видеть (ADR-0165 §14.1, В7). Вопрос - :func:`route_question` («Маршрут: столовая, потом
 аудитория 101. Поехали?»), кадр - :func:`offer_route`: это текст, ждать его конца нечего, окно открыто сразу.
 
+Попросили «всегда спрашивай» - так же спрашивается любая поездка, «не переспрашивай» - никакая (:mod:`.trip_confirm`).
+
 Кадр снимают и срок, новый вопрос робота, тишина, оператор (``knowledge.TOOL_ASK_CLOSED_BY``), вопрос тула и вопрос
 модели, стоп (``Session.replace_epoch``), новая сессия. Решает код (ADR-0148), окно - кадр сессии с TTL (ADR-0150
 §7.2). Чистый модуль: часы - у сессии.
@@ -36,7 +38,8 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.address import ALONE_PHRASE, PERFORM_ANSWER, SOURCE_TELEGRAM, VOICE
 from rob_box_dialog.command import Command, ToolCall, parse, to_args
-from rob_box_dialog.session import Session
+from rob_box_dialog.session import SceneFrame, Session
+from rob_box_dialog.trip_confirm import NEVER, mode_told
 from rob_box_dialog.words import strip_wake_word
 
 _TOKEN = re.compile(r"\w+")
@@ -63,6 +66,11 @@ def _forms(words: Sequence[str]) -> FrozenSet[str]:
 _YES, _NO = _forms(kn.TOOL_ANSWER_YES), _forms(kn.TOOL_ANSWER_NO)
 _LINKS = _forms(kn.TOOL_ANSWER_FILLER + kn.TRIP_ASK_LINKS)
 _VERBS = tuple(_norm(stem) for stem in kn.TRIP_ASK_VERBS)
+#: Согласие, которое слышно без имени робота (:func:`unwoken`): о езде и «давай». «Хорошо» и «ладно» в комнате говорят и
+#: друг другу.
+_UNWOKEN = tuple(stem for stem in _VERBS if stem not in _forms(("конечн", "точно", "верно", "хорошо", "ладно", "окей")))
+#: «Давай потом» - не сейчас; «сначала в холл, потом на кухню» - порядок мест.
+_LATER = "потом"
 
 
 #: Аргумент с целью поездки по тулу; у остальных (подъезд, поиск знакомого) - ``name``.
@@ -101,10 +109,12 @@ def question(cmd: Command) -> str:
 
 def offer(session: Session, cmd: Command, speech_id: str, words: str = "") -> None:
     """Кадр предложения: команда без пометки ``unasked`` (её исполнит «да»), цели, id реплики вопроса и слова просьбы
-    ``words``. Окна ответа ещё нет - вопрос звучит; срок - ожидание конца вопроса и окно."""
+    ``words``. Слова команды прозвучат планом после «да»: вопрос («Поехать в столовую?») к этому времени уже решён, план
+    тогда скажет код. Окна ответа ещё нет - вопрос звучит; срок - ожидание конца вопроса и окно."""
+    speech = None if (cmd.speech or "").rstrip().endswith("?") else cmd.speech
     session.pop_scene(kn.TRIP_ASK_SCENE)
     session.push_scene(kn.TRIP_ASK_SCENE, "code", ttl_s=kn.TRIP_ASK_QUESTION_WAIT_S + kn.REPLY_WINDOW_S,
-                       payload={_COMMAND: to_args(replace(cmd, unasked=())), _TARGETS: list(targets(cmd)),
+                       payload={_COMMAND: to_args(replace(cmd, unasked=(), speech=speech)), _TARGETS: list(targets(cmd)),
                                 _SPEECH_ID: speech_id, _ASKED_AT: None, _WORDS: words})
 
 
@@ -153,15 +163,27 @@ def close(session: Session) -> None:
 def answer(text: str, cmd: Command, wake_words: Optional[Sequence[str]] = None) -> Optional[bool]:
     """Ответ на предложение по закрытой грамматике (``knowledge.TRIP_ASK_VERBS``): реплика без вейка целиком из «да» /
     «нет», согласия ехать, связок и слов целей вопроса. Есть «нет» - ``False``; иначе «да» или глагол - ``True``; лишнее
-    слово или ни «да», ни глагола - ``None`` (не ответ). У предложения одного поиска (:func:`search_only`, «Поискать?»)
-    согласие и глагол поиска (``knowledge.TRIP_ASK_SEARCH_VERBS``: «поищи», «найди его»)."""
+    слово или ни «да», ни глагола - ``None`` (не ответ); «давай потом» - тоже: места не названы. У предложения одного
+    поиска (:func:`search_only`, «Поискать?») согласие и глагол поиска (``knowledge.TRIP_ASK_SEARCH_VERBS``: «поищи»,
+    «найди его»)."""
     stems, verbs = _target_stems(cmd), _verbs(cmd)
-    kinds = [_kind(_norm(w), stems, verbs) for w in _TOKEN.findall(strip_wake_word(text or "", wake_words))]
-    if not kinds or None in kinds:
+    said = [_norm(w) for w in _TOKEN.findall(strip_wake_word(text or "", wake_words))]
+    kinds = [_kind(word, stems, verbs) for word in said]
+    if not kinds or None in kinds or (_LATER in said and not any(word.startswith(stems) for word in said)):
         return None
     if "no" in kinds:
         return False
     return True if "yes" in kinds else None
+
+
+def unwoken(frame: SceneFrame, text: str, wake_words: Optional[Sequence[str]] = None) -> bool:
+    """Ответ ли это на предложение ``frame``, когда робота по имени не назвали (окно сразу после вопроса, ``address``):
+    «поехали», «да, давай», «нет, не надо» - та же грамматика (:func:`answer`), а согласие - только из
+    :data:`_UNWOKEN` или «да»."""
+    cmd = parse(dict(frame.payload.get(_COMMAND) or {}))
+    verdict = answer(text, cmd, wake_words) if isinstance(cmd, Command) and cmd.actions else None
+    agreed = any(word in _YES or word.startswith(_UNWOKEN) for word in map(_norm, _TOKEN.findall(text or "")))
+    return verdict is False or (verdict is True and agreed)
 
 
 def search_only(cmd: Command) -> bool:
@@ -199,7 +221,8 @@ def _kind(word: str, stems: Sequence[str], verbs: Tuple[str, ...] = _VERBS) -> O
 def reply(session: Session, text: str, source: str) -> Optional[Reply]:
     """Ответ человека на открытое предложение (:func:`pending`, :func:`answer`) или ``None``. Реплика из
     :data:`ANSWER_SOURCES` при открытом предложении его снимает: «да»/«нет» - :class:`Reply`, другая реплика - ``None``
-    (предложение не принято, ход идёт как обычно). Реплика из других источников кадр не трогает."""
+    (предложение не принято, ход идёт как обычно). «Не переспрашивай» в ответ на вопрос - тоже «да»: ехать просили.
+    Реплика из других источников кадр не трогает."""
     cmd = pending(session) if source in ANSWER_SOURCES else None
     if cmd is None:
         return None
@@ -207,6 +230,8 @@ def reply(session: Session, text: str, source: str) -> Optional[Reply]:
     words = str(frame.payload.get(_WORDS) or "") if frame is not None else ""
     close(session)
     verdict = answer(text, cmd, session.snapshot.wake_words)
+    if verdict is None and mode_told(strip_wake_word(text or "", session.snapshot.wake_words), offered=True) == NEVER:
+        verdict = True
     return Reply(cmd, verdict, words) if verdict is not None else None
 
 
@@ -217,4 +242,4 @@ def describe(cmd: Command) -> str:
 
 
 __all__ = ["ANSWER_SOURCES", "Reply", "answer", "close", "declined", "describe", "offer", "offer_route", "pending",
-           "question", "reply", "route_question", "search_only", "spoken", "target_of", "targets"]
+           "question", "reply", "route_question", "search_only", "spoken", "target_of", "targets", "unwoken"]
