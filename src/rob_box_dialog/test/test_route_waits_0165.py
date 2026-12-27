@@ -16,7 +16,7 @@ import pytest
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.address import STOP_REPLY, VOICE, Addressed
-from rob_box_dialog.command import parse
+from rob_box_dialog.command import Busy, Command, Invalid, current_form, parse, validate
 from rob_box_dialog.route_words import only_waiting, says_it_waits, told_to_go_on, told_to_wait
 from rob_box_dialog.turn import Answer, settle
 from stop_stand import Road, engine_for, trip, until, words  # noqa: E402 — стенд рядом
@@ -158,6 +158,36 @@ def test_question_beside_the_request_goes_to_the_model_that_knows_the_robot_wait
     assert waits == ["кабинет 101"] and said(ports)[1] == "Газету я везу."
     asked = ports.asked[1][0][-1]["content"].splitlines()[-1]
     assert asked.endswith(kn.ROUTE_HELD_NOTE.format(places="кабинет 101, кабинет 102"))
+
+
+def test_another_place_while_the_robot_waits_needs_the_trip():
+    """Сухой стенд 27.12.2026: «поезжай лучше сразу в холл» - «Хорошо, тогда еду сразу в холл.» без поездки, и через
+    минуту робот поехал по старому маршруту. Куда робот поедет сам, проверка знает от хода."""
+    async def main():
+        ports = Road([route("кабинет 101", "кабинет 102"), words("Хорошо, тогда еду сразу в холл.")])
+        ports.waypoints = lambda: ("кабинет 101", "кабинет 102", "холл")
+        forms, ask = [], ports.ask
+
+        async def asked(messages, tools, timeout_s):
+            forms.append(current_form())
+            return await ask(messages, tools, timeout_s)
+
+        ports.ask = asked
+        engine = await on_the_way(ports)
+        await engine.run(Addressed("Робот, подожди", VOICE))
+        await engine.run(Addressed("Робот, поезжай лучше сразу в холл", VOICE))
+        await engine.run(Addressed("Робот, стоп", VOICE))
+        await settle(engine)
+        return forms
+
+    first, second = asyncio.run(main())
+    assert first.heading == () and second.heading == ("кабинет 101",)
+    tools = [*kn.TOOLS_ALWAYS, "navigate_to_waypoint"]
+    lie = Command(speech="Хорошо, тогда еду сразу в холл.")
+    bad = validate(lie, tools, busy=Busy(driving=True), form=second)
+    assert isinstance(bad, Invalid) and bad.reason == kn.VIOLATION_DONE_CLAIM and "холл" in bad.detail
+    for honest in ("Поедем в кабинет 101, потом в холл.", "Еду в кабинет 101.", "Дальше еду в холл."):
+        assert isinstance(validate(Command(speech=honest), tools, busy=Busy(driving=True), form=second), Command)
 
 
 # --- на остановке ---------------------------------------------------------------------------------------------------

@@ -1,9 +1,9 @@
-"""Какие места назвал человек (``place_words``): распознавание пишет «в аудитории сто один», на карте - «аудитория 101»
-(ADR-0165 §9.2)."""
+"""Какие места назвал человек и куда обещает ехать робот (``place_words``): распознавание пишет «в аудитории сто один»,
+на карте - «аудитория 101» (ADR-0165 §9.2)."""
 
 import pytest
 
-from rob_box_dialog.place_words import listed_places, named_places
+from rob_box_dialog.place_words import listed_places, named_places, says_it_goes
 
 PLACES = ("столовая", "аудитория 101", "аудитория 102", "лаборатория 212", "холл", "холл 2", "зал совещаний")
 
@@ -33,3 +33,14 @@ def test_number_shared_by_two_places_does_not_name_either():
 ])
 def test_request_that_lists_the_places_itself(text, listed):
     assert listed_places(text, PLACES) == listed
+
+
+@pytest.mark.parametrize("said, going", [
+    ("Хорошо, тогда еду сразу в холл.", ("холл",)), ("Поеду в сто первую.", ("аудитория 101",)),
+    ("Хорошо, еду в холл, потом в столовую.", ("холл",)), ("Понял. Еду в столовую.", ("столовая",)),
+    ("Поедем в столовую, потом в холл. Жду команду «поехали».", ("столовая",)),
+    ("Еду дальше: холл.", ()), ("Дальше еду в холл.", ()), ("Не еду в холл.", ()), ("В холле тихо.", ()),
+    ("Могу поехать в холл, если надо.", ()), ("Еду!", ()), ("", ()),
+])
+def test_place_the_robot_promises_to_go_to_now(said, going):
+    assert says_it_goes(said, PLACES) == going
