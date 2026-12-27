@@ -49,6 +49,7 @@ class Sim:
     hiccup: Dict[str, float] = field(default_factory=dict)  # текст → задержка старта сверх at (сбой очереди)
     qos_depth: int = 0                     # очередь /voice/speech/{request,cancel} KEEP_LAST N (0 — без потерь)
     synth_never: Tuple[str, ...] = ()      # тексты, на чей пред-синтез владелец речи не отвечает вовсе
+    streamed: Tuple[str, ...] = ()         # тексты, что звучат по мере синтеза: длительность владелец речи не называет
     voice_busy: Callable[[], bool] = lambda: False  # голос занят чужой речью (снимок планировщика у хоста)
     t: float = 1000.0
     block: PerformBlock = field(init=False)
@@ -151,6 +152,9 @@ class Sim:
     def duration(self, text: str) -> float:
         return round(len(text) / self.cps, 3)
 
+    def _told(self, text: str) -> int:
+        return 0 if text in self.streamed else int(self.duration(text) * 1000)
+
     def _say(self, say: Say) -> None:
         self._texts[say.speech_id] = say
         if not say.commit and say.text in self.fail_presynth:
@@ -161,8 +165,7 @@ class Sim:
         if not say.commit:
             ready = self.t + self.synth_s(say.text)
             self._ready[say.speech_id] = ready
-            self.at(ready, lambda: self.speech_event("synthesized", say.speech_id,
-                                                     duration_ms=int(self.duration(say.text) * 1000)))
+            self.at(ready, lambda: self.speech_event("synthesized", say.speech_id, duration_ms=self._told(say.text)))
             return
         self._ready.setdefault(say.speech_id, self.t + self.synth_s(say.text))  # фраза кода — синтез в пути
         self._fifo.append(say)
@@ -184,7 +187,7 @@ class Sim:
         self._fifo.pop(0)
         self.heard.append(playing)
         dur = self.duration(say.text)
-        self.speech_event("started", say.speech_id, duration_ms=int(dur * 1000))
+        self.speech_event("started", say.speech_id, duration_ms=self._told(say.text))
         self.at(self.t + dur, lambda: self._finish(playing, "finished", len(say.text)))
 
     def _finish(self, heard: Heard, outcome: str, chars: int) -> None:

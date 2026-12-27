@@ -151,13 +151,13 @@ class SegmentList:
 
     def due(self, now: float) -> Optional[Tuple[Line, float]]:
         """``(следующая, конец предыдущей)``, если пора отдавать следующую на звучание: ничего ещё не звучало;
-        предыдущая кончилась; звучит и до конца ≤ ``PERFORM_COMMIT_AHEAD_S`` (или длительность неизвестна — порядок
-        держит очередь владельца речи). Отданная, но не начатая — ждём её старта. Версия — по правилу О7
+        предыдущая кончилась; звучит и до конца ≤ ``PERFORM_COMMIT_AHEAD_S`` (длительность неизвестна — :func:`_boundary`).
+        Отданная, но не начатая — ждём её старта. Версия — по правилу О7
         (:meth:`_version`). Конец предыдущей — когда владелец речи её отпустит: звучание плюс
         ``SPEECH_RELEASE_TAIL_S`` (раньше следующая не зазвучит, такт в этом хвосте — опоздание); неизвестен — 0."""
         nxt = self.first("pending")
         prev = next((line for line in reversed(self.lines) if line.state in FIXED), None)
-        if nxt is None or (prev is not None and not _boundary(prev, now)):
+        if nxt is None or (prev is not None and not _boundary(prev, now, self.rate)):
             return None
         line = self._version(nxt, prev)
         end = prev.ends_at() if prev is not None else None
@@ -222,12 +222,16 @@ def _spare(line: Optional[Line]) -> Optional[Line]:
     return line if line is not None and line.ready else None
 
 
-def _boundary(prev: Line, now: float) -> bool:
+def _boundary(prev: Line, now: float, rate: SpeechRate) -> bool:
+    """Граница О7 после ``prev``: пора ли отдавать следующую. Первый сегмент звучит по мере синтеза, и длительность его
+    владелец речи назовёт, когда дочитает: до того она — по скорости речи. Иначе второй уходил бы на звучание, едва
+    зазвучал первый, и правка «а ещё про комарика» его уже не доставала. Фраза кода без длительности (``no`` = 0) коротка:
+    следующая — сразу за ней, порядок держит очередь владельца речи."""
     if prev.state in ("done", "cancelled"):
         return True
     if prev.state != "active":
         return False
-    end = prev.ends_at()
+    end = prev.ends_at() or (prev.heard_at + prev.length_s(rate) if prev.no and prev.heard_at is not None else None)
     return end is None or now >= end - kn.PERFORM_COMMIT_AHEAD_S
 
 

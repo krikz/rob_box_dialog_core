@@ -109,6 +109,29 @@ def test_without_backing_reads_back_to_back_and_honestly_unsynced():
     assert end.synced is False and not any(e.synced for e in sim.events("segment_started"))
 
 
+def test_a_first_segment_of_unknown_length_leaves_the_next_to_be_edited():
+    """Первый сегмент сказки звучит по мере синтеза, длительности его владелец речи не называет. Второй отдаётся на звучание
+    к концу первого, а не вместе с ним: «и про енота» посреди первого ещё меняет второй."""
+    sim = Sim(song(backing="none"), streamed=SEGS[:1])
+    sim.start()
+    sim.run(stop=lambda: bool(sim.heard))
+    sim.run(1.0)
+    assert [line.state for line in sim.block.lines.lines[:2]] == ["active", "pending"]
+    sim.apply(sim.block.edit(Performance("song", NEW, from_segment=2), sim.t))
+    sim.run(300)
+    assert [h.text for h in sim.segments_heard()] == [SEGS[0], *NEW]
+
+
+@pytest.mark.parametrize("cps", [6.0, 12.0, 24.0])
+def test_a_wrong_guess_of_the_length_leaves_no_hole(cps):
+    """Читает вдвое быстрее или медленнее, чем думали: второй сегмент всё равно сразу за первым."""
+    sim = Sim(song(backing="none"), streamed=SEGS[:1], cps=cps)
+    sim.start()
+    sim.run(300)
+    first, second = sim.segments_heard()[:2]
+    assert second.start - first.end == pytest.approx(0.0, abs=0.01)
+
+
 def test_acapella_rap_keeps_its_own_beat():
     """#5542, «зачитай рэп акапелла»: подложки нет, а куплеты шли ровной речью. Теперь строки получают такт на 90
     ударах, и следующий куплет встаёт на половину такта, отсчитанную от первого слова."""
