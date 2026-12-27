@@ -17,7 +17,8 @@ from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session
 from rob_box_dialog.turn import Answer, TurnEngine
 
-N206 = "робот запомни про меня борис болеет за спартак и всегда приносит пиццу"
+SAID = "запомни про меня борис болеет за спартак и всегда приносит пиццу"
+N206 = f"робот {SAID}"
 N206_FACT = "борис болеет за спартак и всегда приносит пиццу"
 INVENTED = "Запомнил, Борис: ты болеешь за Спартак с девяносто восьмого года и по пятницам приносишь пиццу."
 INVENTED_YEAR = "девяносто восьмого"
@@ -162,7 +163,7 @@ def test_saved_is_none_without_a_dictation_or_a_fact_in_the_result():
     done = ActionResult("t", 1, "voice", kn.MEMORY_SAVE_TOOL, "memory", "done", None, {"fact": N206_FACT})
     no_fact = ActionResult("t", 1, "voice", kn.MEMORY_SAVE_TOOL, "memory", "done", None, {"fact_id": "f1"})
     refused = ActionResult("t", 1, "voice", kn.MEMORY_SAVE_TOOL, "memory", "rejected", "error", {"fact": N206_FACT})
-    assert fact_dictation.saved(N206, (done,)) is done
+    assert fact_dictation.saved(SAID, (done,)) is done
     assert fact_dictation.saved("здравствуй я Саша", (done,)) is None
-    assert fact_dictation.saved(N206, (no_fact,)) is None
-    assert fact_dictation.saved(N206, (refused,)) is None
+    assert fact_dictation.saved(SAID, (no_fact,)) is None
+    assert fact_dictation.saved(SAID, (refused,)) is None

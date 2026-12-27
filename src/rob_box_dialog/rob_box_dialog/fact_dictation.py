@@ -10,6 +10,7 @@
 MCP позовёт ``VoiceMemory.save_fact``. Второй писатель в ``voice_facts`` не заводится.
 
 Тул уже в команде или исполнен в ходе — код молчит: ноль дополнительных записей.
+Реплика приходит без имени, которым позвали (``turn.request_of``): как зовут продукт, знает его профиль.
 Модуль чистый: без ROS и I/O.
 """
 
@@ -22,7 +23,7 @@ from typing import Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import Command, ToolCall
-from rob_box_dialog.words import done_claims, has_form, name_tokens, recording_claims, strip_wake_word
+from rob_box_dialog.words import done_claims, has_form, name_tokens, recording_claims
 
 #: Ведущее слово диктовки. Прошедшее «запомнил» — ответ, не команда: его нет в таблице.
 _LEAD = "запомни"
@@ -38,8 +39,6 @@ _META_TAILS = frozenset({"это", "то"})
 _META_SAID = frozenset({"я сказал", "что я сказал", "я говорила", "что я говорила"})
 #: После этих оборотов хвост — факт дословно. Более длинный оборот проверяется первым.
 _PREFIXES = (("про", "меня"), ("что",), ())
-#: Вейк, которым STT начинает диктовку. Таблица хода по умолчанию пуста (ADR-0167 §2.4).
-_WAKE = ("робот",)
 
 
 def _saves(call: ToolCall) -> bool:
@@ -79,10 +78,9 @@ def dictated_fact(text: str) -> Optional[str]:
     («запомни меня»: имя скажет регистрация, #4184), прошедшее («запомнил…») и мету
     («запомни, что я сказал», «запомни это»).
     """
-    heard = strip_wake_word(text or "", _WAKE)
-    if not has_form(heard, (_LEAD,)):
+    if not has_form(text or "", (_LEAD,)):
         return None
-    tokens = name_tokens(heard)
+    tokens = name_tokens(text)
     at = tokens.index(_LEAD)
     if at != 0:
         return None
