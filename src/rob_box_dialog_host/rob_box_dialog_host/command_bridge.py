@@ -36,7 +36,8 @@ import time
 import uuid
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
-from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import (Any, AsyncIterator, Awaitable, Callable, Collection, Iterable, List, Mapping, Optional, Sequence,
+                    Tuple)
 
 from rob_box_dialog import action_chain
 from rob_box_dialog import knowledge as kn
@@ -46,6 +47,7 @@ from rob_box_dialog.command import (NOT_RUN, Busy, Command, Expression, Invalid,
                                     parse, plans_trip, to_args, validate, words_only)
 from rob_box_dialog.command import ToolCall as CommandCall
 from rob_box_dialog.degrade import CommandMode, select_mode
+from rob_box_dialog.owners import owned_tools
 from rob_box_dialog.speech_channel import FieldChannel, ModeRequest
 from rob_box_dialog.tools_view import widen_for
 from rob_box_harness.providers.reasoning import without_reasoning
@@ -113,10 +115,11 @@ def _schemas(names: Iterable[str]) -> List[Mapping[str, Any]]:
     return out
 
 
-def mode_note(mode: CommandMode, request: ModeRequest, schema: Mapping[str, Any] | None = None) -> str:
-    """Добавка к системному промпту: форма команды из ``knowledge`` (строки только о полях схемы хода, #4021) + схема
-    для JSON-режимов. Промпт Личности о транспорте речи не говорит — форму ответа несёт только эта добавка (#4354 B1)."""
-    parts = [kn.prompt_fragment(schema)]
+def mode_note(mode: CommandMode, request: ModeRequest, schema: Mapping[str, Any] | None = None,
+              own: Optional[Collection[str]] = None) -> str:
+    """Добавка к системному промпту: форма команды из ``knowledge`` (строки только о полях схемы хода, #4021, и только
+    о тулах продукта ``own``) + схема для JSON-режимов. Промпт Личности о транспорте речи не говорит — форму ответа несёт только эта добавка (#4354 B1)."""
+    parts = [kn.prompt_fragment(schema, own)]
     if request.instruction:
         parts.append(request.instruction)
     if mode in _SCHEMA_IN_PROMPT:
@@ -368,6 +371,7 @@ class CommandModeLLM(LLMProvider):
         self._busy = busy
         self._agent = agent
         self._owners = None if owners is None else tuple(owners)
+        self._own = None if owners is None else owned_tools(self._owners)
         self.name = getattr(inner, "name", type(inner).__name__)
         self.mode: CommandMode = select_mode(inner.capabilities)
         self._log = log
@@ -402,7 +406,8 @@ class CommandModeLLM(LLMProvider):
         if request.response_format:
             extra["response_format"] = dict(request.response_format)
         shaped = replace(base, tool_choice=request.tool_choice or base.tool_choice, extra=extra)
-        return _with_note(list(messages), mode_note(self.mode, request, schema)), [*request.tools, *native], shaped
+        note = mode_note(self.mode, request, schema, self._own)
+        return _with_note(list(messages), note), [*request.tools, *native], shaped
 
     async def answer(self, ask: Ask, msgs: List[LLMMessage], offered: Sequence[Mapping[str, Any]],
                      widen: bool = False) -> LLMResponse:

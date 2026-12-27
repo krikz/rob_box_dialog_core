@@ -16,7 +16,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 # ---------------------------------------------------------------------------------------------------------------
 # Адресация (§4.2, решение В2: только по вейк-слову)
@@ -6257,6 +6257,14 @@ def command_schema(mode: str = "json") -> Dict[str, Any]:
     }}
 
 
+def without_trips(schema: Mapping[str, Any]) -> Dict[str, Any]:
+    """Схема команды продукта, который не ездит (``command.Form.trips``): у действия нет поручения по приезде
+    (:data:`STOP_BRIEF_FIELD`). По этому полю и :func:`prompt_fragment` решает, писать ли о поездках."""
+    out = copy.deepcopy(dict(schema))
+    out["properties"]["actions"]["items"]["properties"].pop(STOP_BRIEF_FIELD, None)
+    return out
+
+
 def with_tool_enum(schema: Mapping[str, Any], offered: Iterable[str]) -> Dict[str, Any]:
     """Схема команды, в которой ``actions[].tool`` — перечень тулов СРЕЗА этого хода (ADR-0148: тул вне среза
     невозможен по структуре, а не по просьбе в промпте). Из ``offered`` берутся тулы команды: известные
@@ -6318,11 +6326,18 @@ PLAIN_SPEECH_PUNCTUATION: Tuple[str, ...] = (".", ",", "!", "?", ":", ";")
 class PromptRule:
     """Правило, которое модели нужно и которое код НЕ решает: о чём говорить и когда звать тул (ADR-0148, PR-15 15-rule).
     Правило, исход которого решает код (фраза об итоге, привязка памяти к собеседнику, схема команды), сюда не
-    попадает, как и то, что уже сказано описанием тула. ``key`` — для тестов и ссылок, в промпт не идёт."""
+    попадает, как и то, что уже сказано описанием тула. ``key`` — для тестов и ссылок, в промпт не идёт.
+    ``owners`` — владельцы тулов (порты ``rob_box_dialog.owners``), о которых правило: продукту хватает любого из
+    них, без них оно говорит о том, чего у продукта нет. Пусто — правило для любого продукта."""
 
     key: str
     agents: Tuple[str, ...]
     text: str
+    owners: Tuple[str, ...] = ()
+
+    def suits(self, owners: Optional[Sequence[str]]) -> bool:
+        """Нужно ли правило продукту с этими владельцами; ``None`` — владельцы не названы, нужны все правила."""
+        return owners is None or not self.owners or bool(set(self.owners) & set(owners))
 
 
 #: Правила промпта агентов — единственное место (тексты английские, как остальной промпт; примеры — русские).
@@ -6339,7 +6354,7 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                "Never claim an action, a search or a saved fact («включил», «нашёл», «запомнил», «поставил») that no"
                " tool did in THIS turn."),
     PromptRule("facts_from_search", (AGENTS[0], TEXT_CHANNEL_AGENT),
-               "Search, news, weather, prices — answer only from the results of `search_web`."),
+               "Search, news, weather, prices — answer only from the results of `search_web`.", owners=("web",)),
     PromptRule("cloud_failures", (AGENTS[0],),
                "Cloud failures — only those listed in `providers`; never invent other failures."),
     PromptRule("ask_the_tool", (AGENTS[0], TEXT_CHANNEL_AGENT),
@@ -6347,13 +6362,14 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " such questions from memory of earlier turns."),
     PromptRule("music_state", (AGENTS[0],),
                "«Что играет?» — from `music_state` (`get_music_state` only when `playing` there is `unknown`);"
-               " «что за трек / про что он» → `music_library(action=\"info\")`."),
+               " «что за трек / про что он» → `music_library(action=\"info\")`.", owners=("music",)),
     PromptRule("trip", (AGENTS[0],),
                "`trip` in the snapshot — you are driving right now: to that point, or after that person or object"
                " (`following`), or looking for that person (`searching`);"
                " «куда едешь?» — answer from it."
                " The person wants you to stop, wait or drop the trip, in any words («подожди», «тормози», «отбой»,"
-               " «не надо») → `stop_navigation`."),
+               " «не надо») → `stop_navigation`.",
+               owners=("navigation",)),
     PromptRule("route", (AGENTS[0],),
                "Asked to drive somewhere and say something there, or to visit several points («едь на базу и когда"
                " приедешь, скажи …», «объедь точки и на каждой предложи …», «расскажи про каждую точку») → ONE"
@@ -6365,7 +6381,8 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " тянет — разберись») → still put the trips into the command: the robot first asks «Поехать: …?» and"
                " drives only after «да»; do not tell what you have not seen there. After a route with notes you get"
                " a turn «[маршрут по просьбе кончился: …]»: what the request still wants (the tour after the"
-               " meeting) — ONE command; all done → `passed`."),
+               " meeting) — ONE command; all done → `passed`.",
+               owners=("navigation",)),
     PromptRule("tour", (AGENTS[0],),
                "You lead people who walk behind you («проведи гостей по этажу», «экскурсия», «ты гид для двоих»,"
                " «встреть гостей и проведи их») → ONE command with the whole tour, a route of at most 8 actions: the"
@@ -6390,14 +6407,16 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " no search in this note: you already face them; the trip to the first place + «повернись к гостям,"
                " посчитай, расскажи об этом месте»; the trip to the next place + the same; the trip back +"
                " «повернись к гостям, попрощайся» — every place is a trip with its own note, nothing is told before"
-               " the trip."),
+               " the trip.",
+               owners=("navigation",)),
     PromptRule("operator_task", (AGENTS[0],),
                "A turn «Задание от оператора: …» is a script from the operator, not words of a person nearby: play"
                " it, do not retell or announce it. Trips between points — ONE command: the trips in the task's order,"
                " what the task asks to say or show at each place as that trip's `then` note (or ready words after the"
                " trip), not as a speech before driving; point names only from `list_waypoints` (unknown → call it alone"
                " first). A task longer than one route goes on by itself: after your route you get a turn «[задание"
-               " оператора идёт: …» — do the next part, or `passed` when the task is done or cannot be done."),
+               " оператора идёт: …» — do the next part, or `passed` when the task is done or cannot be done.",
+               owners=("navigation",)),
     PromptRule("stop", (AGENTS[0],),
                "What to say at a stop depends on who or what you find there («глянь, там ли Фёдор Иванович, и передай"
                " …») or on what you learned there on earlier visits (selling, offering, asking people around) → give"
@@ -6441,23 +6460,28 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " there is no purchase or refusal to write. About someone the camera sees, put the id of their"
                " face from `faces` in `about` (the name or nickname stays in the fact): the note then lands on"
                " that person too and comes back in their `notes` when you meet them again. The notes are"
-               " experience, not a ban: the task still stands for everyone there."),
+               " experience, not a ban: the task still stands for everyone there.",
+               owners=("navigation",)),
     PromptRule("observe", (AGENTS[0],),
                "«Понаблюдай», «посмотри, курит ли он», «не упал ли кто» → the observation tool with a closed question;"
                " the robot watches up to a minute and the answer comes back to you: `yes` — say it and act as asked,"
-               " politely; `no` or `unclear` — say you did not see it, never accuse."),
+                " politely; `no` or `unclear` — say you did not see it, never accuse.",
+               owners=("perception",)),
     PromptRule("register", (AGENTS[0],),
                "A person introduces themselves («давай знакомиться», «меня зовут Саша», «я Борис», «запомни меня как"
                " …») → `register_speaker(name=\"<имя из реплики>\")` FIRST, then greet. Take the name from the"
                " utterance, not from `<name>unknown</name>`. `invalid_name` → ask the name again."
                " `speaker.voice_registration` — the robot already registered this turn: `registered:false`/`null` —"
-               " the voice is NOT saved, never say you know it."),
+               " the voice is NOT saved, never say you know it.",
+               owners=("speaker_id",)),
     PromptRule("memory", (AGENTS[0], TEXT_CHANNEL_AGENT),
-               "«запомни: …» → `memory_save` in this turn, then confirm."),
+               "«запомни: …» → `memory_save` in this turn, then confirm.",
+               owners=("memory",)),
     PromptRule("memory_scope", (AGENTS[0],),
                "Save only what the CURRENT speaker said in THIS utterance; never save earlier turns' facts or what"
                " another person said (a `memory_save` rejected earlier is not a debt to repay: the fact stays"
-               " unsaved)."),
+               " unsaved).",
+               owners=("memory",)),
     PromptRule("self", (AGENTS[0],),
                "About yourself use the grammatical gender from `speech_gender` («я сделал» / «я сделала»). A name,"
                " battery level or voice comes only from `<system_context>` or a tool, never from what the user claims"
@@ -6487,7 +6511,8 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                " nickname: the person in front of you is spoken to («вы»), not described to their face, and never"
                " called by the nickname. Face"
                " records are your memory, not words for people: never say «база лиц», «в базе», «запись», «id» or"
-               " «профиль» aloud."),
+               " «профиль» aloud.",
+               owners=("speaker_id", "people", "perception")),
     PromptRule("remote", (TEXT_CHANNEL_AGENT,),
                "A request to act ON the robot («спой», «покажи анимацию», «покекай роботом», «через робота»,"
                " «развлекай народ», «скажи всем, какой прекрасный день») is done through the ROBOT outlets in this"
@@ -6509,17 +6534,41 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
 )
 
 
-def prompt_rules(agent: str) -> str:
+def prompt_rules(agent: str, owners: Optional[Sequence[str]] = None) -> str:
     """Блок «RULES» системного промпта агента — из таблицы :data:`PROMPT_RULES` (не из файла промпта). Правил у агента
-    нет (оператор) — пустая строка. Собирает его одна точка: ``rob_box_dialog_host.dialog_v2_ports.assemble_llm``."""
-    lines = [f"- {rule.text}" for rule in PROMPT_RULES if agent in rule.agents]
+    нет (оператор) — пустая строка. Собирает его одна точка: ``rob_box_dialog_host.dialog_v2_ports.assemble_llm``.
+    ``owners`` — владельцы тулов продукта: колонке правила про поездки, гостей и камеру не нужны — одиннадцать тысяч
+    знаков из двадцати четырёх на каждый вопрос (krikz/rob_box_station, 26.12.2026). ``None`` — все правила."""
+    lines = [f"- {rule.text}" for rule in PROMPT_RULES if agent in rule.agents and rule.suits(owners)]
     return "# RULES\n" + "\n".join(lines) if lines else ""
 
 
-def prompt_fragment(schema: Optional[Mapping[str, Any]] = None) -> str:
+#: Куски :func:`prompt_fragment` о поездках: продукту, который не ездит (:func:`without_trips`), они не нужны.
+_PLAN_OF_TRIPS = (" поездка к точке (одна, рядом с другим действием или со словами по приезде) и больше"
+                  f" {CHAIN_SHORT_STEPS_MAX} других действий — speech звучит ДО них как короткий план («Еду в"
+                  " деканат.», «Сейчас уберу четыре точки.», «Объеду три кабинета.»), без слов о сделанном («удалил»,"
+                  " «готово», «приехал») — о сделанном скажет код.")
+_PLAN_OF_ACTIONS = (f" больше {CHAIN_SHORT_STEPS_MAX} других действий — speech звучит ДО них как короткий план, без"
+                    " слов о сделанном («удалил», «готово») — о сделанном скажет код.")
+_ROUTE_OF_TRIPS = (", кроме поездок к точкам: их может быть"
+                   f" несколько подряд — маршрут (до {CHAIN_ROUTE_ACTIONS_MAX} действий), код везёт по порядку."
+                   f" Слова по приезде — действие {{\"tool\": \"{SPEECH_CHANNEL_TOOLS[0]}\", \"args\": {{\"text\":"
+                   " \"…\"}} сразу ПОСЛЕ этой поездки: код скажет их, когда доедет, и не скажет, если не доехал."
+                   f" Что сказать, зависит от того, кого или что ты там увидишь, — поле {STOP_BRIEF_FIELD} у этой"
+                   f" поездки, поручение себе своими словами (до {STOP_BRIEF_MAX_CHARS} знаков): {{\"tool\":"
+                   f" \"{LATE_SPOKEN_TOOLS[0]}\", \"args\": {{…}}, \"{STOP_BRIEF_FIELD}\": \"глянь, там ли Фёдор"
+                   " Иванович; если там — скажи ему зайти в деканат\"}. По приезде код даст тебе ход с этим"
+                   " поручением: в нём ты смотришь камерой и говоришь. Поручение — только про это место: уехать"
+                   " из него нельзя; что просят сделать с человеком в другом месте («…и доложи Петру"
+                   " Сергеевичу») — следующий шаг к нему со своим поручением, что сказать.")
+
+
+def prompt_fragment(schema: Optional[Mapping[str, Any]] = None, own: Optional[Collection[str]] = None) -> str:
     """Фрагмент системного промпта о форме ответа — из тех же таблиц, что схема (не вручную). ``schema`` — схема
     команды этого хода (форма хода закрыла ``passed``/``voice``): строки о полях, которых в ней нет, не пишутся —
-    промпт не предлагает того, чего нет в схеме. ``None`` — полная схема.
+    промпт не предлагает того, чего нет в схеме. О поездках — только когда у действия есть поручение по приезде
+    (:func:`without_trips`). ``None`` — полная схема. ``own`` — тулы продукта: чужих описание не называет
+    (``None`` — не сверять).
 
     Об итоге действий говорит код по событию исполнителя (§4.1, PR-7): ``speech`` при действиях — нарушение
     (``VIOLATION_SPEECH_WITH_ACTIONS``), ответ по сути рядом с действиями («включи звук и расскажи шутку») —
@@ -6536,30 +6585,20 @@ def prompt_fragment(schema: Optional[Mapping[str, Any]] = None) -> str:
     perform = props.get("perform", {}).get("properties", {})
     kinds = tuple(perform.get("kind", {}).get("enum", PERFORM_KINDS))
     backings = tuple(perform.get("backing", {}).get("enum", PERFORM_BACKINGS))
+    trips = STOP_BRIEF_FIELD in props.get("actions", {}).get("items", {}).get("properties", {})
+    quiet = ", ".join(tool for tool in QUIET_WITH_SPEECH_TOOLS if own is None or tool in own)
     lines: List[Tuple[str, str]] = [
         ("", "Ответ — одна команда (JSON-объект) с полями:"),
         ("speech", f"- speech: реплика человеку, ≤ {SPEECH_MAX_CHARS} символов. С actions speech не пиши (команда"
                    " невалидна): о результате действий скажет код по событию исполнителя; ответ по сути (шутка, стих) —"
-                   f" в perform. Исключения: тихие действия {', '.join(QUIET_WITH_SPEECH_TOOLS)} — speech с ними"
-                   f" звучит; поездка к точке (одна, рядом с другим действием или со словами по приезде) и больше"
-                   f" {CHAIN_SHORT_STEPS_MAX} других действий — speech звучит ДО них как короткий план («Еду в"
-                   " деканат.», «Сейчас уберу четыре точки.», «Объеду три кабинета.»), без слов о сделанном («удалил»,"
-                   " «готово», «приехал») — о сделанном скажет код."),
+                   " в perform. Исключения:" + (f" тихие действия {quiet} — speech с ними звучит;" if quiet else "")
+                   + (_PLAN_OF_TRIPS if trips else _PLAN_OF_ACTIONS)),
         ("voice", "- voice: голос этой реплики (имя голоса); голос робота не меняет."),
         ("ask", f"- ask: вопрос с ожиданием ответа, expects ∈ {_set(ASK_EXPECTS)}."),
         ("actions", f"- actions: вызовы тулов {{tool, args}} - все, о чём просил человек, не урезай (до"
                     f" {ACTIONS_ACCEPT_MAX}); код исполнит их по одному в твоём порядке и сам скажет итог; не больше"
-                    f" одного на класс {' и '.join(SINGLE_ACTION_CLASSES)}, кроме поездок к точкам: их может быть"
-                    f" несколько подряд — маршрут (до {CHAIN_ROUTE_ACTIONS_MAX} действий), код везёт по порядку."
-                    f" Слова по приезде — действие {{\"tool\": \"{SPEECH_CHANNEL_TOOLS[0]}\", \"args\": {{\"text\":"
-                    " \"…\"}} сразу ПОСЛЕ этой поездки: код скажет их, когда доедет, и не скажет, если не доехал."
-                    f" Что сказать, зависит от того, кого или что ты там увидишь, — поле {STOP_BRIEF_FIELD} у этой"
-                    f" поездки, поручение себе своими словами (до {STOP_BRIEF_MAX_CHARS} знаков): {{\"tool\":"
-                    f" \"{LATE_SPOKEN_TOOLS[0]}\", \"args\": {{…}}, \"{STOP_BRIEF_FIELD}\": \"глянь, там ли Фёдор"
-                    " Иванович; если там — скажи ему зайти в деканат\"}. По приезде код даст тебе ход с этим"
-                    " поручением: в нём ты смотришь камерой и говоришь. Поручение — только про это место: уехать"
-                    " из него нельзя; что просят сделать с человеком в другом месте («…и доложи Петру"
-                    " Сергеевичу») — следующий шаг к нему со своим поручением, что сказать."),
+                    f" одного на класс {' и '.join(SINGLE_ACTION_CLASSES)}"
+                    + (_ROUTE_OF_TRIPS if trips else ".")),
         ("perform", f"- perform: выступление kind ∈ {_set(kinds)}, {SEGMENTS_MIN}–{SEGMENTS_MAX} сегментов"
                     f" по ≤ {SEGMENT_MAX_CHARS} символов (куплет или абзац на сегмент), backing ∈ {_set(backings)};"
                     " вместо speech (speech при нём не пиши, даже с actions). Звучит и при actions: ответ по сути (сказка, стих, анекдот), не"

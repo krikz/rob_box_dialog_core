@@ -282,6 +282,9 @@ class Form:
     goal: bool = True
     #: Можно отметить сделанное по цели (``knowledge.GOAL_DONE_FIELD``): идёт вереница с целью. Вне хода открыто.
     goal_done: bool = True
+    #: Продукт ездит: среди тулов агента есть поездки (``knowledge.TRIP_ASK_TOOLS``). Нет — у действия нет и поручения
+    #: по приезде (:func:`form_schema`), а в описании команды — ни слова о маршрутах. Вне хода открыто.
+    trips: bool = True
 
     def closed(self) -> Tuple[str, ...]:
         """Поля команды, которых в этом ходе нет (порядок ``knowledge.FORM_FIELDS``)."""
@@ -327,9 +330,13 @@ def turn_form(form: Form) -> Iterator[Form]:
 
 def form_schema(schema: Mapping[str, Any], form: Optional[Form] = None) -> Dict[str, Any]:
     """Схема команды без полей, закрытых формой хода (``None`` — текущей): модель их не видит
-    (``knowledge.without_fields``); путь пения сужает перечни выступления (``knowledge.with_sing``)."""
+    (``knowledge.without_fields``); продукту, который не ездит, — и без поручения по приезде
+    (``knowledge.without_trips``); путь пения сужает перечни выступления (``knowledge.with_sing``)."""
     form = form or current_form()
-    return kn.with_sing(kn.without_fields(schema, form.closed()), form.sing, form.sing_over, form.text)
+    open_fields = kn.without_fields(schema, form.closed())
+    if not form.trips:
+        open_fields = kn.without_trips(open_fields)
+    return kn.with_sing(open_fields, form.sing, form.sing_over, form.text)
 
 
 def tool_schema(name: str, form: Optional[Form] = None) -> Mapping[str, Any]:

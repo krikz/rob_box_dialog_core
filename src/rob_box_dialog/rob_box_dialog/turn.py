@@ -600,9 +600,11 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     ``goal`` — цель маршрута (rob_box_project#6270): не в ходе на остановке; ``goal_done`` — сделанное по цели:
     только пока идёт вереница с целью (``goal_open``, :func:`goal_running`).
     ``text`` — реплика для выбора семьи пения (:func:`sung_words`): семья, чьего тула у продукта нет, не выбирается.
+    ``trips`` — у агента есть поездки: без них нет ни цели маршрута, ни поручений по приезде.
     Имена — только голосов звучащего провайдера (``grammar.own_voices``): голос реплики модель берёт из его каталога, а
     имя голоса другого провайдера («Антон» — и голос Яндекса, и человек) форму не открывает."""
     names = tuple(name for entry in own_voices(voices) for name in entry if name)
+    trips = not own_tools(snapshot).isdisjoint(kn.TRIP_ASK_TOOLS)
     return Form(
         passed=may_pass(turn),
         voice=voice_asked(snapshot, turn.text, names),
@@ -617,8 +619,9 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
         trip_offer=trips_offered(turn, snapshot),
         waypoints=waypoints,
         people=people,
-        goal=turn.source not in kn.STOP_SOURCES,
+        goal=trips and turn.source not in kn.STOP_SOURCES,
         goal_done=goal_open,
+        trips=trips,
     )
 
 
