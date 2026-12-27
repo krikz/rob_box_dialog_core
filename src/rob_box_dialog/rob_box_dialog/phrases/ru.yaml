@@ -168,6 +168,10 @@ chain.still.approach: ["Ещё подъезжаю: {items}.", "Подъезжа�
 chain.left.trip: ["Ещё {meters} — и {items}.", "Осталось {meters}: {items}."]
 chain.near: ["Почти на месте: {items}."]
 chain.still.find: ["Ещё ищу: {items}.", "Пока ищу: {items}."]
+# «подожди» посреди маршрута (turn.hold_by_words): в дороге, на остановке - и поехал дальше
+chain.hold: ["Жду. Скажи «робот, поехали» — поеду дальше.", "Стою, жду. Скажи «робот, поехали» — и в путь."]
+chain.hold.stop: ["Хорошо, жду.", "Жду, не тороплю."]
+chain.go_on: ["Еду дальше: {items}.", "Поехали: {items}."]
 # итог цели маршрута (rob_box_project#6270, knowledge.GOAL_RESULT_PHRASES): сколько сделано из скольких
 goal.result.sell: ["Продано {done} из {target}."]
 goal.result.give: ["Раздано {done} из {target}."]
