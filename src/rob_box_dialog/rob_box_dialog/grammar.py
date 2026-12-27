@@ -258,7 +258,8 @@ def _stop(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tie
     или точная форма ``SILENCE_EXACT_FORMS`` — «молчи», «молчите», #5108; существительное «тишина»/«тишину» —
     ``words.silence_noun_asked``, #5115) или ``stop_all`` (остановить текущие звуки, режим тишины НЕ включается:
     «хватит», «стоп»; решение Шифу 22.10); после стопа ещё команда — ``stop_all`` + ``rest`` (тишина такую команду
-    бы заглушила). Спорный — тот же вид с ``disputed``.
+    бы заглушила). Спорный — тот же вид с ``disputed``. Стоп-слово не первое, но вся команда о том же («выключи музыку,
+    на сегодня хватит», ``StopCall.whole``) — ясный, пока музыка играет; без музыки «ничего не играет» отвечает модель.
 
     Охват (``words.stop_scope``): названа речь («хватит читать/говорить/петь», «…а музыку оставь») —
     ``stop_speech`` (``args.keep_music``): речь и выступление гаснут, плеер музыки и движение — нет. Названа музыка
@@ -273,6 +274,8 @@ def _stop(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tie
     call = stop_command(text, snapshot.wake_words)
     if call.verdict not in (STOP_CLEAR, STOP_DISPUTED):
         return _silence_noun(text, snapshot)
+    if call.whole and snapshot.music_ahead:
+        return Tier1Command("stop_all")
     scope = call.scope
     silence = not call.rest and not scope.music and any(
         _starts(word, kn.SILENCE_WORDS) or word in kn.SILENCE_EXACT_FORMS for word in call.words)
