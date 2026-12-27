@@ -433,9 +433,9 @@ def step_still(chain: Chain, k: int, pick: Pick = phrases.text, left: Optional[f
     return pick(verb.left, meters=about(left), items=_item(step))
 
 
-def places_after(chain: Chain, k: int) -> Tuple[str, ...]:
-    """Куда вереница поедет после шага ``k``: места её следующих поездок (``knowledge.LATE_SPOKEN_TOOLS``) по порядку."""
-    return tuple(step_label(step.call) or kn.STOP_PLACE_UNNAMED for step in chain.steps[k + 1:]
+def places(steps: Sequence[Step]) -> Tuple[str, ...]:
+    """Куда везут робота шаги: места их поездок (``knowledge.LATE_SPOKEN_TOOLS``) по порядку."""
+    return tuple(step_label(step.call) or kn.STOP_PLACE_UNNAMED for step in steps
                  if step.call.tool in kn.LATE_SPOKEN_TOOLS)
 
 
@@ -477,7 +477,7 @@ __all__ = [
     "mixed",
     "over_limit",
     "past_term",
-    "places_after",
+    "places",
     "plan",
     "plan_claims",
     "quote",

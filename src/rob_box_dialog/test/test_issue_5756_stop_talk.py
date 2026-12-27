@@ -60,7 +60,7 @@ def route(*names):
 
 def note(text, ahead="кабинет 102"):
     """Последняя строка запроса хода-ответа: пометка кода, слова человека и куда маршрут поедет дальше (``ahead``)."""
-    return f"{kn.STOP_REPLY_NOTE.format(text=text)} {kn.ROUTE_AHEAD_NOTE.format(places=ahead, elsewhere='')}"
+    return f"{kn.STOP_REPLY_NOTE.format(text=text)} {kn.ROUTE_AHEAD_NOTE.format(places=ahead, amend='')}"
 
 
 def frame_of(engine):

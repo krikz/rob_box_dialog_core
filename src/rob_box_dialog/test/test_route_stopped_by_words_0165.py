@@ -242,7 +242,7 @@ def test_model_knows_where_the_robot_goes_by_itself(quick):
 
     _, arrival, ahead, after = asyncio.run(main())
     assert ahead == "Робот, а дальше ты куда? " + kn.ROUTE_AHEAD_NOTE.format(
-        places="кабинет 102, холл", elsewhere=kn.ROUTE_ELSEWHERE_NOTE)
+        places="кабинет 102, холл", amend=kn.ROUTE_AMEND_NOTE)
     assert after == "Робот, который час?" and arrival == kn.STOP_NOTE.format(place="кабинет 101", brief=BRIEF)
 
 
@@ -264,6 +264,46 @@ def test_new_trip_at_a_stop_ends_the_old_route(quick):
     ports = asyncio.run(main())
     assert gone(ports) == ["кабинет 101", "холл"], "прежний маршрут не увозит робота обратно"
     assert not [text for text in said(ports) if "102" in text], "и не говорит, что не доехал"
+
+
+def test_route_is_amended_by_a_new_command_with_all_the_places():
+    """«Сто второй пропусти» в пути: модель видит все места маршрута с нынешним и присылает их заново, без пропущенного;
+    вопроса «Поехать: …?» нет, хотя глагола езды в просьбе тоже нет."""
+    async def main():
+        ports = Road([route("кабинет 101", "кабинет 102", "холл"), route("кабинет 101", "холл")])
+        engine = await on_the_way(ports)
+        old = ports.going
+        await engine.run(Addressed("Робот, кабинет сто два пропусти", VOICE))
+        assert await until(lambda: len(gone(ports)) == 2)
+        old.set_result(("rejected", kn.NAV_PREEMPTED))
+        ports.arrive()
+        assert await until(lambda: len(gone(ports)) == 3)
+        ports.arrive()
+        await asyncio.wait_for(settle(engine), 2.0)
+        return ports
+
+    ports = asyncio.run(main())
+    asked = ports.asked[1][0][-1]["content"].splitlines()[-1]
+    assert asked.endswith(kn.ROUTE_AHEAD_NOTE.format(places="кабинет 101, кабинет 102, холл", amend=kn.ROUTE_AMEND_NOTE))
+    assert gone(ports) == ["кабинет 101", "кабинет 101", "холл"]
+    assert said(ports) == [PLAN, PLAN, "Готово. Доехал: кабинет 101, холл."]
+
+
+def test_amend_at_a_stop_drives_without_a_question(quick):
+    async def main():
+        rest = Answer(parse({"speech": "Сто второй пропускаю.", "actions": [trip("холл")]}), "stub")
+        ports = Road([route("кабинет 101", "кабинет 102", "холл", brief=BRIEF), words(PITCH), rest])
+        engine = await at_the_stop(ports)
+        turn = asyncio.ensure_future(engine.run(Addressed("Робот, кабинет сто два пропусти, там закрыто", VOICE)))
+        assert await until(lambda: gone(ports)[-1] == "холл")
+        ports.arrive()
+        await turn
+        await asyncio.wait_for(settle(engine), 2.0)
+        return ports
+
+    ports = asyncio.run(main())
+    assert gone(ports) == ["кабинет 101", "холл"]
+    assert not [text for text in said(ports) if "Скажи «да»" in text]
 
 
 def test_new_route_on_the_way_ends_the_old_one_quietly():

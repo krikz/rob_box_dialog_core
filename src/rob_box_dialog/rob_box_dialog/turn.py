@@ -1425,7 +1425,7 @@ def unasked_by_words(engine: "TurnEngine", turn: "_Turn", result: Any, snap: Ses
     исполнит. Касается хода, что может предлагать поездку (:func:`trips_offered`); остальное - как есть."""
     if not isinstance(result, Command) or not trips_offered(turn, snap):
         return result
-    asked = asked_trip_tools(slice_text(turn), bool(trips_in_flight(engine._ports)))
+    asked = asked_trip_tools(slice_text(turn), bool(trips_in_flight(engine._ports)) or route_waits(engine))
     trips = tuple(dict.fromkeys(call.tool for call in result.actions if call.tool in kn.TRIP_ASK_TOOLS
                                 and call.tool not in asked and call.tool not in result.unasked))
     return replace(result, unasked=result.unasked + trips) if trips else result
@@ -3005,7 +3005,7 @@ def start_chain(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequen
                      f"{f', поручений по приезде {briefs}' if briefs else ''} turn={turn.turn_id}")
     chain_run = goal_run(turn, cmd)
     chain_run.moves = any(step.call.tool in kn.MOTION_TOOLS for step in chain.steps)
-    if action_chain.places_after(chain, -1):
+    if action_chain.places(chain.steps):
         drop_routes(engine, turn)
     turn.chain = None  # ход стал планом своей вереницы: её итог звучит, даже если прежнюю погасили
     if chain_run.goal is not None:
@@ -3332,9 +3332,11 @@ class ChainRun:
     #: которых по ходу ещё не сказано, номер последнего названного шага (первый назвал план), остаток пути, что назвали
     #: последним (``(шаг, метры)``), и когда вереница заговорила в последний раз (часы движка).
     step: Optional[int] = None
-    #: Куда вереница поедет после этого шага (:func:`action_chain.places_after`): маршрут ещё не кончился
+    #: Куда вереница поедет после этого шага (:func:`action_chain.places`): маршрут ещё не кончился
     #: (:func:`route_waits`), и модель знает, куда робот поедет сам (:func:`route_note`).
     ahead: Tuple[str, ...] = ()
+    #: Куда вереница едет сейчас: место идущей поездки; на остановке - пусто.
+    heading: Tuple[str, ...] = ()
     #: Итог не звучит: робот едет по новому слову (:func:`drop_routes`, вытесненная поездка) или уже сказал, что
     #: остаётся (:func:`keep_promise`).
     quiet: bool = False
@@ -3439,9 +3441,9 @@ def route_note(engine: "TurnEngine", turn: _Turn) -> str:
     """Пометка кода к словам человека, пока идёт маршрут (``knowledge.ROUTE_AHEAD_NOTE``): куда робот поедет дальше сам.
     Маршрута нет или ехать больше некуда - ``""``; ходу самого маршрута (``_Turn.chain``) о нём говорит правило."""
     places = [place for chain_run in tuple(engine.chains.values()) if turn.chain is None and not _halted(engine, chain_run)
-              for place in chain_run.ahead]
-    elsewhere = "" if turn.source in kn.STOP_SOURCES else kn.ROUTE_ELSEWHERE_NOTE
-    return " " + kn.ROUTE_AHEAD_NOTE.format(places=", ".join(places), elsewhere=elsewhere) if places else ""
+              for place in (*chain_run.heading, *chain_run.ahead)]
+    amend = "" if turn.source in kn.STOP_SOURCES else kn.ROUTE_AMEND_NOTE
+    return " " + kn.ROUTE_AHEAD_NOTE.format(places=", ".join(places), amend=amend) if places else ""
 
 
 def _outdated(turn: _Turn, now: int) -> bool:
@@ -3507,9 +3509,9 @@ async def chain_step(engine: "TurnEngine", chain_run: ChainRun, chain: action_ch
     записную книжку маршрута (:func:`note_stop`); место, где робот что-то делал, - в места вереницы
     (:func:`visit`); событие ``step``."""
     turn, step = chain_run.turn, chain.steps[k]
-    chain_run.step, chain_run.ahead = k, action_chain.places_after(chain, k)
+    chain_run.step, chain_run.heading, chain_run.ahead = k, action_chain.places((step,)), action_chain.places(chain.steps[k + 1:])
     outcome = await _run_step(engine, chain_run, chain, step, replace(snap, epoch=turn.epoch), f"{turn.turn_id}/c{k}")
-    chain_run.step = None
+    chain_run.step, chain_run.heading = None, ()
     cut = _halted(engine, chain_run)
     arrived = outcome.status == "done" and not cut
     chain_run.quiet |= outcome.preempted

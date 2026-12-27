@@ -29,6 +29,8 @@ def _names(text, moving):
 @pytest.mark.parametrize("text", [
     HEARD, "лучше в аудиторию 208", "вместо деканата в столовую", "я передумал, в холл",
     "и там ещё спроси, как у них дела", "заодно поздравь всех с праздником",
+    "аудиторию сто один пропусти", "давай сначала на кухню, а потом остальное", "добавь ещё кухню",
+    "давай обратно в столовую", "все места, кроме сто первой",  # маршрут (ADR-0165 §9.2)
 ])
 def test_in_transit_a_correction_without_a_verb_sees_the_trip(text):
     assert not motion_named(text) and trip_amended(text)
