@@ -226,6 +226,12 @@ people.merge_kept: ["Не склеиваю, записи остались как
 people.merge.not_found: ["Лица с таким id в базе нет — склеивать не стал."]
 people.merge.bad_id: ["id лица — ровно 8 знаков 0-9a-f из списка лиц. Склеивать не стал."]
 local.rejected.needs_merge_confirmation: ["{question}"]
+# робот гасит свои платы (power_off, rob_box_project#5396): вопрос, «выключаюсь» и отказ строит код тула - он знает,
+# какие платы ответили (поля question, summary)
+power.off: ["{summary}"]
+power.kept: ["Хорошо, остаюсь.", "Понял, остаюсь с вами."]
+local.rejected.needs_power_confirmation: ["{question}"]
+local.rejected.power_off_failed: ["{summary}"]
 # публикация в топик (#4516, шаг 2а): «Опубликовал ...» и причину отказа строит код тула (поля summary, question)
 publish.done: ["{summary}"]
 publish.kept: ["Не публикую, ничего не отправлено."]

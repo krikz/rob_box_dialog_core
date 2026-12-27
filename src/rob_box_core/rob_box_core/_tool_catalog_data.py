@@ -2600,6 +2600,41 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                          'accepts_kwargs': False},
         'skill': ('expression',)},
     {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': False,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'fast',
+        'event_source': 'inproc:health_agent',
+        'name': 'power_off',
+        'description': 'Выключить робота целиком: он остановится, попрощается и погасит '
+                       'свои платы. Обратно его включит только человек кнопкой питания. '
+                       'Для «выключайся», «отключись», «выключи себя», «заверши работу» '
+                       '- когда просят о самом роботе, а не о музыке, звуке или свете. '
+                       'Без confirm тул только спрашивает «Выключиться совсем?». Фразу '
+                       '«Выключаюсь» говорит код по факту: не пиши её сам.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'confirm': {   'type': 'boolean',
+                                                           'description': 'true - '
+                                                                          'только '
+                                                                          'после того, '
+                                                                          'как человек '
+                                                                          'ответил '
+                                                                          '«да» на '
+                                                                          'вопрос '
+                                                                          '«Выключиться '
+                                                                          'совсем?» '
+                                                                          '(его задаёт '
+                                                                          'сам тул '
+                                                                          'ответом '
+                                                                          'needs_power_confirmation).',
+                                                           'default': False}},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {'params': ['confirm'], 'required': [], 'accepts_kwargs': True},
+        'skill': ()},
+    {   'llm_visible': False,
         'operator_visible': True,
         'read_only': True,
         'destructive': True,

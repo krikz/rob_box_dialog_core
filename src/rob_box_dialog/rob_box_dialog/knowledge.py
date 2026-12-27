@@ -900,7 +900,7 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
     **{t: "action.local" for t in (
         "add_music_material", "clear_waypoints", "delete_map", "delete_waypoint", "find_similar", "later", "memory_forget",
         "memory_save",
-        "merge_people", "name_person", "personality_task", "rename_map_item", "topic_publish",
+        "merge_people", "name_person", "personality_task", "power_off", "rename_map_item", "topic_publish",
         "play_animation", "save_waypoint", "set_music_volume", "set_pitch", "set_speed", "set_tts_provider", "set_voice",
         "set_volume",
     )},
@@ -1793,6 +1793,14 @@ VESC_STEMS: Tuple[str, ...] = (
     "vesc", "веск", "весц", "колёс", "колес", "мотор", "напряжен", "вольт", "температур", "обороты", "оборотов",
     "rpm", "ток ", "токи", "токе", "ампер",
 )
+#: Робот гасит свои платы (группа ``power``, rob_box_project#5396). Возвратные глаголы говорят о нём самом: «робот,
+#: выключайся». Невозвратные - только рядом с предметом: «выключи себя», «заверши работу»; «выключи музыку» - не о нём.
+POWER_OFF_STEMS: Tuple[str, ...] = (
+    "выключайс", "выключись", "выключитес", "выключитьс", "выключатьс", "выключаемс", "отключайс", "отключись",
+    "отключитес", "отключитьс", "отключатьс", "вырубайс", "вырубись", "вырубитьс", "вырубатьс",
+)
+POWER_OFF_VERBS: Tuple[str, ...] = ("выключ", "отключ", "выруб", "погас", "гаси", "заверш", "заканчивай")
+POWER_OFF_OBJECTS: Tuple[str, ...] = ("себя", "робота", "работу", "питание")
 #: Группы только для тех, чьи тулы в срезе агента (пульт TG и ТАРС): голосу (``llm_visible=False``) они не открываются, а
 #: «какое напряжение» голосом остаётся про батарею (``status``), а не про пустую группу.
 AGENT_SCOPED_GROUPS: Tuple[str, ...] = (FACES_GROUP, "ros_graph", "vesc", "publish")
@@ -1817,6 +1825,7 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
     # задание личности от ТАРС (rob_box_project#5917): «выдай задание личности», «давай обсудим задание», «поручи
     # личности»; у личности и чата тула нет (каталог агента) - им группа ничего не открывает
     "task": ToolGroup(("задани", "личност", "поручи", "поручен"), ("personality_task",)),
+    "power": ToolGroup(POWER_OFF_STEMS, ("power_off",), verbs=POWER_OFF_VERBS, objects=POWER_OFF_OBJECTS),
     "volume": ToolGroup(("громк", "громче", "погромче", "тише", "потише"), ("set_volume", "set_music_volume")),
     "voice": ToolGroup(
         tuple(dict.fromkeys((
@@ -1932,8 +1941,9 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
 #: Ни одна группа не совпала со словами — тулы статуса (как раньше «core»-скилл каталога).
 TOOL_GROUPS_DEFAULT: Tuple[str, ...] = ("status",)
 #: Группы только по явной просьбе в ЭТОЙ реплике: в следующий нейтральный ход не переносятся (— голос
-#: персистентный, «расскажи анекдот» после «какие у тебя голоса» не должен видеть set_voice; робот 21.10).
-TOOL_GROUPS_EXPLICIT: Tuple[str, ...] = ("voice",)
+#: персистентный, «расскажи анекдот» после «какие у тебя голоса» не должен видеть set_voice; робот 21.10). Выключение -
+#: тоже: после «хорошо, остаюсь» разговор идёт дальше, и тулу в нём делать нечего.
+TOOL_GROUPS_EXPLICIT: Tuple[str, ...] = ("voice", "power")
 #: Тулы каталога, которых нет в срезе LLM: их зовёт только код (Tier-1 «включи X» — lookup_melody медиароутера;
 #: add_music_material — служебный тул старого аранжировщика, движку v2 не нужен).
 TOOLS_CODE_ONLY: Tuple[str, ...] = ("lookup_melody", "search_melody", "add_music_material")
@@ -2735,6 +2745,8 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     "personality_task": MappingProxyType({"done": "task.sent"}),
     # дела на потом: на когда поставлено и что стоит, говорит код тула (``summary``, ``later.Later``)
     LATER_TOOL: MappingProxyType({"done": LATER_SAID, "rejected": LATER_SAID}),
+    # робот гасит свои платы (rob_box_project#5396): «Выключаюсь. …» строит код тула - он знает, какие платы ответили
+    "power_off": MappingProxyType({"done": "power.off"}),
     "set_voice": MappingProxyType({"done": VOICE_DONE, "rejected": VOICE_FAILED, "timeout": "voice.timeout"}),
     "set_tts_provider": MappingProxyType({"done": VOICE_DONE, "rejected": VOICE_FAILED, "timeout": "voice.timeout"}),
     # звук - не музыка: класс action.media, но фраза о SoundEvent, а не «Включаю музыку»
@@ -2839,6 +2851,10 @@ TOOL_QUESTIONS: Mapping[Tuple[str, str], ToolQuestion] = MappingProxyType({
     (LIBRARY_TOOL, "needs_confirmation"): ToolQuestion(
         {"confirm": True}, ("удал", "сотр", "стир"), ("песн", "трек", "композиц", "библиотек"),
         "music.library_delete_kept"),
+    # выключение робота (rob_box_project#5396): «Выключиться совсем? Включит меня потом только кнопка.», вопрос строит
+    # тул (``question``). «Не выключайся» - отказ: слово «нет» в ответе старше глагола
+    ("power_off", "needs_power_confirmation"): ToolQuestion(
+        {"confirm": True}, ("выключ", "отключ", "выруб", "гаси"), ("робот", "себя", "питан"), "power.kept"),
     # склейка дублей лиц (#4469): подтверждение одной строкой («Склеиваю 3 записи в «Имя» (id)?»), текст вопроса -
     # из данных тула (``question``), «да» исполняет код тем же вызовом с ``confirm``; «нет» - фраза ``declined``
     ("merge_people", "needs_merge_confirmation"): ToolQuestion(

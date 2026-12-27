@@ -101,7 +101,8 @@ TOOL_OWNERS: Mapping[str, Tuple[str, ...]] = MappingProxyType(
             "list_maps",
             "delete_map",
         ),
-        "battery": ("get_robot_status", "get_battery_level"),
+        # питание: заряд батареи; выключение - агент здоровья гасит платы робота по просьбе (rob_box_project#5396)
+        "battery": ("get_robot_status", "get_battery_level", "power_off"),
         # восприятие: камера, люди в кадре, интернет; наблюдение серией кадров (rob_box_project#6158) и надписи перед
         # роботом - узел на Vision
         "perception": ("get_perception_context", "observe", "read_text"),
