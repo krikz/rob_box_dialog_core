@@ -290,6 +290,12 @@ def has_form(text: str, forms: Sequence[str]) -> bool:
     return bool(forms) and bool(_pattern(tuple(forms), _RIGHT).search(text or ""))
 
 
+def names_deed(rest: str) -> bool:
+    """После стоп-слова названо дело на потом, а не то, что звучит: «стоп таймер», «хватит мне напоминать» (ADR-0182)."""
+    named = next((word for word in name_tokens(rest or "") if word not in _kn.LATER_DEED_FILLER), "")
+    return named.startswith(_kn.LATER_DEED_STEMS)
+
+
 def without_forms(text: str, forms: Sequence[str]) -> Tuple[str, bool]:
     """Текст без слов ровно этих форм (границы - как у :func:`has_form`) и были ли они в нём: «запомни мой голос» без
     формы «мой голос» - («запомни  », ``True``)."""

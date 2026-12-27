@@ -428,6 +428,8 @@ class _Turn:
     #: Дело на потом, чей срок подошёл (``Addressed.later``): пометка к отложенной просьбе (:func:`user_text`) или фраза
     #: напоминания (:func:`wordless`).
     later: str = ""
+    #: Запланировано ли что-нибудь на потом: «таймер отменил» без тула - неправда (``later_plans.owed``).
+    planned: bool = False
     #: Пометка кода к части реплики, рядом с которой просят песню (``knowledge.SONG_NOTE``, :func:`words_then_song`) или
     #: крик зверя (``knowledge.CRY_NOTE``, :func:`cry_beside`): в запросе - сразу после неё (:func:`user_text`). Пусто -
     #: ход обычный или часть уже исполнена.
@@ -2094,11 +2096,11 @@ def unrepeated(log: Any, turn: "_Turn", cmd: Command) -> Command:
 
 
 def without_put_off(log: Any, turn: "_Turn", cmd: Command) -> Command:
-    """Команда без поездок, которые она сама и отложила (``later.put_off``, ADR-0182)."""
-    now = later.put_off(cmd.actions)
+    """Команда без того, что она сама и отложила (``later.put_off``, ADR-0182)."""
+    now = later.put_off(cmd.actions, turn.text)
     if not now:
         return cmd
-    log.info(f"{LOG_MARK} отложенная поездка сразу не исполняется: {[dict(call.args) for call in now]} turn={turn.turn_id}")
+    log.info(f"{LOG_MARK} отложенное сразу не исполняется: {[(call.tool, dict(call.args)) for call in now]} turn={turn.turn_id}")
     return replace(cmd, actions=tuple(call for call in cmd.actions if call not in now))
 
 
@@ -2448,12 +2450,13 @@ def owed_now(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command, fresh: Comm
 
 
 def later_reason(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command, last: bool) -> str:
-    """Просили напомнить в срок, а дела на потом в команде нет (``later_plans.forgotten``, ADR-0182): модели повтор, пока он есть;
+    """Просили напомнить в срок, а дела на потом в команде нет (``later_plans.owed``, ADR-0182): модели повтор, пока он есть;
     дальше её команда идёт как есть - «напомни, что у нас завтра в семь» спрашивает, а не просит. Срок самой отложенной просьбы
     («напомни всем про обед в час») уже подошёл."""
-    if turn.source == kn.LATER_SOURCE or not retry_left(turn, last) or kn.LATER_TOOL not in own_tools(snapshot):
+    done = turn.source == kn.LATER_SOURCE or any(call.tool == kn.LATER_TOOL for call in turn.acted)
+    if done or not retry_left(turn, last) or kn.LATER_TOOL not in own_tools(snapshot):
         return ""
-    return kn.VIOLATION_LATER_FORGOTTEN if later_plans.forgotten(turn.text, cmd) else ""
+    return later_plans.owed(turn.text, cmd, turn.planned)
 
 
 def read_calls(actions: Sequence[ToolCall], results: Sequence[ActionResult]) -> Tuple[ToolCall, ...]:
@@ -3178,6 +3181,8 @@ _OWED: Mapping[str, _Owed] = {
     kn.VIOLATION_SILENT_ANSWER: _Owed(kn.SILENT_ANSWER_HINT, "без слов на адресованную реплику"),
     kn.VIOLATION_REPLY_UNSAID: _Owed(kn.REPLY_UNSAID_HINT, "одна запись в книжку на ответ человека на остановке"),
     kn.VIOLATION_LATER_FORGOTTEN: _Owed(kn.LATER_FORGOTTEN_HINT, "просьба напомнить в срок без дела на потом"),
+    kn.VIOLATION_LATER_NOT_NOW: _Owed(kn.LATER_NOT_NOW_HINT, "просьба на новый год исполняется сейчас"),
+    kn.VIOLATION_LATER_NOT_CANCELLED: _Owed(kn.LATER_NOT_CANCELLED_HINT, "дело на потом отменено только словами"),
     kn.VIOLATION_REMOTE_OWED: _Owed(kn.REMOTE_OWED_HINT, "только текст в чат на просьбу сделать роботом",
                                     keeps_words=True),
     kn.VIOLATION_FOREIGN_NAME: _Owed(kn.FOREIGN_NAME_HINT, "обращение к собеседнику чужим именем или кличкой"),
@@ -4909,6 +4914,9 @@ async def _tier1_then_rest(engine: "TurnEngine", turn: _Turn, command: Tier1Comm
     if stops_music(command) and same_stop_rest(command.rest):  # «хватит, диджей выключай»: тот же стоп (М11 n608)
         _close_same_stop(engine, turn, command.rest)
         return
+    if later_plans.about(engine._ports, command.rest):  # «хватит объезжать этаж»: остаток без «хватит» звал бы объезжать (ADR-0182)
+        await understand(engine, turn, engine.session.snapshot)
+        return
     turn.text, turn.command = command.rest, ""
     snap = engine.session.snapshot
     engine._log.info(f"{LOG_MARK} остаток после стопа: {turn.text[:80]!r} turn={turn.turn_id}")
@@ -5256,7 +5264,8 @@ class TurnEngine:
                      command=addressed.command, speaker=speaker, pickup_view=view, wake_words=snap.wake_words,
                      utterance_id=addressed.utterance_id, forward_meter=addressed.forward_meter,
                      hypotheses_alternatives=addressed.hypotheses.alternatives,
-                     greeted=greeted_name(snap, addressed.source), later=addressed.later)
+                     greeted=greeted_name(snap, addressed.source), later=addressed.later,
+                     planned=bool(later_plans.known(self._ports)))
         self.log.begin(turn.turn_id, turn.epoch, turn.text, speaker_label(snap.speaker, snap.agent), turn.heard)
         mark_task(self, turn)
         mark_reply(self, turn)  # ответ на вопрос модели: срез и по словам хода, что спросил (#6159)

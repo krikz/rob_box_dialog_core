@@ -26,11 +26,12 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import later_words, phrases
 from rob_box_dialog.address import Addressed
 from rob_box_dialog.command import ToolCall
-from rob_box_dialog.later_ask import CANCEL, EVERY_MIN_S, LIST, MOVE, Order, meant, order_of
+from rob_box_dialog.later_ask import CANCEL, EVERY_MIN_S, LIST, MOVE, Order, hour_on, meant, order_of
 from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed, LocalClock, Log, Shelf
 from rob_box_dialog.tools_view import rides
 from rob_box_dialog.waypoint_names import same_word, tokens
-from rob_box_dialog.when import DAY, MINUTE, Moment, spelled
+from rob_box_dialog.when import DAY, MINUTE, Moment, names_new_year, spelled
+from rob_box_dialog.words import has_word
 
 #: Опоздали больше, с - дело пропущено: робот был выключен. Поездка через полчаса после срока уже никому не нужна.
 LATE_S: Mapping[str, float] = {REMIND: 30.0 * MINUTE, TIMER: 30.0 * MINUTE, ACT: 10.0 * MINUTE}
@@ -116,17 +117,24 @@ def due_turn(due: Due) -> Addressed:
     return Addressed(due.text, kn.LATER_SOURCE, later=kn.LATER_NOTE.format(asked=due.asked_at))
 
 
-def put_off(actions: Sequence[ToolCall]) -> Tuple[ToolCall, ...]:
-    """Поездки, которые та же команда уже отложила: «постой в холле десять минут и вернись» - холл, «через десять минут вернись
-    на точку старта» и точка старта ещё раз, сразу (2 ответа из 12, сухой стенд 27.12.2026). Сразу туда не едем."""
-    out: List[ToolCall] = []
-    for number, call in enumerate(actions):
-        place = tokens(str(call.args.get(kn.WAYPOINT_ARG) or "")) if call.tool == kn.TRIP_OFFER_TOOL else ()
-        asked = [tokens(str(other.args.get("what") or "")) for other in actions[:number]
-                 if other.tool == kn.LATER_TOOL and other.args.get("do") == ACT]
-        if place and any(all(any(same_word(word, said) for said in what) for word in place) for what in asked):
-            out.append(call)
-    return tuple(out)
+def put_off(actions: Sequence[ToolCall], said: str = "") -> Tuple[ToolCall, ...]:
+    """Что та же команда уже отложила, а делает и сразу. Поездка: «постой в холле десять минут и вернись» - холл, «через десять минут
+    вернись на точку старта» и точка старта ещё раз (2 ответа из 12, сухой стенд 27.12.2026). Музыка: «в новый год включи музыку и
+    поздравь всех» (``said`` - слова человека) - дело на праздник и музыка сейчас (2 из 6)."""
+    festive = names_new_year(said) and any(has_word(what, kn.TOOL_GROUPS["music"].stems) for what in _acts(actions))
+    return tuple(call for number, call in enumerate(actions)
+                 if festive and call.tool in kn.MUSIC_STARTING_TOOLS or _goes_later(call, _acts(actions[:number])))
+
+
+def _acts(actions: Sequence[ToolCall]) -> List[str]:
+    """Просьбы команды, отложенные роботу."""
+    return [str(call.args.get("what") or "") for call in actions if call.tool == kn.LATER_TOOL and call.args.get("do") == ACT]
+
+
+def _goes_later(call: ToolCall, asked: Sequence[str]) -> bool:
+    """Поездка в то же место, куда просьба ``asked`` везёт потом."""
+    place = tokens(str(call.args.get(kn.WAYPOINT_ARG) or "")) if call.tool == kn.TRIP_OFFER_TOOL else ()
+    return bool(place) and any(all(any(same_word(word, one) for one in tokens(what)) for word in place) for what in asked)
 
 
 def before_trip(actions: Sequence[ToolCall]) -> Tuple[ToolCall, ...]:
@@ -278,7 +286,8 @@ def _deed(order: Order, clock: LocalClock, chat: str, who: str) -> Deed:
 def _moved(deed: Deed, order: Order, clock: LocalClock) -> Deed:
     """То же дело с новым сроком: названным или сдвинутым («добавь ещё пять минут»)."""
     if not order.shift:
-        return _deed(order._replace(do=deed.kind, text=deed.text, promise=deed.promise), clock, deed.chat, deed.who)
+        when = _same_day(deed, order, clock) if order.when and order.hour and deed.at else order.when
+        return _deed(order._replace(do=deed.kind, text=deed.text, promise=deed.promise, when=when), clock, deed.chat, deed.who)
     if deed.every:
         every = max(EVERY_MIN_S, deed.every + order.shift)
         return deed._replace(every=every, due=clock.second() + every)
@@ -286,6 +295,16 @@ def _moved(deed: Deed, order: Order, clock: LocalClock) -> Deed:
         at = datetime.fromisoformat(deed.at) + timedelta(seconds=order.shift)
         return deed._replace(at=at.isoformat(timespec="minutes"))
     return deed._replace(due=deed.due + order.shift, span=deed.span + order.shift if deed.kind == TIMER else 0)
+
+
+def _same_day(deed: Deed, order: Order, clock: LocalClock) -> Moment:
+    """Назвали другой час, а не день: день и дни повтора - прежние. Повтору сегодня уже поздно - со следующего раза; одноразовому -
+    ближайший такой час."""
+    assert order.when is not None
+    at = hour_on(order.hour, datetime.fromisoformat(deed.at))
+    while at and deed.days and (str(at.weekday()) not in deed.days or at <= clock.now()):
+        at += timedelta(days=1)
+    return order.when._replace(at=at if at and at > clock.now() else order.when.at, days=deed.days)
 
 
 def _last(when: Moment, clock: LocalClock) -> float:

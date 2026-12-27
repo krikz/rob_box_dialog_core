@@ -24,8 +24,8 @@ from rob_box_dialog import alone
 from rob_box_dialog import forget_ask
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.session import SessionSnapshot
-from rob_box_dialog.words import (STOP_CLEAR, STOP_DISPUTED, StopScope, clauses, has_form, has_word,
-                                  music_off_rest, name_tokens, silence_noun_asked, speech_manner, stop_command,
+from rob_box_dialog.words import (STOP_CLEAR, STOP_DISPUTED, StopCall, StopScope, clauses, has_form, has_word,
+                                  music_off_rest, name_tokens, names_deed, silence_noun_asked, speech_manner, stop_command,
                                   strip_wake_word, without_forms)
 
 _TOKEN = re.compile(r"\w+")
@@ -279,6 +279,12 @@ def _stop(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tie
     call = stop_command(text, snapshot.wake_words)
     if call.verdict not in (STOP_CLEAR, STOP_DISPUTED):
         return _silence_noun(text, snapshot)
+    # «стоп таймер», «хватит напоминать»: не о том, что звучит, - отменит тул дел (ADR-0182)
+    return None if names_deed(call.rest) else _stop_of(call, text, snapshot)
+
+
+def _stop_of(call: StopCall, text: str, snapshot: SessionSnapshot) -> Tier1Command:
+    """Вид ясного или спорного стопа ``call`` (:func:`_stop`)."""
     if call.whole and snapshot.music_ahead:
         return Tier1Command("stop_all")
     scope = call.scope
