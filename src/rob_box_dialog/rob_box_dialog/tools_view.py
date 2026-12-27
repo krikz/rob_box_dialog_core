@@ -23,6 +23,7 @@ from typing import Any, FrozenSet, List, Optional, Sequence, Tuple
 
 from rob_box_core.object_classes import STATIC_CLASS_WORDS
 from rob_box_core.tool_catalog import ToolCatalogEntry, get_tool
+from rob_box_dialog import forget_ask
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.command import Command, bare_answer
@@ -443,6 +444,8 @@ def _named(text: str, field: str) -> set:
         names.add(kn.VOICE_STEP_GROUP)
     if field == "stems" and motion_led(text):  # «едет в зал»: основой глагола это не поймать (#5691)
         names.add(kn.MOTION_GROUP)
+    if field == "stems" and forget_ask.meant(text):  # «забудь, где я работаю» - стереть записанное (#7152)
+        names.add(kn.FORGET_GROUP)
     return names
 
 

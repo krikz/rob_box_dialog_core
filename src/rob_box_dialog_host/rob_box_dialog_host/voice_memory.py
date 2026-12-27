@@ -188,6 +188,29 @@ def rank_fact_rows(
     return [_fact_hit(row, min(strength, 1.0)) for strength, row in ranked[:limit]]
 
 
+#: Окончания, которые отличают формы одного слова («аллергия» - «аллергию», «орехи» - «орехов»), длинные раньше.
+_ENDINGS = ("ями", "ами", "ого", "его", "ому", "ему", "ыми", "ими", "ая", "яя", "ое", "ее", "ой", "ей", "ий", "ый",
+            "ую", "юю", "ам", "ям", "ах", "ях", "ом", "ем", "ов", "ев", "а", "я", "о", "е", "ы", "и", "у", "ю", "ь", "й")
+
+
+def _root(word: str) -> str:
+    """Слово без окончания; от короткого остаётся хотя бы две буквы («чай», «чая» - «ча», «час» - «час»)."""
+    folded = _yo_fold(word)
+    roots = (folded[: -len(end)] for end in _ENDINGS if folded.endswith(end) and len(folded) - len(end) >= 2)
+    return next(roots, folded)
+
+
+def matching_facts(rows: Sequence[Any], fact: str) -> List[Any]:
+    """Записи, о которых говорит ``fact``: дословно та же (без учёта регистра и знаков) - только она; иначе те, где есть
+    все его слова в любой форме. Стирание необратимо, поэтому совпасть должны все слова, а не одно, как в поиске."""
+    asked = query_words(fact)
+    same = [row for row in rows if query_words(row["fact"]) == asked]
+    if same or not asked:
+        return same
+    roots = {_root(word) for word in asked if len(word) >= _MIN_SUBSTRING_CHARS}
+    return [row for row in rows if roots and roots <= {_root(word) for word in query_words(row["fact"])}]
+
+
 def _fact_hit(row: sqlite3.Row, score: float) -> Dict:
     """Строка ``voice_facts`` в контракт ``search()``."""
     return {
@@ -1084,6 +1107,34 @@ class VoiceMemory:
         with self.lock, self.conn:
             cur = self.conn.execute("DELETE FROM voice_facts WHERE id = ?", (fact_id,))
             return cur.rowcount > 0
+
+    def forget_facts(self, speaker_id: str, fact: Optional[str] = None) -> List[str]:
+        """Стереть записи одного человека (rob_box_project#7152); возвращает тексты стёртых, свежие первыми.
+
+        ``fact`` - одна запись: дословно та же или те, где есть все её слова (:func:`matching_facts`); ``None`` - все
+        его записи. Чужие и безымянные общие строки (``speaker_id IS NULL``) не трогаются. Вместе с записями уходят
+        его реплики о том же: :meth:`search` читает и их, и «забытое» нашлось бы снова."""
+        if not speaker_id:
+            return []
+        with self.lock, self.conn:
+            forgotten = self._erase_of("voice_facts", "fact", speaker_id, fact)
+            self._erase_of("voice_turns", "content", speaker_id, fact)
+        return forgotten
+
+    def _erase_of(self, table: str, column: str, speaker_id: str, fact: Optional[str]) -> List[str]:
+        """Стереть строки человека в одной таблице: подходящие под ``fact`` или все (``None``). Тексты стёртых."""
+        rows = self.conn.execute(
+            f"SELECT id, {column} AS fact FROM {table} WHERE speaker_id = ? ORDER BY id DESC", (speaker_id,)
+        ).fetchall()
+        chosen = rows if fact is None else matching_facts(rows, fact)
+        self.conn.executemany(f"DELETE FROM {table} WHERE id = ?", [(row["id"],) for row in chosen])
+        return [row["fact"] for row in chosen]
+
+    def count_facts(self, speaker_id: str) -> int:
+        """Сколько записей у этого человека (без безымянных общих)."""
+        with self.lock:
+            row = self.conn.execute("SELECT COUNT(*) FROM voice_facts WHERE speaker_id = ?", (speaker_id,)).fetchone()
+        return row[0]
 
     def get_facts(
         self,

@@ -8,9 +8,11 @@
 Ход кончился вопросом робота (:func:`asked` - вопрос модели без действий; фраза кода с «?» - :func:`question_said`) -
 кадр ``knowledge.ASK_REPLY_SCENE`` с id реплики вопроса и тем, кого спросили (голос и направление собеседника сессии,
 :func:`offer`). Вопрос отзвучал - окно :data:`~rob_box_dialog.knowledge.REPLY_WINDOW_S` от его конца (:func:`spoken`).
-Фраза без вейка в окне - ответ, если она не с другой стороны и не другим узнанным голосом (:func:`answers`). Других
-окон вопроса кода (тула, поездки) нет - их «да»/«нет» решают свои кадры. Кадр снимает следующий адресованный ход
-(:func:`close`) и срок. Чистый модуль: часы - у сессии, ``address`` его читает и сюда не импортируется.
+Фраза без вейка в окне - ответ, если она не с другой стороны и не другим узнанным голосом (:func:`answers`). Пока
+открыт вопрос кода (тула, поездки), другой вопрос окна не получает: «да» без вейка было бы ответом не тому. Сам вопрос
+тула («Удалить «X»? Скажи «да, удаляй».») окно получает (``tool_asks``): «да»/«нет» решает его кадр
+(``tool_ask.reply``), остальное - модель. Кадр снимает следующий адресованный ход (:func:`close`) и срок. Чистый
+модуль: часы - у сессии, ``address`` его читает и сюда не импортируется.
 """
 
 from __future__ import annotations
@@ -37,14 +39,15 @@ def asked(cmd: Any) -> bool:
     return not cmd.actions and (cmd.ask is not None or stop_talk.asks(cmd.speech))
 
 
-def offer(session: Session, speech_id: Optional[str], source: str = "") -> None:
+def offer(session: Session, speech_id: Optional[str], source: str = "", tool_asks: bool = False) -> None:
     """Кадр окна ответа на вопрос, который звучит репликой ``speech_id``: кого спросили - собеседник сессии (голос и
     направление). Окна ещё нет - вопрос звучит. Реплики нет, открыто окно вопроса кода или у хода ``source`` своё
-    окно (остановка маршрута, задание оператора) - кадра нет."""
+    окно (остановка маршрута, задание оператора) - кадра нет. ``tool_asks`` - это и есть вопрос тула: его кадр
+    (``TOOL_ASK_SCENE``) окну не помеха."""
     session.pop_scene(kn.ASK_REPLY_SCENE)
     snapshot = session.snapshot
-    if not speech_id or source in _OWN_WINDOW_SOURCES or any(snapshot.top(kind) is not None
-                                                             for kind in kn.CODE_ASK_SCENES):
+    others = [kind for kind in kn.CODE_ASK_SCENES if not (tool_asks and kind == kn.TOOL_ASK_SCENE)]
+    if not speech_id or source in _OWN_WINDOW_SOURCES or any(snapshot.top(kind) is not None for kind in others):
         return
     speaker = snapshot.speaker
     session.push_scene(kn.ASK_REPLY_SCENE, "code", ttl_s=kn.ASK_REPLY_QUESTION_WAIT_S + kn.REPLY_WINDOW_S,

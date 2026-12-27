@@ -1296,6 +1296,52 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                           'additionalProperties': False},
         'signature': {'params': [], 'required': [], 'accepts_kwargs': True},
         'skill': ('memory',)},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': False,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'medium',
+        'event_source': 'inproc:voice_memory',
+        'name': 'memory_forget',
+        'description': 'Стереть из долгосрочной памяти записанное о собеседнике: «забудь, что я '
+                       'люблю чай», «сотри всё, что знаешь обо мне». Стирает только записи '
+                       'того, кто говорит. Одна запись - fact, по вызову на запись; всё - '
+                       'everything=true, согласие «да, забудь» тул спросит сам. Что стёрто, '
+                       'скажет код - сам «забыл» не говори. «Не забудь, …» - это memory_save.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'fact': {   'type': 'string',
+                                                        'description': 'Запись, которую '
+                                                                       'стереть: '
+                                                                       'дословно из '
+                                                                       'speaker_memory.facts '
+                                                                       'или из '
+                                                                       'memory_search. '
+                                                                       'Там её нет - '
+                                                                       'одно-два слова, '
+                                                                       'о чём она.',
+                                                        'default': ''},
+                                            'everything': {   'type': 'boolean',
+                                                              'description': 'Стереть '
+                                                                             'всё, что '
+                                                                             'записано о '
+                                                                             'собеседнике.',
+                                                              'default': False},
+                                            'confirm': {   'type': 'boolean',
+                                                           'description': 'Ставит код '
+                                                                          'после «да, '
+                                                                          'забудь» '
+                                                                          'человека.',
+                                                           'default': False},
+                                            'speaker_id': {   'type': 'string',
+                                                              'description': 'Ставит код: '
+                                                                             'чьи записи '
+                                                                             'стирать.'}},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {'params': [], 'required': [], 'accepts_kwargs': True},
+        'skill': ('memory',)},
     {   'llm_visible': True,
         'operator_visible': False,
         'read_only': False,

@@ -894,7 +894,8 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
         "search_web", "show_metrics", "topic_echo", "topic_stats", "vesc_telemetry",
     )},
     **{t: "action.local" for t in (
-        "add_music_material", "clear_waypoints", "delete_map", "delete_waypoint", "find_similar", "memory_save",
+        "add_music_material", "clear_waypoints", "delete_map", "delete_waypoint", "find_similar", "memory_forget",
+        "memory_save",
         "merge_people", "name_person", "personality_task", "rename_map_item", "topic_publish",
         "play_animation", "save_waypoint", "set_music_volume", "set_pitch", "set_speed", "set_tts_provider", "set_voice",
         "set_volume",
@@ -1845,6 +1846,8 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
                                objects=("на карте", "предмет")),
     "mapping": ToolGroup(("карт",),
                          ("start_mapping", "continue_mapping", "finish_mapping", "optimize_map", "load_map")),
+    # стереть записанное о человеке (rob_box_project#7152): «забудь, что я люблю чай», «сотри всё, что знаешь обо мне»
+    "forget": ToolGroup((), ("memory_forget",)),  # слова - ``forget_ask.meant``: «не забудь» группу не открывает
     "people": ToolGroup(("зовут", "помни", "запомни", "знаком", "обо мне", "кто я", "моё имя", "мое имя",
                          "зови меня", "называй меня"),
                         ("memory_context", "register_speaker")),
@@ -1910,10 +1913,42 @@ SINGLE_ACTION_CLASSES: Tuple[str, ...] = ("action.media", "action.motion")
 #: что написала LLM. Исполнитель подставляет собеседника в эти тулы сам; нет ``person_ref`` - ``rejected{no_person}``
 #: (запомнить «никому» нельзя: раньше такой факт становился общим для всех). Имя не нужно: у ``person_ref``
 #: может быть лишь кличка.
-PERSON_SCOPED_TOOLS: Tuple[str, ...] = ("memory_save", "memory_search", "memory_context")
+PERSON_SCOPED_TOOLS: Tuple[str, ...] = ("memory_save", "memory_search", "memory_context", "memory_forget")
 #: Тул записи факта (#5128): диктовку кладёт в команду код, исполняет тот же тул, что зовёт модель.
 #: Хардкодить строку во втором месте нельзя.
 MEMORY_SAVE_TOOL = PERSON_SCOPED_TOOLS[0]
+#: Стереть записанное о собеседнике (rob_box_project#7152): «забудь, что я люблю чай» - одну запись, «забудь всё, что ты
+#: обо мне знаешь» - все, после «да, забудь». Чужих записей тул не трогает: чьи они - решает :data:`PERSON_ARG`.
+MEMORY_FORGET_TOOL = PERSON_SCOPED_TOOLS[3]
+#: Группа этого тула: открывает её правило ``forget_ask.meant`` - «велят стереть» и «тул в срезе» не расходятся.
+FORGET_GROUP = "forget"
+#: Отказы этого тула (фразы ``memory.forget.<причина>``): всё сразу - сначала спросить (:data:`TOOL_QUESTIONS`); такой
+#: записи нет; о человеке не записано ничего.
+FORGET_CONFIRM_REASON = "needs_forget_confirmation"
+NOTHING_TO_FORGET_REASON = "nothing_to_forget"
+NOTHING_RECORDED_REASON = "nothing_recorded"
+#: Вид утверждения «стёр» (:data:`DONE_CLAIMS`): после недавнего стирания записей - правда и без тула (``Form.forgot``).
+ERASED_CLAIM = "delete"
+#: Слова просьбы забыть (``forget_ask``): приказ, «не забудь» (просьба запомнить), сам человек, факт о нём и слова о
+#: разговоре («забудь, что я сказал» - не о памяти).
+FORGET_ORDER_STEMS: Tuple[str, ...] = ("забудь", "сотри", "стери", "удали", "вычеркни")
+FORGET_REMEMBER_FORMS: Tuple[str, ...] = ("не забудь", "не забудьте", "не удаляй", "не стирай")
+FORGET_SELF_FORMS: Tuple[str, ...] = (
+    "обо мне", "про меня", "забудь меня", "забудьте меня", "что знаешь", "что ты знаешь", "что помнишь",
+    "что ты помнишь", "что я рассказывал", "что я рассказывала", "что я рассказал", "что я рассказала",
+    "что я тебе рассказывал", "что я тебе рассказывала", "что я тебе рассказал", "что я тебе рассказала")
+FORGET_FACT_STEMS: Tuple[str, ...] = ("забудь",)
+FORGET_FACT_FORMS: Tuple[str, ...] = (
+    "что я", "что у меня", "что мне", "что меня", "что мой", "что моя", "что мое", "что мои", "про мой", "про мою",
+    "про мое", "про моего", "про моих", "о моей", "о моем", "о моих", "где я", "как я", "когда у меня")
+#: Речь о записанном, пусть и не приказ: «можешь забыть про собаку?», «я не инженер, забудь это», «сотри из памяти».
+FORGET_MEANT_STEMS: Tuple[str, ...] = ("забудь", "забыть")
+FORGET_ERASE_STEMS: Tuple[str, ...] = ("сотри", "стери", "стереть", "удали", "вычеркн")
+FORGET_ME_FORMS: Tuple[str, ...] = (
+    "я", "меня", "мне", "мной", "мой", "моя", "мое", "мои", "мою", "моего", "моей", "забудь что", "забудь про",
+    "забудь о", "забудь об", "забудь обо", "забудьте что", "забудьте про", "забыть что", "забыть про", "забыть о")
+FORGET_FROM_FORMS: Tuple[str, ...] = ("из памяти", "обо мне", "про меня")
+FORGET_TALK_STEMS: Tuple[str, ...] = ("сказал", "говор", "прос", "спраш", "спрос", "болта")
 #: Раздел снимка ``speaker_memory``: факты собеседника - не больше стольких (столько же брал v1,
 #: ``format_speaker_context``), каждый обрезан до ``SPEAKER_FACT_MAX_CHARS`` знаков; свежие первыми.
 SPEAKER_FACTS_MAX = 20
@@ -2057,6 +2092,7 @@ SPEAKER_TAG = "[говорит: {who}] {text}"
 #: в окне даже пометкой, переезжает к следующему («зелёный чай» Саши записан Борису). Модель узнаёт исход из фразы кода.
 WINDOW_DROPPED_REJECTS: Mapping[str, Tuple[str, ...]] = MappingProxyType({
     "memory_save": (NO_PERSON_REASON, VOICE_UNCONFIRMED_REASON, SPEAKER_CHANGED_REASON, ASK_INTRO_REASON),
+    "memory_forget": (NO_PERSON_REASON, VOICE_UNCONFIRMED_REASON, SPEAKER_CHANGED_REASON),
 })
 #: Ход отработан действиями, а ответа словами в окне нет (живой робот 27.10 06:36: «покажи молча, как тебе
 #: грустно» - только ``play_animation(sad)``; реплика человека висела в истории без ответа, следующий ход «догнал» её -
@@ -2113,7 +2149,9 @@ OWNER_REQUEST_FIELD = "request_id"
 #: ``saved{fact_id}`` памяти (ADR-0148); успех без доказательства - ``rejected{no_evidence}``.
 #: ``name_person`` (#4469): «Готово» говорится только по имени, которое владелец (FaceStore) прочитал из базы после записи
 #: (``stored_name``); имя из аргументов вызова доказательством не служит.
-DONE_EVIDENCE: Mapping[str, str] = MappingProxyType({"memory_save": "fact_id", "name_person": "stored_name"})
+#: ``memory_forget``: «Забыл» - только по списку стёртых записей (``forgot``).
+DONE_EVIDENCE: Mapping[str, str] = MappingProxyType({"memory_save": "fact_id", "name_person": "stored_name",
+                                                     "memory_forget": "forgot"})
 NO_EVIDENCE_REASON = "no_evidence"
 #: Имя собеседника пишет в профиль голоса тул :data:`NAME_OWNER_TOOL` (``speaker_id_node``), а не факт памяти
 #: (решение Шифу 27.10): факт «Пользователя зовут Тамара» в профиле «Нина» - два имени у одного человека, а фраза
@@ -2629,6 +2667,10 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     }, "face_group.counted"), "rejected": ByData(("blocked",), {(True,): "face_group.blocked"},
                                                   "face_group.failed")}),
     "memory_save": MappingProxyType({"done": "memory.saved"}),
+    # стёртое называет код по списку владельца памяти; отказ - ключ ``memory.forget.<причина>``: чужая запись и своя -
+    # другие слова, чем «не запомню» класса
+    "memory_forget": MappingProxyType({"done": ByData(("everything",), {(True,): "memory.forgot_all"}, "memory.forgot"),
+                                       "rejected": "memory.forget"}),
     # имя лицу (#4469): «Готово: лицо fff371fe теперь Кирилл.» - шаблон по данным владельца лиц (``id``, ``stored_name`` -
     # имя, прочитанное из базы после записи, ``previous_name``), а не слова модели
     "name_person": MappingProxyType({"done": ByData(("previous_name",), {(None,): "people.named"}, "people.renamed")}),
@@ -2739,6 +2781,10 @@ TASK_SEND_NOW_PHRASES: Tuple[str, ...] = (
 #: Живой робот 27.10 14:47: на «Робот, да, удаляй» ``music_library`` не было в срезе, модель сказала «Удаляю все
 #: четыре…» без вызова тула, треки остались - подтверждение больше не идёт через LLM.
 TOOL_QUESTIONS: Mapping[Tuple[str, str], ToolQuestion] = MappingProxyType({
+    # стереть все записи о человеке (rob_box_project#7152): «Стереть всё, что я записал о тебе? …», «да, забудь» - код
+    (MEMORY_FORGET_TOOL, FORGET_CONFIRM_REASON): ToolQuestion(
+        {"confirm": True}, ("забуд", "забыв", "стир", "сотр", "удал"),
+        ("запис", "памят", "меня", "мне", "обо", "про", "все", "всё"), "memory.kept"),
     (LIBRARY_TOOL, "needs_confirmation"): ToolQuestion(
         {"confirm": True}, ("удал", "сотр", "стир"), ("песн", "трек", "композиц", "библиотек"),
         "music.library_delete_kept"),
@@ -3853,9 +3899,10 @@ REPLY_WINDOW_S = 15
 #: Кадр ``Identity(ask)`` — ответ ждётся ``REPLY_WINDOW_S``.
 IDENTITY_TTL_S = REPLY_WINDOW_S
 #: Окно ответа на вопрос тула (:data:`TOOL_QUESTIONS`): кадр сессии с тулом, аргументами вызова и причиной
-#: кладёт ход, получивший такой отказ (``tool_ask.note``). Отвечает только реплика с вейком, из Telegram или от
-#: оператора (``tool_ask.ANSWER_SOURCES``: «да» без вейка на другой вопрос робота окно не видит), поэтому окно длиннее
-#: ``REPLY_WINDOW_S``: робот договаривает вопрос, человек зовёт его и отвечает. Не дольше срока самого тула
+#: кладёт ход, получивший такой отказ (``tool_ask.note``). Отвечают (``tool_ask.ANSWER_SOURCES``) реплика с вейком, из
+#: Telegram или от оператора, а сразу после вопроса, в :data:`REPLY_WINDOW_S` от его конца, - и фраза без вейка
+#: (:data:`ASK_REPLY_SCENE`); «да» без вейка на другой вопрос робота окно не видит. Само окно длиннее: человек может
+#: подумать, позвать робота и ответить. Не дольше срока самого тула
 #: (``gen_library.CONFIRM_TTL_S`` = 120 с; сверку держит тест тула): подтверждение кода тул ещё принимает. Истекло -
 #: «да» ничего не подтверждает и идёт к LLM как обычная реплика.
 TOOL_ASK_SCENE = "ToolAsk"
@@ -3932,6 +3979,10 @@ TRIP_QUESTION_HINT = ("человек уже велел ехать, спраши
                       " «да», его спросит код")
 #: Нарушение: просили провести по местам, а команда - один разворот к людям (``command._check_places_due``).
 VIOLATION_PLACES_DUE = "places_due"
+#: Нарушение: человек велел забыть записанное о нём, а в команде нет тула стирания (``command._check_forget_due``).
+VIOLATION_FORGET_DUE = "forget_due"
+FORGET_DUE_HINT = (f"человек велел забыть записанное о нём, а словами память не стереть: позови {MEMORY_FORGET_TOOL}"
+                   " (одну запись - дословно, всё - everything=true); что стёрто, скажет код")
 PLACES_DUE_HINT = ("человек просил поехать по местам из перечня ниже: пришли весь маршрут одной командой - поездки по порядку, "
                    "у каждой своё поручение; разворот к людям и подъезд к ним - шаги той же команды")
 #: Ответ на предложение поехать - закрытая грамматика, как у вопроса тула (``trip_ask.answer``): реплика целиком из
@@ -3967,8 +4018,9 @@ TRIP_ASK_SEARCH_VERBS: Tuple[str, ...] = ("поищ", "ищи", "найд", "р�
 CODE_ASK_SCENES: Tuple[str, ...] = (TOOL_ASK_SCENE, TRIP_ASK_SCENE)
 #: Окно ответа на вопрос робота (rob_box_project#6125, шаг 6; правило владельца 13.12.2026 10:01Z: «юзаем всегда вейк
 #: за исключением когда робот сам что-то сказал и ждёт ответа»). Ход кончился вопросом робота - вопрос модели без
-#: действий (``Command.ask`` или «?» в речи) или фраза кода с «?» («Не понял, как это сделать. Скажи ещё раз?»), - и
-#: других окон вопроса кода (:data:`CODE_ASK_SCENES`) нет. Вопрос отзвучал - фраза БЕЗ вейка в окне
+#: действий (``Command.ask`` или «?» в речи), фраза кода с «?» («Не понял, как это сделать. Скажи ещё раз?») или вопрос
+#: тула («Удалить «X»? Скажи «да, удаляй».»), - и других окон вопроса кода (:data:`CODE_ASK_SCENES`) нет. Вопрос
+#: отзвучал - фраза БЕЗ вейка в окне
 #: :data:`REPLY_WINDOW_S` от его конца - ход-ответ (``address.ASK_REPLY``), если она не с другой стороны и не другим
 #: узнанным голосом (``ask_reply.answers``): телевизор и разговор рядом в окно не попадают. Кадр снимает следующий
 #: адресованный ход (``turn.mark_reply``) и срок.
@@ -4577,10 +4629,10 @@ REMEMBER_PERSON_COUNT_AFTER: Tuple[str, ...] = (
     "все", "никого", "пару")
 PERSON_RECORD_TOOLS: Tuple[str, ...] = ("register_speaker", "name_person")
 DONE_CLAIMS: Mapping[str, MusicPromise] = MappingProxyType({
-    "delete": MusicPromise(
+    ERASED_CLAIM: MusicPromise(
         alone=("удалил", "удалила", "удалили", "удалено", "удалена", "удален", "удалены", "стер", "стерла", "стерли",
                "стерто", "стерта", "стерты", "очистил", "очистила", "очищено", "очищены"),
-        tools=("delete_waypoint", "clear_waypoints", "music_library"),
+        tools=("delete_waypoint", "clear_waypoints", "music_library", MEMORY_FORGET_TOOL),
         unless_before=DONE_CLAIM_UNLESS_BEFORE),
     "waypoint_save": MusicPromise(
         with_near=("сохранил", "сохранила", "сохранено", "сохранена", "сохранен", "запомнил", "запомнила", "отметил",
@@ -5106,6 +5158,7 @@ CHAIN_VERBS: Mapping[str, ChainVerb] = MappingProxyType({
     "delete_map": _CHAIN_DELETE,
     "save_waypoint": _CHAIN_SAVE,
     "memory_save": _CHAIN_SAVE,
+    "memory_forget": _CHAIN_DELETE,
     "navigate_to_waypoint": _chain_verb("trip", next="trip", still="trip", left="trip"),
     # подъезд к человеку (rob_box_project#6035): «Готово. Подъехал: Маша.», а не «Сделал: Маша.»
     APPROACH_TOOL: _chain_verb("approach", still="approach"),

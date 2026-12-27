@@ -12,9 +12,10 @@
 * другие слова («да, удали оба») — ход к LLM, тул вопроса открыт в срезе (:func:`asked_tools` →
   ``tools_view.available_tools``) без круга ``tool_not_available → widen_for``.
 
-Отвечает только реплика из :data:`ANSWER_SOURCES` (голос с вейком, Telegram, оператор): «да» без вейка на ДРУГОЙ
-вопрос робота («это ты, Саша?», «выключить и зачитать?», приветствие) и подхват бэклога окна не видят
-(такое «да» удаляло трек).
+Отвечает только реплика из :data:`ANSWER_SOURCES`: голос с вейком, Telegram, оператор и фраза без вейка сразу после
+самого вопроса (окно ``ask_reply``, rob_box_project#7152: «Скажи «да, забудь»» → «Да, забудь» - и тишина). «Да» без
+вейка на ДРУГОЙ вопрос робота («это ты, Саша?», «выключить и зачитать?», приветствие) и подхват бэклога окна не видят
+(такое «да» удаляло трек). У тула памяти согласие даёт тот, у кого спросили (:func:`asked_other`).
 
 Окно снимают: ответ, новый вопрос тула (заменяет прежний), исход того же вызова, не вопрос (модель подтвердила сама),
 срок, новая сессия (``Session.reset``), а владелец сессии - и новый вопрос робота, тишину, оператора
@@ -30,7 +31,7 @@ from types import MappingProxyType
 from typing import Any, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog.address import SOURCE_OPERATOR, SOURCE_TELEGRAM, VOICE
+from rob_box_dialog.address import ALONE_PHRASE, ASK_REPLY, SOURCE_OPERATOR, SOURCE_TELEGRAM, VOICE
 from rob_box_dialog.command import ToolCall
 from rob_box_dialog.respond import ActionResult, asks
 from rob_box_dialog.session import Session
@@ -38,11 +39,13 @@ from rob_box_dialog.words import strip_wake_word
 
 _TOKEN = re.compile(r"\w+")
 #: Поля данных кадра окна (``SceneFrame.payload``; ``/dialog/session`` отдаёт их JSON-ом).
-_TOOL, _REASON, _ARGS = "tool", "reason", "args"
-#: Кто может ответить на вопрос тула (``Addressed.source``): голос с вейком, Telegram, оператор. Не отвечают
+_TOOL, _REASON, _ARGS, _PERSON = "tool", "reason", "args", "person_ref"
+#: Кто может ответить на вопрос тула (``Addressed.source``): голос с вейком, фраза без вейка в окне этого вопроса
+#: (другой вопрос, пока он открыт, окна не получает - ``ask_reply.offer``) или в режиме «наедине», Telegram, оператор.
+#: Не отвечают
 #: ``identity_answer``, ``greeting_reply``, ``perform_answer`` («да» без вейка в окне ДРУГОГО вопроса робота),
 #: ``backlog_pickup`` (чужая фоновая фраза), ``bare_wake`` (слов нет): необратимое чужим «да» не подтверждается.
-ANSWER_SOURCES: Tuple[str, ...] = (VOICE, SOURCE_TELEGRAM, SOURCE_OPERATOR)
+ANSWER_SOURCES: Tuple[str, ...] = (VOICE, ASK_REPLY, ALONE_PHRASE, SOURCE_TELEGRAM, SOURCE_OPERATOR)
 
 
 def _norm(word: str) -> str:
@@ -58,12 +61,13 @@ _YES, _NO, _FILLER = _forms(kn.TOOL_ANSWER_YES), _forms(kn.TOOL_ANSWER_NO), _for
 
 @dataclass(frozen=True)
 class Asked:
-    """Открытый вопрос тула: тул, причина отказа (ключ ``knowledge.TOOL_QUESTIONS``) и аргументы спросившего вызова
-    (без полей ``ToolQuestion.confirm``)."""
+    """Открытый вопрос тула: тул, причина отказа (ключ ``knowledge.TOOL_QUESTIONS``), аргументы спросившего вызова
+    (без полей ``ToolQuestion.confirm``) и собеседник, у которого спросили."""
 
     tool: str
     reason: str
     args: Mapping[str, Any]
+    person: Optional[str] = None
 
     @property
     def question(self) -> kn.ToolQuestion:
@@ -106,7 +110,7 @@ def pending(session: Session) -> Optional[Asked]:
     key = (str(frame.payload.get(_TOOL)), str(frame.payload.get(_REASON)))
     if key not in kn.TOOL_QUESTIONS:
         return None
-    return Asked(key[0], key[1], MappingProxyType(dict(frame.payload.get(_ARGS) or {})))
+    return Asked(key[0], key[1], MappingProxyType(dict(frame.payload.get(_ARGS) or {})), frame.payload.get(_PERSON))
 
 
 def asked_tools(session: Session) -> Tuple[str, ...]:
@@ -135,9 +139,10 @@ def _open(session: Session, call: ToolCall, result: ActionResult) -> Asked:
     args = {k: v for k, v in call.args.items() if k not in question.confirm}
     session.pop_scene(kn.TOOL_ASK_SCENE)
     session.pop_scene(kn.TRIP_ASK_SCENE)  # новый вопрос тула снимает предложение поехать (trip_ask, #6159)
+    person = getattr(session.snapshot.speaker, "person_ref", None)
     session.push_scene(kn.TOOL_ASK_SCENE, "code", ttl_s=kn.TOOL_ASK_TTL_S,
-                       payload={_TOOL: result.tool, _REASON: str(result.reason), _ARGS: args})
-    return Asked(result.tool, str(result.reason), MappingProxyType(args))
+                       payload={_TOOL: result.tool, _REASON: str(result.reason), _ARGS: args, _PERSON: person})
+    return Asked(result.tool, str(result.reason), MappingProxyType(args), person)
 
 
 def close(session: Session) -> None:
@@ -183,11 +188,19 @@ def reply(session: Session, text: str, source: str) -> Optional[Reply]:
     return Reply(asked, verdict) if verdict is not None else None
 
 
+def asked_other(asked: Asked, snapshot: Any) -> bool:
+    """Согласие на вопрос тула памяти (``knowledge.PERSON_SCOPED_TOOLS``) даёт не тот, у кого спросили: «Стереть всё, что
+    я записал о тебе?» - Саше, «да, забудь» - Борис. Тул привязан к собеседнику хода, и ушли бы записи Бориса."""
+    if asked.tool not in kn.PERSON_SCOPED_TOOLS or snapshot.agent not in kn.PERSON_AGENTS:
+        return False
+    return asked.person != getattr(snapshot.speaker, "person_ref", None)
+
+
 def describe(asked: Asked) -> str:
     """Строка лога окна: тул, причина, аргументы."""
     args: List[str] = [f"{k}={v}" for k, v in asked.args.items()]
     return f"{asked.tool} {asked.reason} {' '.join(args)}".strip()
 
 
-__all__ = ["ANSWER_SOURCES", "Asked", "Reply", "answer", "asked_tools", "close", "describe", "note", "pending",
-           "reply"]
+__all__ = ["ANSWER_SOURCES", "Asked", "Reply", "answer", "asked_other", "asked_tools", "close", "describe", "note",
+           "pending", "reply"]
