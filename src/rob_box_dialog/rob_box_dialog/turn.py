@@ -1286,6 +1286,7 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     places, elsewhere = trip_places(engine, turn)
     form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap), places,
                         known_people(engine._ports), goal_running(engine), elsewhere)
+    form = replace(form, heading=heading_now(engine, turn))
     over = " поверх играющего" if form.sing_over else ""
     kinds = "" if form.backing else " подложка=песня,рэп"  # сказка, анекдот, стих - без бита, музыку не просили
     tools = list(form.closed_tools()) or "-"
@@ -3721,6 +3722,17 @@ def trip_places(engine: "TurnEngine", turn: _Turn) -> Tuple[Optional[Tuple[str, 
         return tuple(place for chain_run in routes(engine) for place in chain_run.ahead), kn.VIOLATION_OFF_ROUTE
     listed = listed_places(turn.task_text, known or ()) if turn.source == kn.REQUEST_SOURCE else ()
     return (listed, kn.VIOLATION_UNASKED_PLACE) if listed else (known, kn.VIOLATION_UNKNOWN_WAYPOINT)
+
+
+def heading_now(engine: "TurnEngine", turn: _Turn) -> Tuple[str, ...]:
+    """Куда робот едет или поедет сам (``Form.heading``): место идущей поездки, а у маршрута, что стоит или ждёт, -
+    следующее. Пусто - не едет, места не знаем или слова о езде не судим: ход на остановке, ход самого маршрута и
+    просьба пропустить место («сто первую пропускаю - еду в холл» тогда о маршруте, а не о повороте)."""
+    if turn.skipped or turn.chain is not None or turn.source in kn.STOP_SOURCES:
+        return ()
+    on_route = tuple(place for chain_run in routes(engine) for place in (chain_run.heading or chain_run.ahead[:1]))
+    to = (trip_view(trips_in_flight(engine._ports)) or {}).get("to")
+    return on_route or ((to,) if isinstance(to, str) else ())
 
 
 def stop_route(engine: "TurnEngine", turn: _Turn, actions: Sequence[ToolCall], ref: Optional[str]) -> None:
