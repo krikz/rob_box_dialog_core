@@ -53,9 +53,9 @@ class Road(Ports):
         [call] = actions if len(actions) == 1 else [None]
         if call is not None and call.tool == TRIP:
             self.log.append(("go", call.args["waypoint"]))
-            self.going = asyncio.get_running_loop().create_future()
-            status, reason = await self.going
-            self.going = None
+            mine = self.going = asyncio.get_running_loop().create_future()
+            status, reason = await mine
+            self.going = None if self.going is mine else self.going  # вытеснили - едет уже другая
             return [self.result(call, snapshot, turn_id, status, reason, {**call.args, kn.NAV_TARGET_FIELD: call.args["waypoint"]})]
         if call is not None and call.tool == kn.STOP_TOOL:
             self.log.append(("halt", ""))
