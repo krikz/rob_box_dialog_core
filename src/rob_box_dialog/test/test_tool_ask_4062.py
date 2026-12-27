@@ -7,19 +7,22 @@
 """
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog import tool_ask
-from rob_box_dialog.address import (BACKLOG_PICKUP, BARE_WAKE, GREETING_REPLY, IDENTITY_ANSWER, PERFORM_ANSWER,
-                                    SOURCE_OPERATOR, SOURCE_TELEGRAM, VOICE, Addressed)
+from rob_box_dialog.address import (ALONE_PHRASE, ASK_REPLY, BACKLOG_PICKUP, BARE_WAKE, GREETING_REPLY,
+                                    IDENTITY_ANSWER, NO_WAKE, PERFORM_ANSWER, SOURCE_OPERATOR, SOURCE_TELEGRAM, VOICE,
+                                    Addressed, NotAddressed, decide_in_session)
+from rob_box_dialog.backlog import Backlog, Heard
 from rob_box_dialog.command import Ask, Command, Expression, ToolCall
 from rob_box_dialog.respond import ActionResult, asks, failed, outcome_emotion, phrase_from_result, phrase_key
-from rob_box_dialog.session import Session
+from rob_box_dialog.session import Session, SpeakerRef
 from rob_box_dialog.tools_view import available_tools
-from rob_box_dialog.turn import Answer, TurnEngine, command_face
+from rob_box_dialog.turn import Answer, TurnEngine, command_face, forgot_before
 
 QUESTION = "Удалить «Кот и ёж»? Скажи «да, удаляй»."  # литерал, а не сборка из каталога: ловит дрейф ru.yaml
 DELETED = "Удалил «Кот и ёж» из библиотеки."
@@ -255,7 +258,7 @@ def test_yes_from_another_window_or_the_backlog_deletes_nothing(source):
 
 
 @pytest.mark.parametrize("source, answers", [
-    (VOICE, True), (SOURCE_TELEGRAM, True), (SOURCE_OPERATOR, True),
+    (VOICE, True), (ASK_REPLY, True), (ALONE_PHRASE, True), (SOURCE_TELEGRAM, True), (SOURCE_OPERATOR, True),
     (IDENTITY_ANSWER, False), (GREETING_REPLY, False), (PERFORM_ANSWER, False), (BACKLOG_PICKUP, False),
     (BARE_WAKE, False),
 ])
@@ -264,8 +267,61 @@ def test_who_may_answer_the_tools_question(source, answers):
     assert (tool_ask.reply(engine.session, "да, удаляй", source) is not None) is answers
 
 
-def test_answer_sources_are_the_addressed_sources_that_carry_a_wake_or_a_channel():
-    assert set(tool_ask.ANSWER_SOURCES) == {VOICE, SOURCE_TELEGRAM, SOURCE_OPERATOR}
+def test_answer_sources_are_the_wake_a_channel_and_the_window_of_this_very_question():
+    assert set(tool_ask.ANSWER_SOURCES) == {VOICE, ASK_REPLY, ALONE_PHRASE, SOURCE_TELEGRAM, SOURCE_OPERATOR}
+
+
+def _heard(engine, text, after_s=2.0):
+    """Фраза без вейка через ``after_s`` после последней реплики робота: ход или не адресована."""
+    heard = Heard(text=text, t=engine.session.now() + after_s, source="respeaker", utterance_id="u1")
+    return decide_in_session(heard, Backlog(), ("робот",), engine.session.snapshot)
+
+
+@pytest.mark.parametrize("said, left", [("да, удаляй", False), ("нет, не надо", True)])
+def test_right_after_the_question_the_answer_needs_no_wake(said, left):
+    """Правило владельца 13.12.2026: вейк нужен всегда, кроме случая, когда робот сам спросил и ждёт. Сухой стенд
+    27.12.2026: «Стереть всё…? Скажи «да, забудь».» → «Да, забудь» - ``no_wake``, тишина (rob_box_project#7152)."""
+    engine, ports, library = _asked_to_delete()
+    assert _heard(engine, said) == NotAddressed(NO_WAKE), "вопрос ещё звучит"
+    engine.speech_ended("sp1", len(QUESTION))
+    assert _heard(engine, said) == Addressed(said, ASK_REPLY, utterance_id="u1")
+    assert _heard(engine, said, kn.REPLY_WINDOW_S + 5) == NotAddressed(NO_WAKE), "окно кончилось"
+    _run(engine, said, ASK_REPLY)
+    assert ("t-1" in library.tracks) is left and ports.said[-1][0] == (KEPT if left else DELETED)
+    assert engine.session.snapshot.top(kn.ASK_REPLY_SCENE) is None
+
+
+def test_tool_asking_again_waits_for_an_answer_without_the_wake_too():
+    engine, ports, library = _asked_to_delete()
+    library.asked.clear()
+    _run(engine, "да, удаляй")
+    engine.speech_ended("sp2", len(QUESTION))
+    assert _heard(engine, "да") == Addressed("да", ASK_REPLY, utterance_id="u1")
+
+
+FORGET_ALL = ToolCall(kn.MEMORY_FORGET_TOOL, {"everything": True})
+
+
+@pytest.mark.parametrize("answered, erased", [("spk_sasha", True), ("spk_boris", False), (None, False)])
+def test_only_the_one_who_was_asked_lets_the_robot_forget(answered, erased):
+    """Спросили Сашу, «да, забудь» сказал Борис: тул привязан к собеседнику хода, и ушли бы записи Бориса."""
+    def memory(args):
+        if args.get("confirm"):
+            return "done", None, {"forgot": ["Любит чай"], "count": 1}
+        return "rejected", kn.FORGET_CONFIRM_REASON, {"count": 1}
+
+    ports = Ports(memory, [Answer(Command(actions=(FORGET_ALL,)), "deepseek")])
+    engine = _engine(ports)
+    engine.session.set_speaker(SpeakerRef(person_ref="spk_sasha", name_state="confirmed"))
+    _run(engine, "Робот, забудь всё, что ты обо мне знаешь")
+    engine.session.set_speaker(SpeakerRef(person_ref=answered, name_state="confirmed" if answered else "unknown"))
+    _run(engine, "Робот, да, забудь")
+    assert bool(_confirmed(ports)) is erased
+    assert ports.said[-1][0] == ("Стёр всё, что записал о тебе, записей: 1. Имя и голос пока помню." if erased
+                                 else "Говорил другой человек, поэтому не стираю.")
+    # следующий ход: «всё стёр» - рассказ о сделанном, если стёр и стирать снова не просят
+    for words, told in (("что ты обо мне знаешь?", erased), ("удали точку холл", False)):
+        assert forgot_before(engine, SimpleNamespace(source=VOICE, text=words, turn_id="next")) is told
 
 
 def test_models_new_question_takes_the_yes_away_from_the_tool():

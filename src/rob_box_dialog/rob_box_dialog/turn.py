@@ -97,6 +97,7 @@ from rob_box_dialog import fact_dictation
 from rob_box_dialog import face_group
 from rob_box_dialog import face_scene
 from rob_box_dialog import foreign_name
+from rob_box_dialog import forget_ask
 from rob_box_dialog import goal_words
 from rob_box_dialog import identity_ask
 from rob_box_dialog import knowledge as kn
@@ -1296,7 +1297,8 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap), places,
                         known_people(engine._ports), goal_running(engine), elsewhere)
     form = replace(form, heading=heading_now(engine, turn), trip_told=trip_question_judged(engine, turn),
-                   places_due=places_due(engine, turn), back=back_place(engine, elsewhere))
+                   places_due=places_due(engine, turn), back=back_place(engine, elsewhere),
+                   forget_due=forget_ask.due(asked_by_person(turn)), forgot=forgot_before(engine, turn))
     over = " поверх играющего" if form.sing_over else ""
     kinds = "" if form.backing else " подложка=песня,рэп"  # сказка, анекдот, стих - без бита, музыку не просили
     tools = list(form.closed_tools()) or "-"
@@ -3949,6 +3951,17 @@ def trip_places(engine: "TurnEngine", turn: _Turn) -> Tuple[Optional[Tuple[str, 
     return (listed, kn.VIOLATION_UNASKED_PLACE) if listed else (known, kn.VIOLATION_UNKNOWN_WAYPOINT)
 
 
+def forgot_before(engine: "TurnEngine", turn: _Turn) -> bool:
+    """Робот недавно стёр записи о человеке (исход ``memory_forget`` в окне), а сейчас стирать не просят (``Form.forgot``).
+    Живая модель 27.12.2026 на «что ты обо мне знаешь?» после «забудь всё»: «ничего, я всё стёр» - код счёл это словами
+    без тула и сказал «ответ у меня не сложился» (rob_box_project#7152)."""
+    words = asked_by_person(turn)
+    if forget_ask.meant(words) or has_word(words, kn.FORGET_ERASE_STEMS):
+        return False
+    return any(entry.role == TOOL and entry.content.get("tool") == kn.MEMORY_FORGET_TOOL
+               and entry.content.get("status") == "done" for entry in engine.log.window(exclude=turn.turn_id))
+
+
 def heading_now(engine: "TurnEngine", turn: _Turn) -> Tuple[str, ...]:
     """Куда робот едет или поедет сам (``Form.heading``): место идущей поездки, а у маршрута, что стоит или ждёт, -
     следующее. Пусто - не едет, места не знаем или слова о езде не судим: ход на остановке, ход самого маршрута и
@@ -4613,10 +4626,13 @@ def remember_choice(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionR
     """Тул нашёл несколько предметов и спросил «К какому ехать?» (``respond.chooses``, rob_box_project#4369): слова
     просьбы ждут ответа, как слова вопроса модели (:func:`remember_question`), и ответ без вейка - ход. В «к тому,
     что у окна» нет ни глагола движения, ни предмета: без слов просьбы тулов поездки в срезе ответа не было бы.
-    ``speech_id`` - реплика вопроса."""
+    ``speech_id`` - реплика вопроса. Вопрос «да или нет» («Удалить «X»? Скажи «да, удаляй».», ``respond.asks``) ждёт
+    ответа без вейка так же; слова просьбы ему не нужны - его тул в срезе и так (``tool_ask.asked_tools``)."""
     if any(chooses(result) for result in results):
         engine.asked_words = (slice_text(turn), engine._clock())
         ask_reply.offer(engine.session, speech_id, turn.source)
+    elif any(asks(result) for result in results):
+        ask_reply.offer(engine.session, speech_id, turn.source, tool_asks=True)
 
 
 def mark_reply(engine: "TurnEngine", turn: _Turn) -> None:
@@ -4900,7 +4916,8 @@ async def answer_tool(engine: "TurnEngine", turn: _Turn, reply: tool_ask.Reply, 
     """Ответ человека на вопрос тула (ADR-0148: решает код, 0 вызовов LLM). Окно снимается сразу. «Да» -
     подтверждённый вызов (``Asked.confirmed``: аргументы вопроса + ``confirm``) исполняет код, фраза об исходе - из
     РЕЗУЛЬТАТА тула (``respond.join``: «Удалил «X» из библиотеки.», отказ - своей фразой; тул спросил снова - вопрос и
-    новое окно, ``TurnEngine._execute``). «Нет» - фраза ``ToolQuestion.declined`` («Не удаляю.»), тул не зовётся."""
+    новое окно, ``TurnEngine._execute``). «Нет» - фраза ``ToolQuestion.declined`` («Не удаляю.»), тул не зовётся. «Да»
+    о чужой памяти сказал не тот, у кого спросили (``tool_ask.asked_other``), - ``rejected{speaker_changed}``."""
     asked = reply.asked
     tool_ask.close(engine.session)
     turn.stage = "done"
@@ -4911,12 +4928,16 @@ async def answer_tool(engine: "TurnEngine", turn: _Turn, reply: tool_ask.Reply, 
         engine._say(turn, phrases.text(asked.question.declined))
         return
     turn.reason = "tool_ask:confirmed"
-    results = await engine._execute(turn, (asked.confirmed(),), snap)
+    call = asked.confirmed()
+    if tool_ask.asked_other(asked, snap):
+        results = [_by_code(turn.turn_id, 0, call, snap, "rejected", kn.SPEAKER_CHANGED_REASON)]
+    else:
+        results = await engine._execute(turn, (call,), snap)
     if engine._stale(turn, "results"):
         return
     emotion = outcome_emotion(results)  # тул спросил снова - эмоция вопроса, не грусть
     said = outcome_phrase(results) or phrases.text("local.rejected" if emotion == "sad" else "local.done")
-    engine._say(turn, said, None, emotion)  # на ответ не молчим
+    remember_choice(engine, turn, results, engine._say(turn, said, None, emotion))  # на ответ не молчим
 
 
 async def answer_trip(engine: "TurnEngine", turn: _Turn, reply: trip_ask.Reply, snap: SessionSnapshot) -> None:

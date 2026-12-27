@@ -297,6 +297,12 @@ class Form:
     #: Места, куда человек велел ехать (:func:`_check_places_due`): команда из одного разворота или подъезда к людям - не
     #: ответ. Пусто - ехать не велели или мест не назвали. Не в ``FORM_FIELDS``.
     places_due: Tuple[str, ...] = ()
+    #: Человек велел забыть записанное о нём (``forget_ask.due``): команда без тула стирания - не ответ
+    #: (:func:`_check_forget_due`). Не в ``FORM_FIELDS``.
+    forget_due: bool = False
+    #: Записи о человеке стёрты недавно, а сейчас стирать не просят (``turn.forgot_before``): «всё стёр, как ты просил» -
+    #: рассказ о сделанном, а не слова без тула (:func:`_check_done_claim`). Не в ``FORM_FIELDS``.
+    forgot: bool = False
     #: Имена и клички знакомых лиц (порт хода ``people``: тема ``/perception/people/names``, rob_box_project#6159):
     #: поиск или подъезд по имени не из них - нарушение ``VIOLATION_UNKNOWN_PERSON`` (:func:`_check_people`). ``None`` -
     #: имён не знаем: не сверяются. Не в ``FORM_FIELDS``.
@@ -896,6 +902,7 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
         lambda: _check_stop_approach(cmd, agent, form),
         lambda: _check_trip_question(cmd, form),
         lambda: _check_places_due(cmd, form),
+        lambda: _check_forget_due(cmd, available_tools, form),
         lambda: _check_chain_mixed(cmd),
         lambda: _check_chain_length(cmd),
         lambda: _check_args_without_action(cmd),
@@ -1528,7 +1535,7 @@ def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form 
     что сделали бы слова правдой. Речь, что не прозвучит (:func:`_speech_is_dropped`), ничего не утверждает. В ходе
     остановки маршрута (``Form.on_route``) слова о езде - правда и без тула: робота привезла вереница
     (``knowledge.STOP_TRUE_CLAIMS``, rob_box_project#5756 шаг 2). Рядом со стопом они неправда всегда
-    (:func:`_stops_but_goes`)."""
+    (:func:`_stops_but_goes`). «Стёр» после недавнего стирания записей о человеке (``Form.forgot``) - тоже правда."""
     if _stops_but_goes(cmd):
         raise _Bad(kn.VIOLATION_DONE_CLAIM, "speech обещает ехать, а команда только останавливает",
                    kn.GOING_CLAIMS["motion"].tools)
@@ -1545,7 +1552,8 @@ def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form 
     going = unkept_going_claims(cmd, busy.driving)
     broken = (action_chain.plan_claims(cmd.speech) or going) if chain else unkept_done_claims(cmd, busy.driving)
     # ход остановки: «приехал» и «еду дальше» (вид один - ``motion``) правда и без тула движения в этой команде
-    broken = tuple(kind for kind in broken if not (form.on_route and kind in kn.STOP_TRUE_CLAIMS))
+    broken = tuple(kind for kind in broken if not (form.on_route and kind in kn.STOP_TRUE_CLAIMS)
+                   and not (form.forgot and kind == kn.ERASED_CLAIM))
     if broken:
         tools = tuple(dict.fromkeys(t for kind in broken for t in kn.DONE_CLAIMS[kind].tools))
         where = "в плане до шагов" if chain else "без тула"
@@ -1582,6 +1590,14 @@ def _check_places_due(cmd: Command, form: Form = Form()) -> None:
     tools = {call.tool for call in cmd.actions} - set(kn.INAUDIBLE_TOOLS)
     if form.places_due and tools and tools <= set(kn.STOP_MOTION_TOOLS):
         raise _Bad(kn.VIOLATION_PLACES_DUE, f"только {', '.join(sorted(tools))}", form.places_due)
+
+
+def _check_forget_due(cmd: Command, available_tools: Collection[str], form: Form = Form()) -> None:
+    """Человек велел забыть записанное о нём (``Form.forget_due``), а тула стирания в команде нет: слова «забыл» память
+    не чистят (rob_box_project#7152). Нарушение ``VIOLATION_FORGET_DUE`` - повтор с тулом."""
+    if form.forget_due and kn.MEMORY_FORGET_TOOL in available_tools and all(
+            call.tool != kn.MEMORY_FORGET_TOOL for call in cmd.actions):
+        raise _Bad(kn.VIOLATION_FORGET_DUE, f"нет {kn.MEMORY_FORGET_TOOL}", (kn.MEMORY_FORGET_TOOL,))
 
 
 def _check_chain_mixed(cmd: Command) -> None:
@@ -2125,6 +2141,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_UNASKED_PLACE: kn.UNASKED_PLACE_HINT,
     kn.VIOLATION_TRIP_QUESTION: kn.TRIP_QUESTION_HINT,
     kn.VIOLATION_PLACES_DUE: kn.PLACES_DUE_HINT,
+    kn.VIOLATION_FORGET_DUE: kn.FORGET_DUE_HINT,
     kn.VIOLATION_UNKNOWN_PERSON: kn.UNKNOWN_PERSON_HINT,
     kn.VIOLATION_SOUND_ANSWER: "на вопрос звук не отвечает",
     kn.VIOLATION_REPLY_UNSAID: f"человек на остановке ответил тебе и ждёт слов, а {kn.MEMORY_SAVE_TOOL} не слышно:"

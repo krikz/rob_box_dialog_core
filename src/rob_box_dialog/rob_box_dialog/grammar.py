@@ -21,6 +21,7 @@ from types import MappingProxyType
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from rob_box_dialog import alone
+from rob_box_dialog import forget_ask
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog.words import (STOP_CLEAR, STOP_DISPUTED, StopScope, clauses, has_form, has_word,
@@ -302,7 +303,11 @@ def _music_off(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optiona
 
 
 def _new_session(text: str, _snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tier1Command]:
+    """«Забудь всё», «начни заново» - новый разговор. «Забудь всё, что ты обо мне знаешь» - нет: стереть просят записи о
+    человеке (:func:`forget_ask.about_person`), это дело тула, а не разговора."""
     low = text.lower()
+    if forget_ask.about_person(text):
+        return None
     return Tier1Command("new_session") if any(p in low for p in kn.NEW_SESSION_PHRASES) else None
 
 

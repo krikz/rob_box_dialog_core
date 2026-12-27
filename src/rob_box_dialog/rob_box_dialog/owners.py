@@ -41,7 +41,7 @@ TOOL_OWNERS: Mapping[str, Tuple[str, ...]] = MappingProxyType(
         # /voice/stt/utterance (rob_box_project#5917): у продукта без слуха личности задание не дать
         "hearing": ("listen_for_response", "personality_task"),
         # память о людях и фактах (БД памяти голоса)
-        "memory": ("memory_save", "memory_search", "memory_context"),
+        "memory": ("memory_save", "memory_search", "memory_context", "memory_forget"),
         "clock": ("get_current_time",),
         "web": ("search_web",),
         # музыка - PlayerOwner в mcp_server (Renardo, кэш Suno, библиотека мелодий)

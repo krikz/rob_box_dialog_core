@@ -115,10 +115,21 @@ def test_the_window_takes_only_the_one_who_was_asked(doa, person_ref, voice_s, a
 
 
 def test_a_code_question_keeps_its_own_window():
-    """«Удалить «X»?», «Поехать: санузел?» - у них свой кадр и своё «да»/«нет»: окно вопроса робота не ставится."""
+    """«Удалить «X»?», «Поехать: санузел?» - у них свой кадр и своё «да»/«нет»: другому вопросу окно не ставится."""
     session = Session("personality")
     session.push_scene(kn.TOOL_ASK_SCENE, "code", ttl_s=30.0)
     ask_reply.offer(session, "sp1")
+    assert session.snapshot.top(kn.ASK_REPLY_SCENE) is None
+
+
+def test_the_tools_own_question_gets_the_window():
+    """Окно ставит сам вопрос тула (rob_box_project#7152); открытое предложение поехать ему по-прежнему помеха."""
+    session = Session("personality")
+    session.push_scene(kn.TOOL_ASK_SCENE, "code", ttl_s=30.0)
+    ask_reply.offer(session, "sp1", tool_asks=True)
+    assert session.snapshot.top(kn.ASK_REPLY_SCENE) is not None
+    session.push_scene(kn.TRIP_ASK_SCENE, "code", ttl_s=30.0)
+    ask_reply.offer(session, "sp1", tool_asks=True)
     assert session.snapshot.top(kn.ASK_REPLY_SCENE) is None
 
 
