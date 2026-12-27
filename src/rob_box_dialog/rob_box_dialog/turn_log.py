@@ -557,6 +557,13 @@ def action_ended(log: TurnLog, ref: str, status: str, reason: Optional[str] = No
     return False
 
 
+def clip_sounding(log: TurnLog, turn_id: str) -> bool:
+    """Клип, который заказал ход ``turn_id``, ещё звучит: исход ``pending``, конца владелец звука не прислал
+    (:func:`action_ended`)."""
+    return any(owner == turn_id and result.tool in kn.CLIP_TOOLS and result.status == "pending"
+               for owner, _, result in log._actions.values())
+
+
 def _ended(before: ActionResult, status: str, reason: Optional[str]) -> ActionResult:
     """Итог действия, что шло: данные вызова те же, а копии статуса и причины, которые тул сам положил в данные
     (``status: pending``, ``reason: started``), - по итогу: запись окна не называет двух разных статусов."""
@@ -565,6 +572,13 @@ def _ended(before: ActionResult, status: str, reason: Optional[str]) -> ActionRe
         if key in data:
             data[key] = value
     return replace(before, status=status, reason=reason, data=MappingProxyType(data))
+
+
+def performing_kind(log: TurnLog) -> str:
+    """Вид выступления, которое идёт (``tale``, ``rap``…; :meth:`TurnLog.performing`): его правки и подложка записаны
+    своими ходами, вид у них тот же. Не идёт - ``""``. Функция модуля: класс журнала на пороге бюджета (ADR-0145)."""
+    started = log._started_performs()
+    return log._performs.get(started[0], "") if started else ""
 
 
 def note_started(log: TurnLog, speech_id: str) -> None:
@@ -638,5 +652,6 @@ def note_heard(log: TurnLog, turn_id: str, speech_id: str, text: str, spoken_cha
 __all__ = ["AGGREGATE_MARK", "ASSISTANT", "OnOutcome", "PERFORM_CLASS", "PERFORM_DONE", "PERFORM_INTERRUPTED",
            "PERFORM_STARTED", "PERFORM_STOPPED", "PERFORM_TOOL", "SPEECH_OVER", "SPEECH_SOUNDING", "SPEECH_WAITING",
            "TOOL", "TurnAggregate", "TurnLog", "USER",
-           "WindowEntry", "drop_proactive", "note_heard", "note_proactive", "note_started", "pending_fillers",
-           "perform_status", "phrase_label", "results_of", "speaker_label", "speech_state"]
+           "WindowEntry", "clip_sounding", "drop_proactive", "note_heard", "note_proactive", "note_started",
+           "pending_fillers", "perform_status", "performing_kind", "phrase_label", "results_of", "speaker_label",
+           "speech_state"]
