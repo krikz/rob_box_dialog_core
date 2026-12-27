@@ -438,22 +438,23 @@ def assemble_llm(chain: Sequence[str], counter: CallCounter, *, prompt: str,
     (валидатор знает агента), вызовы считаются в ``counter``. Одна сборка для ROS-хоста ``dialog_node`` и сухого
     стенда (``scripts/dialog/dry_marathon.py``, #3906): ответ модели строит та же цепочка, что на роботе. ``prompt`` -
     основа промпта агента, её даёт хост (Личность - ``rob_box_dialog.prompts`` с персоной профиля, ADR-0167 Ш1б-3);
-    ``owners`` - владельцы тулов продукта из того же профиля (мост не расширяет срез тулом чужого владельца, Ш1в)."""
+    ``owners`` - владельцы тулов продукта из того же профиля (мост не расширяет срез тулом чужого владельца, Ш1в;
+    правил о том, чего у продукта нет, в промпте тоже нет)."""
     from rob_box_harness.core.assembly import AgentSpec, build_llm_chain  # noqa: PLC0415
 
     names = tuple(p.strip().lower() for p in chain if p.strip())
     bridge = wrapper_for(log=log, busy=busy or Busy, agent=agent, owners=owners)
     spec = AgentSpec(name=agent, provider_chain=names, settings=settings,
                      wrap_provider=counted_wrapper(bridge, counter))
-    return build_llm_chain(spec), system_prompt(prompt, agent)
+    return build_llm_chain(spec), system_prompt(prompt, agent, owners)
 
 
-def system_prompt(prompt: str, agent: str) -> str:
+def system_prompt(prompt: str, agent: str, owners: Optional[Sequence[str]] = None) -> str:
     """Системный промпт агента: основа (персона и протокол хода) + правила из ``knowledge.PROMPT_RULES`` (PR-15 15-rule,
     ADR-0148: правила модели живут в таблице знания, а не в тексте основы). Основы нет — промпта нет (агент не
-    соберётся)."""
+    соберётся). ``owners`` - владельцы тулов продукта: правила о чужих тулах не пишутся (``knowledge.PromptRule``)."""
     base = prompt.strip()
-    rules = kn.prompt_rules(agent)
+    rules = kn.prompt_rules(agent, owners)
     return f"{base}\n\n{rules}" if base and rules else base
 
 
