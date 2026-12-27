@@ -117,7 +117,7 @@ def test_another_place_replaces_the_trip():
 # --- начало: обещание кода - когда поехал ---------------------------------------------------------------------------------
 
 
-def test_code_promises_only_after_the_trip_has_started():
+def test_code_promises_only_after_the_trip_has_started(monkeypatch):
     async def main(outcome):
         ports = Road([ride(speech=None)])
         engine = engine_for(ports)
@@ -132,6 +132,7 @@ def test_code_promises_only_after_the_trip_has_started():
         return said(ports)
 
     assert asyncio.run(main(None)) == ["Еду к точке холл.", "Приехал."]
+    monkeypatch.setattr(kn, "TRIP_START_WINDOW_S", 3.0)  # отказ приходит сразу: окну сжиматься незачем
     refused = asyncio.run(main(("rejected", "lock_held")))
     assert len(refused) == 1 and "Руль занят" in refused[0], "отказал сразу - «Еду» не прозвучало"
 
