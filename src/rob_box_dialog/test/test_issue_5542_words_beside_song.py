@@ -92,7 +92,7 @@ def _snap(speaker=None) -> SessionSnapshot:
 
 def _words_turn(whole=HEARD, words=WORDS) -> _Turn:
     turn = _Turn("t1", 0, words, VOICE, deadline=None)
-    turn.song_note = kn.SONG_NOTE.format(text=whole)
+    turn.part_note = kn.SONG_NOTE.format(text=whole)
     return turn
 
 
@@ -110,7 +110,7 @@ def test_a_name_from_the_song_part_is_not_foreign():
     stranger = _snap(SpeakerRef())
     greets = Command(speech="Иван, с праздником!")
     assert foreign_names(log.window(), turn, greets, stranger) == frozenset()
-    turn.song_note = ""
+    turn.part_note = ""
     assert foreign_names(log.window(), turn, greets, stranger)
 
 
@@ -118,7 +118,7 @@ def test_a_nickname_from_the_song_part_is_not_foreign():
     turn = _words_turn("спой хором калинку, Кулибин просит, и поздравь его", "поздравь его")
     turn.nicknames = ("Кулибин",)
     assert foreign_nicknames(turn, _snap(SpeakerRef())) == frozenset()
-    turn.song_note = ""
+    turn.part_note = ""
     assert foreign_nicknames(turn, _snap(SpeakerRef()))
 
 
@@ -310,7 +310,7 @@ def test_the_turn_keeps_the_whole_request_and_all_it_said():
         return turn
 
     turn = asyncio.run(scenario())
-    assert (turn.text, turn.heard, turn.song_note) == (HEARD, (), "")
+    assert (turn.text, turn.heard, turn.part_note) == (HEARD, (), "")
     assert turn.said == ["sp1", "sp2"] and ports.said == [GREETING, SAID]
 
 

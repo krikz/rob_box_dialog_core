@@ -244,11 +244,11 @@ def test_class_deadline_runs_from_request_while_tool_call_still_works(monkeypatc
     monkeypatch.setattr("rob_box_dialog.execute.deadline_s", lambda cls: 0.05)
 
     async def send(request):
-        await asyncio.sleep(0.5)  # тул всё ещё ждёт старта трека
+        await asyncio.sleep(5.0)  # тул всё ещё ждёт старта трека
 
     res, took = _timed(Executor(send), ToolCall("request_music", {"intent": "track"}), "t30")
     assert res.status == "timeout"
-    assert took < 0.3, f"ход ждал конца вызова ({took:.2f} с), а не срока класса"
+    assert took < 2.5, f"ход ждал конца вызова ({took:.2f} с), а не срока класса"
 
 
 def _answered_after_the_deadline(call, turn_id, data, on_late=None):

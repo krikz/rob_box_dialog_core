@@ -140,7 +140,7 @@ from rob_box_dialog.music_state import after_stop
 from rob_box_dialog.rap_ask import chimera_rap
 from rob_box_dialog.respond import (ActionResult, asks, audible, chooses, classed, failed, join, outcome_emotion,
                                     phrase_from_result, reconcile_stops)
-from rob_box_dialog.second_ask import song_and_words
+from rob_box_dialog.second_ask import cry_and_rest, only_words, song_and_words
 from rob_box_dialog.session import Session, SessionSnapshot, SpeakerRef
 from rob_box_dialog.speaker_adapter import asks_recognized, known_voice_registers, recognition_reply, speaker_block
 from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
@@ -152,8 +152,8 @@ from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, availa
                                        needs_words, report_named, robot_asked, show_asked, speech_asked, stop_slice,
                                        voice_asked, voice_named)
 from rob_box_dialog.turn_log import (PERFORM_STARTED, SPEECH_OVER, SPEECH_SOUNDING, SPEECH_WAITING, TOOL, USER,
-                                     TurnAggregate, TurnLog, note_started, pending_fillers, phrase_label, results_of,
-                                     speaker_label, speech_state)
+                                     TurnAggregate, TurnLog, clip_sounding, note_started, pending_fillers,
+                                     phrase_label, results_of, speaker_label, speech_state)
 
 _LOG = logging.getLogger(__name__)
 #: Строка лога хода v2 (вход, решение, итог).
@@ -402,9 +402,14 @@ class _Turn:
     goal_done: int = 0
     #: Пометка кода о цели идущей вереницы (:func:`goal_note`) - в конце реплики хода в запросе (:func:`user_text`).
     goal_note: str = ""
-    #: Пометка кода к словам, о которых просят рядом с песней (``knowledge.SONG_NOTE``, :func:`words_then_song`): в
-    #: запросе - сразу после них (:func:`user_text`). Пусто - ход обычный или слова уже сказаны.
-    song_note: str = ""
+    #: Пометка кода к части реплики, рядом с которой просят песню (``knowledge.SONG_NOTE``, :func:`words_then_song`) или
+    #: крик зверя (``knowledge.CRY_NOTE``, :func:`cry_beside`): в запросе - сразу после неё (:func:`user_text`). Пусто -
+    #: ход обычный или часть уже исполнена.
+    part_note: str = ""
+    #: Сколько секунд слова хода ждали конца его же крика (:func:`clip_over`): срок ожидания один на ход.
+    clip_waited: float = 0.0
+    #: Сколько команд ход уже отдал владельцам: id запросов у каждой свои (:func:`request_ref`).
+    requests: int = 0
     #: Ход «куда ещё» цели маршрута (``knowledge.GOAL_SOURCE``, :func:`more_goal`): вереница, чью цель он продолжает,
     #: - его вереница берёт её цель, счёт и места (:func:`goal_run`); у остальных ходов - ``None``.
     goal_from: Optional["ChainRun"] = field(default=None, repr=False, compare=False)
@@ -459,9 +464,10 @@ def background_section(addressed: Addressed) -> Tuple[Mapping[str, Any], ...]:
 def user_text(turn: "_Turn", voices: Voices = ()) -> str:
     """Реплика человека в запросе хода: подхват — фразы с тегом авторства, иначе — текст хода; у ответа на
     остановке маршрута (``knowledge.STOP_REPLY_SOURCE``) перед словами человека — пометка кода
-    ``knowledge.STOP_REPLY_NOTE``; слова рядом с песней - с пометкой о ней (``_Turn.song_note``); пока идёт
-    вереница с целью - в конце пометка цели (``_Turn.goal_note``, rob_box_project#6270)."""
-    return f"{_user_words(turn, voices)}{turn.song_note}{turn.goal_note}"
+    ``knowledge.STOP_REPLY_NOTE``; часть реплики рядом с песней или криком зверя - с пометкой о них
+    (``_Turn.part_note``); пока идёт вереница с целью - в конце пометка цели (``_Turn.goal_note``,
+    rob_box_project#6270)."""
+    return f"{_user_words(turn, voices)}{turn.part_note}{turn.goal_note}"
 
 
 def _user_words(turn: "_Turn", voices: Voices) -> str:
@@ -614,7 +620,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     (``tools_view.music_asked``); песня и рэп ставят её по смыслу (``knowledge.PERFORM_BACKING_BY_KIND``).
     ``library`` — реплика просит найти в библиотеке (``tools_view.library_asked``): ``memory_save`` в этом ходе
     закрыт. ``needs_speech`` — реплика просит говорить (``tools_view.speech_asked``) или это слова рядом с песней
-    («поздравь всех», ``_Turn.song_note``): одну мигалку ход не принимает;
+    или криком зверя («поздравь всех», ``_Turn.part_note``, ``second_ask.only_words``): одну мигалку ход не принимает;
     не у ходов ``knowledge.SPEECH_FREE_SOURCES``: в ходе остановки «скажи» в поручении - условие («если там -
     скажи»), в ходе продолжения просьбы «расскажи» просьбы уже сказано на остановках. ``on_route`` — ход
     на остановке маршрута (по приезде или ответ человеку там): слова о приезде в нём правда
@@ -633,6 +639,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     имя голоса другого провайдера («Антон» — и голос Яндекса, и человек) форму не открывает."""
     names = tuple(name for entry in own_voices(voices) for name in entry if name)
     trips, asked = not own_tools(snapshot).isdisjoint(kn.TRIP_ASK_TOOLS), goal_counts(turn)
+    words = speech_asked(turn.text) or bool(turn.part_note) and only_words(turn.text)
     return Form(
         passed=may_pass(turn),
         voice=voice_asked(snapshot, turn.text, names),
@@ -640,7 +647,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
         sing_over=bool(sing) and snapshot.music_playing,
         backing=music_asked(turn.text),
         library=library_asked(turn.text),
-        needs_speech=(speech_asked(turn.text) or bool(turn.song_note)) and turn.source not in kn.SPEECH_FREE_SOURCES,
+        needs_speech=words and turn.source not in kn.SPEECH_FREE_SOURCES,
         on_route=turn.source in kn.STOP_SOURCES,
         abilities=abilities_asked(turn.text),
         text=sung_words(turn.text, sing, snapshot),
@@ -1189,6 +1196,7 @@ async def answer_recognized(engine: "TurnEngine", turn: "_Turn", snap: SessionSn
     voice = "нет за окно" if result is None else "есть"
     engine._log.info(f"{LOG_MARK} узнал? {state}: ответ кодом по голосу фразы utterance={turn.utterance_id or '-'} "
                      f"({voice}), LLM не зовётся turn={turn.turn_id}")
+    await clip_over(engine, turn)
     engine._say(turn, said)
     return True
 
@@ -1201,6 +1209,7 @@ async def answer_clock(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapsho
     if asked is None or len(turn.heard) > 1 or CLOCK_TOOL not in tools_for(agent_spec(snap.agent), snap.owners):
         return False
     results = await engine._execute(turn, (ToolCall(CLOCK_TOOL),), snap)
+    await clip_over(engine, turn)
     if engine._stale(turn, CLOCK_BY_CODE):
         return True
     done = [result for result in results if result.status == "done"]
@@ -1249,19 +1258,23 @@ def sing_label(form: Form) -> str:
     return f"семья:{family}" if family else "-"
 
 
-async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> None:
-    """Ход к LLM (``TurnEngine._understand``), если его не проглотила тишина (:func:`hold_silence`) и на него не ответил
-    код (:func:`answer_listen_only`, :func:`answer_recognized`, :func:`answer_clock`), — в форме команды хода
-    (:func:`command_form`):
-    схема и валидатор моста видят её на время вызовов LLM этого хода. Заказ, который форма собирает сама, исполняет код
-    (:func:`order_by_code`); рядом с ним просят и сказать своё - сначала слова (:func:`words_then_song`). Идущий маршрут
-    слушает человека до модели (:func:`skip_by_words`, :func:`halt_by_words`)."""
+async def handled_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
+    """Модели этот ход целиком не нужен: его проглотила тишина (:func:`hold_silence`), ответил код
+    (:func:`answer_listen_only`, :func:`answer_recognized`, :func:`answer_clock`, :func:`halt_by_words`) или в реплике
+    две просьбы, и у каждой свой ход (:func:`words_then_song`, :func:`cry_beside`). Идущий маршрут слушает человека до
+    модели: место, которое просят пропустить, убирает код, а отвечает на это модель (:func:`skip_by_words`)."""
     if hold_silence(engine, turn) or answer_listen_only(engine, turn) or await answer_recognized(engine, turn, snap):
-        return
+        return True
     await skip_by_words(engine, turn, snap)
-    if await answer_clock(engine, turn, snap) or await halt_by_words(engine, turn, snap):
-        return
-    if await words_then_song(engine, turn, snap):
+    return (await answer_clock(engine, turn, snap) or await halt_by_words(engine, turn, snap)
+            or await words_then_song(engine, turn, snap) or await cry_beside(engine, turn, snap))
+
+
+async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> None:
+    """Ход к LLM (``TurnEngine._understand``), если с ним не справился код (:func:`handled_by_code`), — в форме команды
+    хода (:func:`command_form`): схема и валидатор моста видят её на время вызовов LLM этого хода. Заказ, который форма
+    собирает сама, исполняет код (:func:`order_by_code`)."""
+    if await handled_by_code(engine, turn, snap):
         return
     places, elsewhere = trip_places(engine, turn)
     form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap), places,
@@ -1287,7 +1300,8 @@ async def order_by_code(engine: "TurnEngine", turn: "_Turn", form: Form, snap: S
     order = code_order(form, snap) if len(turn.heard) < 2 else None
     if order is None:
         return False
-    if engine._stale(turn, CODE_ORDER):  # «стоп», пока хост решал путь пения
+    await clip_over(engine, turn)
+    if engine._stale(turn, CODE_ORDER):  # «стоп», пока хост решал путь пения или звучал крик
         return True
     turn.reason = CODE_ORDER
     engine._log.info(f"{LOG_MARK} заказ кодом: {order.actions[0].tool} {dict(order.actions[0].args)}, LLM не зовётся "
@@ -1345,10 +1359,8 @@ async def words_then_song(engine: "TurnEngine", turn: "_Turn", snap: SessionSnap
     живой ход 24.12.2026 09:23:56Z; rob_box_project#5542): заказ кодом забирал всю реплику, песня спета, поздравления
     нет. Слова говорит модель, песню после них заказывает код - в каком бы порядке их ни назвали: когда кончится песня,
     ход не знает. ``False`` - просьба одна (``second_ask``) или песню соберёт не код (:func:`song_form`): ход идёт как
-    обычно. Подхват одной фразы делится так же; из нескольких просьбу выбирает модель, а у хода остановки, задания и
-    цели текст - пометка кода."""
-    one_phrase = len(turn.heard) < 2 and (turn.pickup or not may_pass(turn))
-    asked = song_and_words(turn.text) if one_phrase else None
+    обычно."""
+    asked = song_and_words(turn.text) if one_phrase(turn) else None
     form = await song_form(engine, turn, snap, asked.song) if asked is not None else None
     if asked is None or form is None:
         return False
@@ -1356,14 +1368,71 @@ async def words_then_song(engine: "TurnEngine", turn: "_Turn", snap: SessionSnap
                      f"turn={turn.turn_id}")
     whole, heard = turn.text, turn.heard
     try:
+        turn.part_note = kn.SONG_NOTE.format(text=turn.text)
         await say_words(engine, turn, snap, asked.words)
         await words_spoken(engine, turn)
         if not any(call.tool in kn.MUSIC_STARTING_TOOLS for call in turn.acted):  # модель заказала её сама
-            turn.text, turn.song_note = asked.song, ""
+            turn.text, turn.part_note = asked.song, ""
             await song_after_words(engine, turn, form, snap)
     finally:
-        turn.text, turn.heard, turn.song_note = whole, heard, ""
+        turn.text, turn.heard, turn.part_note = whole, heard, ""
     return True
+
+
+def one_phrase(turn: "_Turn") -> bool:
+    """Реплику хода можно делить на просьбы: сказана человеком и одна. Подхват одной фразы делится так же; из нескольких
+    просьбу выбирает модель, а у хода остановки, задания и цели текст - пометка кода."""
+    return len(turn.heard) < 2 and (turn.pickup or not may_pass(turn))
+
+
+async def cry_beside(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
+    """Рядом с криком зверя просят другое («изобрази слона и расскажи анекдот», rob_box_project#5542): крик зовёт код,
+    остальное - обычный ход своей частью реплики, в том порядке, в каком просили. Одной командой модели это не
+    исполнить: слова рядом с криком не звучат, их отбрасывала форма хода, и анекдота не было (колонка 27.12.2026, 2
+    хода из 2). Пока крик звучит, модель уже думает, а слова ждут его конца (:func:`clip_over`). ``False`` - просьба
+    одна (``second_ask.cry_and_rest``) или крик собирает не код: ход идёт как обычно."""
+    asked = cry_and_rest(turn.text) if one_phrase(turn) else None
+    form = command_form(replace(turn, text=asked.cry), snap, engine._voices()) if asked is not None else None
+    if asked is None or code_order(form, snap) is None:
+        return False
+    engine._log.info(f"{LOG_MARK} две просьбы: крик {asked.cry[:80]!r} и {asked.rest[:80]!r}, крик "
+                     f"{'первый' if asked.cry_first else 'после слов'} turn={turn.turn_id}")
+    whole, heard, note = turn.text, turn.heard, kn.CRY_NOTE.format(text=turn.text)
+    try:
+        if not asked.cry_first:
+            turn.part_note = note
+            await say_words(engine, turn, snap, asked.rest)
+            await words_spoken(engine, turn)
+        turn.text, turn.part_note = asked.cry, ""
+        await song_after_words(engine, turn, form, snap)
+        if asked.cry_first:
+            turn.part_note = note
+            await ask_part(engine, turn, snap, asked.rest)
+    finally:
+        turn.text, turn.heard, turn.part_note = whole, heard, ""
+    return True
+
+
+async def clip_over(engine: "TurnEngine", turn: "_Turn") -> None:
+    """Дождаться конца крика, который заказал этот же ход («изобрази слона и расскажи анекдот»): клип играет нода звука
+    мимо очереди речи, и слова легли бы поверх него, как легла промежуточная фраза (:func:`settle_fillers`,
+    rob_box_project#5572). Не дольше ``knowledge.CLIP_WAIT_S`` за ход: событие конца потеряно - слова идут. Стоп рвёт
+    ожидание. Крика в ходе не было или он уже кончился - сразу дальше."""
+    import asyncio  # noqa: PLC0415 — asyncio тянет socket: импорт пакета чистый (test_purity)
+
+    began = turn.clip_waited
+    while (clip_sounding(engine.log, turn.turn_id) and turn.clip_waited < kn.CLIP_WAIT_S
+           and not _outdated(turn, engine.session.snapshot.epoch)):
+        await asyncio.sleep(kn.FILLER_POLL_S)
+        turn.clip_waited += kn.FILLER_POLL_S
+    if turn.clip_waited > began:
+        engine._log.info(f"{LOG_MARK} слова ждали конца крика {turn.clip_waited - began:.2f} с turn={turn.turn_id}")
+
+
+async def ask_part(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, part: str) -> None:
+    """Часть реплики - обычным ходом: её слова, свой разбор кодом и своё ожидание модели."""
+    turn.text, turn.heard = part, tuple((who, part) for who, _ in turn.heard)
+    await _paced(engine, turn, understand(engine, turn, snap))
 
 
 async def song_form(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, song: str) -> Optional[Form]:
@@ -1378,11 +1447,10 @@ async def song_form(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, 
 
 
 async def say_words(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, words: str) -> None:
-    """Слова из двух просьб - обычный ход модели по своей части реплики, с пометкой, что песню включит код
-    (``knowledge.SONG_NOTE``). Лицо слов показывается вместе с ними, а не когда уже играет песня."""
-    turn.song_note = kn.SONG_NOTE.format(text=turn.text)
-    turn.text, turn.heard = words, tuple((who, words) for who, _ in turn.heard)
-    await _paced(engine, turn, understand(engine, turn, snap))
+    """Слова из двух просьб - обычный ход модели по своей части реплики (:func:`ask_part`); о песне, что включит после
+    них код, говорит пометка (``knowledge.SONG_NOTE``). Лицо слов показывается вместе с ними, а не когда уже играет
+    песня."""
+    await ask_part(engine, turn, snap, words)
     if not _outdated(turn, engine.session.snapshot.epoch):
         show_outcome(engine, turn)
         turn.expression, turn.sad = None, False
@@ -1404,9 +1472,9 @@ async def words_spoken(engine: "TurnEngine", turn: "_Turn") -> None:
 
 
 async def song_after_words(engine: "TurnEngine", turn: "_Turn", form: Form, snap: SessionSnapshot) -> None:
-    """Песня после слов - заказ кодом (:func:`order_by_code`) со своим ожиданием: сказанное до неё тишину перед ней не
-    закрывает. Отказал на словах провайдер модели - песня всё равно играет, ей он не нужен, а итог хода отказ
-    помнит."""
+    """Песня после слов или крик зверя - заказ кодом (:func:`order_by_code`) со своим ожиданием: сказанное до неё
+    тишину перед ней не закрывает. Отказал на словах провайдер модели - песня всё равно играет, ей он не нужен, а итог
+    хода отказ помнит."""
     spoken, turn.said = turn.said, []
     failed = turn.reason if turn.status == "failed" else ""
     try:
@@ -2738,7 +2806,7 @@ def foreign_nicknames(turn: "_Turn", snapshot: SessionSnapshot) -> FrozenSet[str
     обращение: чужие клички в нём не судятся, кличка самого собеседника - и тогда. В ходе по приезде
     (``knowledge.STOP_SOURCE``) слов тех, с кем робот говорит, нет: текст хода - поручение."""
     speaker = turn_speaker(snapshot, turn)
-    said = [] if turn.source == kn.STOP_SOURCE else [turn.text, turn.song_note, *(text for _who, text in turn.heard)]
+    said = [] if turn.source == kn.STOP_SOURCE else [turn.text, turn.part_note, *(text for _who, text in turn.heard)]
     known = [speaker.epithet] if speaker is not None else []
     if not any(has_form(text, kn.WHO_FORMS) for text in said):
         known += [*turn.nicknames, *nicknames([r.data for r in turn.queried])]
@@ -2768,7 +2836,7 @@ def foreign_names(window: Sequence[Any], turn: "_Turn", cmd: Command, snapshot: 
     if foreign_name.unconfirmed(speaker):
         seen += [e.speaker for e in window if e.role == USER] + [who for who, _ in turn.heard]
         seen += [str(p.get("who") or "") for p in (*turn.recent, *turn.background)]
-    said = [turn.text, turn.song_note, *(text for _who, text in turn.heard), turn.greeted]
+    said = [turn.text, turn.part_note, *(text for _who, text in turn.heard), turn.greeted]
     said += [str(a.args.get("name") or "") for a in cmd.actions if a.tool == "register_speaker"]
     return foreign_name.name_keys(seen) - foreign_name.name_keys(said)
 
@@ -2992,8 +3060,13 @@ def close_passed(engine: "TurnEngine", turn: _Turn, cmd: Command) -> None:
 
 
 def request_ref(turn: _Turn, ref: Optional[str]) -> str:
-    """``turn_id`` запросов к владельцам: свой у шага вереницы (``<ход>/c<k>``), иначе - ход."""
-    return ref or turn.turn_id
+    """``turn_id`` запросов к владельцам: свой у шага вереницы (``<ход>/c<k>``), у второй и следующих команд хода
+    (``<ход>/r<k>``), иначе - ход. С одним id на две команды журнал заменял первую запись второй: «изобрази слона и
+    который час» - событие «крик кончился» приходило, а закрыть ему было нечего (rob_box_project#5542)."""
+    if ref:
+        return ref
+    turn.requests += 1
+    return turn.turn_id if turn.requests == 1 else f"{turn.turn_id}/r{turn.requests}"
 
 
 async def settle(engine: "TurnEngine") -> None:
@@ -4762,6 +4835,7 @@ class TurnEngine:
             answer = await _ask_iteration(self, turn, messages, tools, last)
             turn.llm_calls += answer.calls
             turn.provider, turn.tokens = answer.provider or turn.provider, turn.tokens + answer.tokens
+            await clip_over(self, turn)  # «изобрази слона и расскажи анекдот»: крик ещё звучит
             if self._stale(turn, "answer"):
                 return
             data = answer.result.reason if isinstance(answer.result, Invalid) else None

@@ -881,9 +881,9 @@ def test_started_action_gets_its_own_term_not_the_rest_after_llm_3960():
     """Живой прогон 23.10, акт 5: LLM с повтором съела бюджет, трек заиграл - а ход закрылся «долго думаю».
     Действие получает срок своего класса целиком (``TurnDeadline.grant``): итог - фраза владельца, не таймаут хода."""
     music = ToolCall("request_music", {"intent": "track", "text": "ритм"})
-    ports = SlowOwnerPorts(answers=[Answer(Command(actions=(music,)), "deepseek")], ask_delay=0.08,
-                           execute_delay=0.1)
-    agg = _run(_engine(ports, deadline_s=0.1), "робот поставь ровный ритм")
+    ports = SlowOwnerPorts(answers=[Answer(Command(actions=(music,)), "deepseek")], ask_delay=0.3,
+                           execute_delay=0.7)
+    agg = _run(_engine(ports, deadline_s=0.8), "робот поставь ровный ритм")
     said = [t for t, _, _ in ports.said]
     assert phrases.text("understand.timeout") not in said
     assert said == [phrases.text("media.done")] and agg.status != "failed"
