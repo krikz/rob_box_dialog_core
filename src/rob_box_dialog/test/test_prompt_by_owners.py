@@ -85,7 +85,7 @@ def test_silent_actions_are_named_only_when_they_exist():
 
 def test_the_command_of_the_robot_is_described_as_before():
     form = _form(OWNERS)
-    assert form.trips and form.goal and Form().trips
+    assert form.trips and Form().trips
     schema = form_schema(kn.command_schema("json"), form)
     assert schema["properties"]["actions"] == kn.command_schema("json")["properties"]["actions"]
     assert "маршрут (до" in kn.prompt_fragment(schema) and "Еду в деканат." in kn.prompt_fragment(schema)

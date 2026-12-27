@@ -12,7 +12,8 @@ from __future__ import annotations
 import re
 from typing import FrozenSet, Sequence, Set, Tuple
 
-from rob_box_dialog.place_words import named_places, with_digits
+from rob_box_dialog.place_words import named_places
+from rob_box_dialog.spoken_numbers import with_digits
 from rob_box_dialog.tools_view import motion_named
 from rob_box_dialog.waypoint_names import same_word, tokens
 from rob_box_dialog.words import name_tokens

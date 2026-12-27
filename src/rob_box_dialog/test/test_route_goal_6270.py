@@ -74,7 +74,8 @@ def test_command_schema_has_the_goal_and_the_count_with_their_limits():
 
 def test_prompt_tells_the_goal_route_and_closes_lines_with_the_fields():
     fragment = kn.prompt_fragment()
-    assert "- goal: цель с числом («продай пять газет»" in fragment and "по точке на штуку не раскладывай" in fragment
+    assert "- goal: цель с числом, которое назвал человек («продай пять газет»" in fragment
+    assert "по точке на штуку не раскладывай" in fragment
     assert "- goal_done: сколько по цели маршрута сделано в этом ходе" in fragment
     closed = kn.prompt_fragment(cm.form_schema(kn.command_schema("json"), Form(goal=False, goal_done=False)))
     assert "- goal:" not in closed and "- goal_done:" not in closed
@@ -154,6 +155,28 @@ def _form(source, goal_open=False, text="продай три газеты"):
 def test_a_person_may_set_a_goal_the_stop_turn_may_not():
     assert _form(VOICE).goal is True
     assert _form(kn.STOP_SOURCE).goal is False and _form(kn.STOP_REPLY_SOURCE).goal is False
+
+
+@pytest.mark.parametrize("text", [
+    "предложи людям газету", "объедь аудиторию сто один и холл и предложи газету", "раздай листовки на втором этаже"])
+def test_no_number_in_the_request_no_goal(text):
+    """Сухой стенд 27.12.2026: на «предложи людям газету» модель ставила цель «раздать 3» (5, 6) в 8 просьбах из 10 -
+    «Раздано 0 из 3.» в конце и поездки «куда ещё», о которых не просили."""
+    form = _form(VOICE, text=text)
+    assert form.goal is False and kn.GOAL_FIELD in form.closed()
+
+
+def test_goal_with_a_number_nobody_named_is_dropped():
+    form = _form(VOICE, text="Робот, в кабинете пять и в холле предложи людям газету")
+    checked = validate(route(), TOOLS, form=form)
+    assert form.goal is True and isinstance(checked, Command)
+    assert checked.goal is None and kn.GOAL_FIELD in checked.dropped, "названо пять, а цель - три"
+
+
+def test_number_of_the_running_goal_is_not_asked_again():
+    """Маршрут с целью правят («давай сначала в холл»): модель присылает её снова, числа в этих словах нет."""
+    form = _form(VOICE, goal_open=True, text="давай сначала в холл")
+    assert form.goal is True and validate(route(), TOOLS, form=form).goal == Goal("sell", 3, "газета")
 
 
 def test_the_count_is_open_only_while_a_goal_route_runs():

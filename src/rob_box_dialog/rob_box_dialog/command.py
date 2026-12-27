@@ -271,16 +271,22 @@ class Form:
     trip_offer: bool = False
     #: Имена точек активной карты (порт хода ``waypoints``: тема ``/navigation/waypoints``, rob_box_project#6159):
     #: поездка к точке не из них - нарушение ``VIOLATION_UNKNOWN_WAYPOINT`` (:func:`_check_waypoints`). ``None`` -
-    #: реестр неизвестен (вне хода, хост без темы, карты нет): точки не сверяются. В ответе на остановке без имени
-    #: робота - места, что у маршрута впереди (``turn.trip_places``). Не в ``FORM_FIELDS``.
+    #: реестр неизвестен (вне хода, хост без темы, карты нет): точки не сверяются. Не в ``FORM_FIELDS``.
     waypoints: Optional[Tuple[str, ...]] = None
+    #: Чем нарушение зовёт поездку не из ``waypoints``, когда ход пускают не по всей карте (``turn.trip_places``): в
+    #: ответе на остановке без имени робота - ``VIOLATION_OFF_ROUTE``, в продолжении просьбы, что сама перечислила
+    #: места, - ``VIOLATION_UNASKED_PLACE``. Не в ``FORM_FIELDS``.
+    elsewhere: str = kn.VIOLATION_UNKNOWN_WAYPOINT
     #: Имена и клички знакомых лиц (порт хода ``people``: тема ``/perception/people/names``, rob_box_project#6159):
     #: поиск или подъезд по имени не из них - нарушение ``VIOLATION_UNKNOWN_PERSON`` (:func:`_check_people`). ``None`` -
     #: имён не знаем: не сверяются. Не в ``FORM_FIELDS``.
     people: Optional[Tuple[str, ...]] = None
-    #: Можно поставить цель маршрута (``knowledge.GOAL_FIELD``, rob_box_project#6270): не в ходе на остановке - оттуда
-    #: маршрут не начинают. Вне хода открыто.
+    #: Можно поставить цель маршрута (``knowledge.GOAL_FIELD``, rob_box_project#6270): человек назвал число, и это не
+    #: ход на остановке - оттуда маршрут не начинают. Вне хода открыто.
     goal: bool = True
+    #: Числа, что назвал человек (``spoken_numbers.counts``): цель с другим числом модель придумала. ``None`` - не
+    #: сверяется: вне хода и когда цель уже идёт (её число названо раньше). Не в ``FORM_FIELDS``.
+    goal_counts: Optional[FrozenSet[int]] = None
     #: Можно отметить сделанное по цели (``knowledge.GOAL_DONE_FIELD``): идёт вереница с целью. Вне хода открыто.
     goal_done: bool = True
     #: Продукт ездит: среди тулов агента есть поездки (``knowledge.TRIP_ASK_TOOLS``). Нет — у действия нет и поручения
@@ -1079,10 +1085,12 @@ def _drop_closed_passed(cmd: Command, form: Form) -> Command:
 
 def _drop_goal_off_route(cmd: Command, form: Form) -> Command:
     """Поля цели маршрута (rob_box_project#6270) там, где им не место, - лишние поля, а не нарушение: ответ
-    исполняется, поле - в ``dropped``. Цель - только рядом с вереницей (``action_chain.runs_as_chain``) и где форма
-    хода её открыла (не на остановке); сделанное - где идёт вереница с целью (``Form.goal_done``)."""
+    исполняется, поле - в ``dropped``. Цель - только рядом с вереницей (``action_chain.runs_as_chain``), где форма хода
+    её открыла и с числом, которое назвал человек (``Form.goal_counts``); сделанное - где идёт вереница с целью
+    (``Form.goal_done``)."""
     dropped: Tuple[str, ...] = ()
-    if cmd.goal is not None and not (form.goal and action_chain.runs_as_chain(cmd.actions)):
+    asked = form.goal and (form.goal_counts is None or cmd.goal is None or cmd.goal.target in form.goal_counts)
+    if cmd.goal is not None and not (asked and action_chain.runs_as_chain(cmd.actions)):
         cmd, dropped = replace(cmd, goal=None), dropped + (kn.GOAL_FIELD,)
     if cmd.goal_done is not None and not form.goal_done:
         cmd, dropped = replace(cmd, goal_done=None), dropped + (kn.GOAL_DONE_FIELD,)
@@ -1614,8 +1622,7 @@ def _check_waypoints(cmd: Command, form: Form) -> None:
     точками реестра в перечне (rob_box_project#6159, стенд HIL 18.12.2026 00:22Z: «кабинет начальника»). Падежи и
     порядок слов - как у тула (``waypoint_names.resolve``: «в столовую» - «столовая»); две подошедшие точки - тоже
     нарушение, тул бы отказал. Точка, которую та же команда сохраняет раньше (``save_waypoint``), известна. Реестр
-    неизвестен - не сверяет. В ответе на остановке без имени робота (``Form.on_route``) перечень - места маршрута, а
-    нарушение - ``VIOLATION_OFF_ROUTE``."""
+    неизвестен - не сверяет. Ход, который пускают не по всей карте, получает своё нарушение (``Form.elsewhere``)."""
     if form.waypoints is None:
         return
     known = list(form.waypoints)
@@ -1623,8 +1630,7 @@ def _check_waypoints(cmd: Command, form: Form) -> None:
         if call.tool == kn.WAYPOINT_SAVE_TOOL:
             known.append(str(call.args.get(kn.WAYPOINT_SAVE_ARG) or ""))
         elif call.tool == kn.TRIP_OFFER_TOOL and not _known(call.args.get(kn.WAYPOINT_ARG), known):
-            reason = kn.VIOLATION_OFF_ROUTE if form.on_route else kn.VIOLATION_UNKNOWN_WAYPOINT
-            raise _Bad(reason, f"actions[{i}].args.{kn.WAYPOINT_ARG}", tuple(form.waypoints))
+            raise _Bad(form.elsewhere, f"actions[{i}].args.{kn.WAYPOINT_ARG}", tuple(form.waypoints))
 
 
 def _check_people(cmd: Command, form: Form) -> None:
@@ -2047,6 +2053,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_APPROACH_AWAY: kn.APPROACH_AWAY_HINT,
     kn.VIOLATION_UNKNOWN_WAYPOINT: kn.UNKNOWN_WAYPOINT_HINT,
     kn.VIOLATION_OFF_ROUTE: kn.OFF_ROUTE_HINT,
+    kn.VIOLATION_UNASKED_PLACE: kn.UNASKED_PLACE_HINT,
     kn.VIOLATION_UNKNOWN_PERSON: kn.UNKNOWN_PERSON_HINT,
     kn.VIOLATION_SOUND_ANSWER: "на вопрос звук не отвечает",
     kn.VIOLATION_REPLY_UNSAID: f"человек на остановке ответил тебе и ждёт слов, а {kn.MEMORY_SAVE_TOOL} не слышно:"

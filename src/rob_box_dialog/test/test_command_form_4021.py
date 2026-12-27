@@ -28,7 +28,7 @@ ADDRESSED = Form(passed=False, voice=False)  # адресованная репл
 #: Форма, которую ход строит из такой реплики (``command_form``): музыку в ней не просили - подложка сказки, анекдота и
 #: стиха закрыта (#4152); ``ADDRESSED`` - форма, поданная валидатору «вручную», подложку не трогает. Реплика Личности
 #: может предложить поездку вопросом (``trip_offer``, rob_box_project#6159), подхват - нет.
-ADDRESSED_TURN = Form(passed=False, voice=False, backing=False, trip_offer=True, goal_done=False)
+ADDRESSED_TURN = Form(passed=False, voice=False, backing=False, trip_offer=True, goal=False, goal_done=False)
 N813 = "тишина"  # текст хода n813 после вейка (22:55:19.87 STT «робот тишина»)
 N109 = "а какие звуки ты умеешь играть"  # вопрос про звуки, голос не просили
 N105_SPEECH = "Остально\ufffd\ufffd в порядке"  # 21:11:01.576
@@ -209,7 +209,7 @@ def test_addressed_turn_asks_the_model_without_passed_and_resets_the_form():
 def test_backlog_pickup_turn_keeps_passed_in_the_form():
     ports = _FormPorts([Answer(Command(passed="not_addressed"), "deepseek")])
     _turn(ports, Addressed("мы тут о своём", "backlog_pickup", True, ()))
-    assert ports.forms == [Form(passed=True, voice=False, backing=False, goal_done=False)] and ports.said == []
+    assert ports.forms == [Form(passed=True, voice=False, backing=False, goal=False, goal_done=False)] and ports.said == []
 
 
 def test_n109_voice_is_open_only_when_the_voice_is_asked_in_this_reply():
@@ -217,18 +217,18 @@ def test_n109_voice_is_open_only_when_the_voice_is_asked_in_this_reply():
     _turn(asked, Addressed("скажи это голосом алёны", VOICE))
     # «скажи» — просьба говорить (#5094): голос открыт и речь обязательна
     assert asked.forms == [Form(passed=False, voice=True, backing=False, needs_speech=True, trip_offer=True,
-                                goal_done=False)]
+                                goal=False, goal_done=False)]
     named = _FormPorts([Answer(Command(speech="Хорошо."), "deepseek")])
     _turn(named, Addressed("скажи как шаонв", VOICE), voices=lambda: (("female-shaonv", "шаонв"),))
     assert named.forms == [Form(passed=False, voice=True, backing=False, needs_speech=True, trip_offer=True,
-                                goal_done=False)]
+                                goal=False, goal_done=False)]
     # список звуков по памяти без ``get_sound_info`` - нарушение ``sound_catalog`` (М11 n109): второй ответ модели -
     # встречный вопрос; форма у обоих вызовов одна
     plain = _FormPorts([Answer(Command(speech="Сирену, звонок."), "deepseek"),
                         Answer(Command(ask=Ask(text="Какие тебе интересны?")), "deepseek")])
     _turn(plain, Addressed(N109, VOICE))
     # «играть» - слово группы music (``tools_view.music_asked``, #4152): подложка выступления у такой реплики не закрыта
-    assert plain.forms == [Form(passed=False, voice=False, backing=True, trip_offer=True, goal_done=False)] * 2
+    assert plain.forms == [Form(passed=False, voice=False, backing=True, trip_offer=True, goal=False, goal_done=False)] * 2
 
 
 JOVIALMAN = ("English_Jovialman", "Весельчак", "Джовиалмен", "Джовиалмэн")  # (id, display_name, *алиасы) реестра
@@ -249,7 +249,7 @@ def test_command_form_sees_the_display_name_and_every_alias_of_a_voice_separatel
     snap = Session("personality").snapshot
     registry = (JOVIALMAN, ("Russian_ReliableMan", "Надёжный мужчина"))
     assert command_form(_Turn("t1", 0, text, VOICE, deadline=None), snap, registry) == Form(
-        passed=False, voice=True, backing=False, needs_speech=True, trip_offer=True, goal_done=False)
+        passed=False, voice=True, backing=False, needs_speech=True, trip_offer=True, goal=False, goal_done=False)
 
 
 def test_command_form_keeps_the_voice_closed_when_no_name_of_the_registry_is_said():
@@ -260,7 +260,7 @@ def test_command_form_keeps_the_voice_closed_when_no_name_of_the_registry_is_sai
     form = command_form(_Turn("t1", 0, "Робот, скажи как диктор", VOICE, deadline=None), snap, registry)
     # имени реестра нет — голос закрыт; «скажи» всё равно просьба говорить (#5094)
     assert form == Form(passed=False, voice=False, backing=False, needs_speech=True, trip_offer=True,
-                        goal_done=False)
+                        goal=False, goal_done=False)
 
 
 def test_form_of_a_turn_is_a_pure_function_of_the_turn():
@@ -268,9 +268,9 @@ def test_form_of_a_turn_is_a_pure_function_of_the_turn():
 
     snap = Session("personality").snapshot
     turn = _Turn("t1", 0, N109, VOICE, deadline=None)
-    assert command_form(turn, snap) == Form(passed=False, voice=False, trip_offer=True, goal_done=False)
+    assert command_form(turn, snap) == Form(passed=False, voice=False, trip_offer=True, goal=False, goal_done=False)
     turn.pickup = True
-    assert command_form(turn, snap) == Form(passed=True, voice=False, goal_done=False)
+    assert command_form(turn, snap) == Form(passed=True, voice=False, goal=False, goal_done=False)
 
 
 def test_passed_insisted_after_the_bridge_retry_is_the_mumble_as_before():
