@@ -287,6 +287,9 @@ class Form:
     #: Человек велел ехать, а о вопросе перед поездкой в разговоре уже сказано (``trip_confirm``): спрашивать словами
     #: вместо поездки нельзя (:func:`_check_trip_question`). Не в ``FORM_FIELDS``.
     trip_told: bool = False
+    #: Места, куда человек велел ехать (:func:`_check_places_due`): команда из одного разворота или подъезда к людям - не
+    #: ответ. Пусто - ехать не велели или мест не назвали. Не в ``FORM_FIELDS``.
+    places_due: Tuple[str, ...] = ()
     #: Имена и клички знакомых лиц (порт хода ``people``: тема ``/perception/people/names``, rob_box_project#6159):
     #: поиск или подъезд по имени не из них - нарушение ``VIOLATION_UNKNOWN_PERSON`` (:func:`_check_people`). ``None`` -
     #: имён не знаем: не сверяются. Не в ``FORM_FIELDS``.
@@ -885,6 +888,7 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
         lambda: _check_done_claim(cmd, agent, busy, form),
         lambda: _check_stop_approach(cmd, agent, form),
         lambda: _check_trip_question(cmd, form),
+        lambda: _check_places_due(cmd, form),
         lambda: _check_chain_mixed(cmd),
         lambda: _check_chain_length(cmd),
         lambda: _check_args_without_action(cmd),
@@ -1563,6 +1567,16 @@ def _check_trip_question(cmd: Command, form: Form = Form()) -> None:
         raise _Bad(kn.VIOLATION_TRIP_QUESTION, f"вопрос вместо поездки: {spoken[:60]}", kn.TRIP_ASK_TOOLS)
 
 
+def _check_places_due(cmd: Command, form: Form = Form()) -> None:
+    """Просили провести по местам (``Form.places_due``), а в команде только разворот или подъезд к людям
+    (``knowledge.STOP_MOTION_TOOLS``) - «Повернулся к вам.», и на этом просьба кончалась: после такой команды хода уже нет
+    (сухой стенд 27.12.2026: 4 просьбы об экскурсии из 72). Нарушение ``VIOLATION_PLACES_DUE`` - повтор: весь маршрут -
+    одной командой."""
+    tools = {call.tool for call in cmd.actions} - set(kn.INAUDIBLE_TOOLS)
+    if form.places_due and tools and tools <= set(kn.STOP_MOTION_TOOLS):
+        raise _Bad(kn.VIOLATION_PLACES_DUE, f"только {', '.join(sorted(tools))}", form.places_due)
+
+
 def _check_chain_mixed(cmd: Command) -> None:
     """Знакомство или выступление рядом с длинной вереницей (``action_chain.mixed``, ADR-0165 §4.1): у них свой
     собеседник и своя отмена, шагами вереницы они не бывают. Нарушение ``VIOLATION_CHAIN_MIXED`` - повтор с
@@ -2102,6 +2116,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_SKIPPED_PLACE: kn.SKIPPED_PLACE_HINT,
     kn.VIOLATION_UNASKED_PLACE: kn.UNASKED_PLACE_HINT,
     kn.VIOLATION_TRIP_QUESTION: kn.TRIP_QUESTION_HINT,
+    kn.VIOLATION_PLACES_DUE: kn.PLACES_DUE_HINT,
     kn.VIOLATION_UNKNOWN_PERSON: kn.UNKNOWN_PERSON_HINT,
     kn.VIOLATION_SOUND_ANSWER: "на вопрос звук не отвечает",
     kn.VIOLATION_REPLY_UNSAID: f"человек на остановке ответил тебе и ждёт слов, а {kn.MEMORY_SAVE_TOOL} не слышно:"
