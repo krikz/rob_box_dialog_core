@@ -61,6 +61,7 @@ from ..model import (
     BEATS_PER_BAR, Chord, Form, Grid, Harmony, HistoryKey, Hook, Key, Part, PitchEvent, Section, Track, Transition,
 )
 from ..diversity import fingerprint, last_opener, opening_order, recent_hooks, recent_values, weighted_pick
+from ..instruments import asked_boost
 from ..material import ScoreMaterial
 from ..rtttl import CONTOUR_NOTES, contour
 from ..set_plan import SetPlan, TrackPlan, pick_kick, pick_template, seeded_plan
@@ -862,6 +863,7 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
     spec = form_spec(style, template)
     profile = replace(plan.profile, bpm=plan.song_bpm, root=plan.root(track_no))
     rng = random.Random(seed)
+    boost = asked_boost(lead_synth)
     lead_synth = _lead_timbre(style, plan.family, history, seed, lead_synth)
     stretch = _live_stretch(plan.song_bpm, live_s)
     found = (_from_material(style, spec, plan.material(track_no), materials, profile, lead_synth, melodies or {},
@@ -901,7 +903,7 @@ def compose(plan: SetPlan, track_no: int, *, melodies: Optional[Mapping[str, str
               "fx": lambda: samples.fx_part(fx, style.fx_bars)}  # слой без секций стиля в трек не идёт
     composed = {**drums, "bass": bass_part, "pad": pad_part, "lead": arranged.lead,
                 **{role: make() for role, make in layers.items() if role in style.layer_sections}}
-    parts, track_mix = mix.mix_parts(style, _swung(style, composed, swing_ms, axis["hands"]), form, figure)
+    parts, track_mix = mix.mix_parts(style, _swung(style, composed, swing_ms, axis["hands"]), form, figure, boost)
     prog = harmony.progression_name(arranged.loop)
     chords = sorted((name, tuple((c.degree, c.voicing) for c in cs)) for name, cs in progression.items())
     sha = hashlib.sha256(repr((plan.bpm, key, step, sorted(parts.items()), chords)).encode()).hexdigest()[:8]

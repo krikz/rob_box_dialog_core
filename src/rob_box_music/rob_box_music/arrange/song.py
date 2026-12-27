@@ -28,7 +28,7 @@ from ..model import (
     BEATS_PER_BAR, STEPS_PER_BAR, Form, Grid, Harmony, HistoryKey, Hook, Key, Part, PitchEvent, Track, Transition,
     validate,
 )
-from ..instruments import shifted
+from ..instruments import asked_boost, shifted
 from . import harmony, mix, pad, rhythm, song_meter
 from .song_meter import Count, Span, Verse
 from .song_start import lead_in, led_in, opening
@@ -187,7 +187,8 @@ def song_track(material: SongMaterial, *, seed: int, deck: str = "A", lead_synth
                   for beat, dur, tones in _line_spans(material.pad)]
         tonal["pad"] = _part("pad", synths["pad"], song_meter.accompany(chords, verses, count))
     # песня без «качания» и без клубного LPF-свипа: mix_parts по форме песни (PR-7)
-    parts, track_mix = mix.mix_parts(SONG_STYLE, {**drums, **{r: p for r, p in tonal.items() if p is not None}}, form)
+    parts, track_mix = mix.mix_parts(SONG_STYLE, {**drums, **{r: p for r, p in tonal.items() if p is not None}}, form,
+                                     lead_boost_db=asked_boost(lead_synth))
     form = replace(form, sections=tuple(replace(s, roles=frozenset(s.roles & set(parts))) for s in form.sections))
     key = Key(material.root, material.mode)
     hook = Hook(tuple(_events(material.lead, 0.0)), math.ceil(material.beats / BEATS_PER_BAR), material.melody_id)
@@ -374,7 +375,7 @@ def score_song(material: ScoreMaterial, *, seed: int, deck: str = "A", reference
              for role, events in lines.items()}
     found["lead"] = _voiced_lead(found["lead"], lead_synth, lead_shift)
     tonal = {role: part for role, part in found.items() if part is not None}
-    parts, track_mix = mix.mix_parts(SONG_STYLE, {**drums, **tonal}, form)
+    parts, track_mix = mix.mix_parts(SONG_STYLE, {**drums, **tonal}, form, lead_boost_db=asked_boost(lead_synth))
     form = replace(form, sections=tuple(replace(s, roles=frozenset(s.roles & set(parts))) for s in form.sections))
     hook = Hook(tuple(tonal["lead"].pitches), form.bars_total, material.material_id)
     sha = hashlib.sha256(repr((material.material_id, bpm, key, sorted(parts.items()))).encode()).hexdigest()[:8]

@@ -372,10 +372,16 @@ def _ducked(style: kn.Style, form: Form, roles: Sequence[str], figure: Optional[
     return frozenset(r for r in style.duck_roles if r in roles and not (r == "pad" and figure and not figure.ducked))
 
 
+def _louder(role: str, part: Part, db: float) -> Part:
+    """Партия на ``db`` громче, но не выше :func:`_cap`."""
+    return replace(part, level_db=round(min(part.level_db + db, _cap(role, part)), 2))
+
+
 def mix_parts(style: kn.Style, parts: Mapping[str, Part], form: Form,
-              pad_figure: Optional[str] = None) -> Tuple[Dict[str, Part], Mix]:
+              pad_figure: Optional[str] = None, lead_boost_db: float = 0.0) -> Tuple[Dict[str, Part], Mix]:
     """Партии с уровнями ролей и ``Mix`` трека: уровни, ширина ролей, сайдчейн и свип по видам секций формы,
     рисунок пэда ``pad_figure`` (``knowledge.PAD_FIGURES``) и A9-модель трека (если есть бочка и бас).
+    ``lead_boost_db`` — прибавка лиду: заказанный инструмент впереди (``knowledge.ASKED_LEAD_BOOST_DB``).
 
     Песня (``form.song``, PR-11) — без клубного вида: ни сайдчейна, ни LPF-свипа, ни A9-модели; энергия куплетов
     (``SONG_VERSES``) — только состав ролей. ``trim`` у песни — дефолт 0: она играет вне сета (``Program.master``
@@ -383,6 +389,8 @@ def mix_parts(style: kn.Style, parts: Mapping[str, Part], form: Form,
     figure = kn.PAD_FIGURES[pad_figure] if pad_figure else None
     offset = figure.level_offset_db if figure else 0.0
     leveled = {role: replace(part, level_db=_level(style, role, part, pad_figure)) for role, part in parts.items()}
+    if lead_boost_db and "lead" in leveled:
+        leveled["lead"] = _louder("lead", leveled["lead"], lead_boost_db)
     ducked = _ducked(style, form, list(leveled), figure)
     looks = [look(style, sec.energy) for sec in form.sections]
     duck = tuple(Duck(v.duck_depth, kick_steps(v.kick)) for v in looks)
