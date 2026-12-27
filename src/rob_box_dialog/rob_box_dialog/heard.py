@@ -4,9 +4,10 @@ STT искажает ключевые слова команд: «Робот, в�
 модель приняла фразу за реплику, стопа не было, музыка играла дальше. :func:`repair` заменяет НАЧАЛО команды (первые
 слова после вейка), если оно ровно совпадает с известным искажением из таблицы
 :data:`rob_box_dialog.knowledge.HEARD_FIXES`: формы только из живых логов, слова целиком (нижний регистр, ё → е,
-знаки между словами не в счёт). В любом месте команды чинятся только несуществующие слова
-(:data:`~rob_box_dialog.knowledge.HEARD_WORDS`: «семерой» → «химерой»). Угадывания нет: слова не из таблиц и искажение
-не в начале команды остаются как есть, похожее слово не подбирается.
+знаки между словами не в счёт). В любом месте команды чинятся несуществующие слова
+(:data:`~rob_box_dialog.knowledge.HEARD_WORDS`: «семерой» → «химерой») и «говорю» перед словом о том, как говорить
+(:data:`~rob_box_dialog.knowledge.HEARD_SPEAK`: «говорю нормально» → «говори нормально»). Угадывания нет: слова не из
+таблиц и искажение не в начале команды остаются как есть, похожее слово не подбирается.
 
 Шаг C2 (#4017): когда реплика — ясный стоп Tier-1, а другие гипотезы STT (``alternatives``) расходятся со
 стоп-смыслом распознанного текста (один вариант — ясный стоп, другой — нет), код **не** исполняет стоп и не
@@ -28,7 +29,19 @@ import re
 from dataclasses import dataclass
 from typing import Optional, Sequence, Tuple
 
-from rob_box_dialog.knowledge import HEARD_FIXES, HEARD_WORDS
+from rob_box_dialog.knowledge import (
+    HEARD_FIXES,
+    HEARD_SPEAK,
+    HEARD_SPEAK_GAP,
+    HEARD_SPEAK_HOW,
+    HEARD_SPEAK_TOLD,
+    HEARD_WORDS,
+    PROSODY_NORMAL_STEMS,
+    VOICE_ENGINE_STEMS,
+    VOICE_NOUN_STEM,
+    VOICE_STEP_STEMS,
+    VOLUME_STEMS,
+)
 from rob_box_dialog.words import STOP_CLEAR, stop_verdict
 
 #: Метка строки лога хода о починке (что было → что стало): корпус искажений и живая проверка.
@@ -41,6 +54,9 @@ STOP_REASK_KINDS: Tuple[str, ...] = ("stop_all", "stop_speech", "silence")
 _TOKEN = re.compile(r"[\w-]+")
 #: Длинные искажения раньше коротких: общее начало не съедает более полное совпадение.
 _FIXES = tuple(sorted(HEARD_FIXES.items(), key=lambda item: -len(item[0])))
+#: Начала слов о том, КАК говорить: после них «говорю» — это «говори» (:func:`_asks_to_speak`).
+_HOW: Tuple[str, ...] = (*HEARD_SPEAK_HOW, *HEARD_WORDS, VOICE_NOUN_STEM, *PROSODY_NORMAL_STEMS, *VOICE_STEP_STEMS,
+                         *VOICE_ENGINE_STEMS, *VOLUME_STEMS["louder"], *VOLUME_STEMS["quieter"])
 
 
 @dataclass(frozen=True)
@@ -53,8 +69,8 @@ class Repaired:
 
 def repair(text: str) -> Repaired:
     """Начало команды — известное искажение STT (:data:`~rob_box_dialog.knowledge.HEARD_FIXES`) → что сказано; слово,
-    которого не бывает (:data:`~rob_box_dialog.knowledge.HEARD_WORDS`), — где бы ни стояло. Не совпало — текст как
-    есть."""
+    которого не бывает (:data:`~rob_box_dialog.knowledge.HEARD_WORDS`), и «говорю» вместо «говори»
+    (:func:`_asks_to_speak`) — где бы ни стояли. Не совпало — текст как есть."""
     source = text or ""
     spans = tuple(_TOKEN.finditer(source))
     words = tuple(span.group(0).lower().replace("ё", "е") for span in spans)
@@ -64,12 +80,22 @@ def repair(text: str) -> Repaired:
             changes.append((spans[0].start(), spans[len(heard) - 1].end(), said))
             break
     taken = changes[0][1] if changes else 0
-    changes += [(*span.span(), HEARD_WORDS[word]) for span, word in zip(spans, words)
-                if word in HEARD_WORDS and span.start() >= taken]
+    changes += [(*span.span(), HEARD_WORDS.get(word, HEARD_SPEAK[1]))
+                for at, (span, word) in enumerate(zip(spans, words))
+                if span.start() >= taken and (word in HEARD_WORDS or _asks_to_speak(words, at))]
     fixes = tuple(f"«{source[start:end]}» → «{said}»" for start, end, said in changes)
     for start, end, said in reversed(changes):
         source = source[:start] + said + source[end:]
     return Repaired(source, fixes)
+
+
+def _asks_to_speak(words: Sequence[str], at: int) -> bool:
+    """На месте ``at`` стоит «говорю», а дальше сказано, как говорить («говорю чуть медленнее», «говорю голосом …»):
+    это просьба «говори», недослышанная распознавателем. «Я говорю медленнее» — рассказ."""
+    if words[at] != HEARD_SPEAK[0] or (at and words[at - 1] in HEARD_SPEAK_TOLD):
+        return False
+    how = next((word for word in words[at + 1:] if word not in HEARD_SPEAK_GAP), "")
+    return how.startswith(_HOW)
 
 
 def is_clear_stop(text: str, wake_words: Optional[Sequence[str]] = None) -> bool:
