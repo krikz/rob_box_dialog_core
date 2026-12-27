@@ -109,7 +109,8 @@ def test_action_classes_follow_adr_5_1():
     assert kn.PERFORM_BACKING_START_S == kn.MUSIC_START_WAIT_S == 6.0  # подложка ждёт старт, как раньше
     assert kn.ACTION_CLASSES["action.local"].timeout_s == 3.0
     assert (kn.ACTION_CLASSES["query"].timeout_s, kn.ACTION_CLASSES["query"].interruptible) == (15.0, True)
-    assert web_search.DDGS_TIMEOUT_S + web_search.DEEPSEEK_TIMEOUT_S <= kn.ACTION_CLASSES["query"].timeout_s - 1
+    for waits in (web_search.DDGS_TIMEOUT_S + web_search.DEEPSEEK_TIMEOUT_S, 2 * web_search.LIVE_TIMEOUT_S):
+        assert waits <= kn.ACTION_CLASSES["query"].timeout_s - 1
     assert kn.ACTION_CLASSES["action.speak_aloud"].agents == ("operator", "telegram")
     assert motion.phrases["pending"] == "motion.started"
     assert set(kn.SINGLE_ACTION_CLASSES) <= set(kn.ACTION_CLASSES)

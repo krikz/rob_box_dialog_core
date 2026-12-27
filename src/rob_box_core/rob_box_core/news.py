@@ -10,7 +10,6 @@ from __future__ import annotations
 import html
 import re
 from datetime import datetime, timedelta
-from email.utils import parsedate_to_datetime
 from typing import Callable, Dict, FrozenSet, List, NamedTuple, Optional, Tuple
 from xml.etree import ElementTree
 
@@ -65,6 +64,8 @@ def asked(query: str) -> Optional[Feed]:
 
 def rows(feed: Feed, fetch: Fetch, now: datetime, count: int) -> List[Dict[str, str]]:
     """Свежее из ленты строками выдачи поиска: сводка, если есть, и дальше по времени. Свежего нет — ``ValueError``."""
+    from email.utils import parsedate_to_datetime  # тянет socket, а узнать вопрос (``asked``) можно и без сети
+
     found = []
     for item in ElementTree.fromstring(fetch(feed.url)).iter("item"):
         title, when = _text(item, "title"), parsedate_to_datetime(_text(item, "pubDate"))
