@@ -4967,6 +4967,10 @@ CHAIN_PLAN_BY = "model"
 #: (``command._check_stop_brief``), а рядом с поездкой это два действия движения в одной команде
 #: (``single_action_class``).
 CHAIN_TRIP_TOOLS: Tuple[str, ...] = tuple(tool for tool in MOTION_TOOLS if tool not in FOLLOW_TOOLS)
+#: Поездка в одно место - вереница из одного шага (``action_chain.lone``). Слово владельца 27.12.2026 (Telegram,
+#: 06:05Z) на вопрос «едет в одно место - молчит почти минуту; пусть говорит по дороге, как на маршруте?» - «да»: слова
+#: по дороге, «подожди» и «поехали» - те же, что на маршруте. Итог говорит фраза тула («Приехал на точку столовая.»).
+LONE_TRIP_TOOLS: Tuple[str, ...] = tuple(tool for tool in LATE_SPOKEN_TOOLS if tool not in FOLLOW_TOOLS)
 
 
 @dataclass(frozen=True)

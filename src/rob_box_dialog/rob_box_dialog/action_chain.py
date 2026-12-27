@@ -67,7 +67,8 @@ class StepOutcome:
     на ``cancelled{stale_epoch}``, и фраза владельца о нём («Остановился.») - о подмене, а не о шаге. ``said`` - шаг
     сделан и на остановке прозвучали слова: реплика (``ToolCall.say``, rob_box_project#5756) или слова хода по приезде
     (``ToolCall.then``): человек слышал, что робот приехал и что он там сказал, - итог такой шаг сделанным не
-    перечисляет. ``preempted`` - поездку вытеснила другая (``knowledge.NAV_PREEMPTED``): о ней скажет та."""
+    перечисляет. ``preempted`` - поездку вытеснила другая (``knowledge.NAV_PREEMPTED``): о ней скажет та. ``result`` -
+    сам исход исполнителя (``respond.ActionResult``): у поездки в одно место итог - фраза тула (``turn.lone_result``)."""
 
     step: Step
     status: str
@@ -75,6 +76,7 @@ class StepOutcome:
     cut: bool = False
     said: bool = False
     preempted: bool = False
+    result: Any = None
 
 
 def _trips(steps: Sequence[Step]) -> int:
@@ -254,6 +256,12 @@ def speaks_at_stops(chain: Chain) -> bool:
     исхода. Такая команда идёт вереницей и из одного шага: «едь на базу и когда приедешь, скажи бугагашеньки» -
     поездка и слова по приезде, а не поездка с обещанием «Еду к точке …» и потерянными словами."""
     return any(step.call.say or step.call.then for step in chain.steps)
+
+
+def lone(chain: Chain) -> bool:
+    """Поездка в одно место (``knowledge.LONE_TRIP_TOOLS``), без слов и поручения по приезде: вереница из одного шага
+    у голосового агента (``turn.goes_by_steps``), у остальных - обычный вызов тула."""
+    return len(chain.steps) == 1 and chain.steps[0].call.tool in kn.LONE_TRIP_TOOLS and not speaks_at_stops(chain)
 
 
 def _worth_steps(chain: Chain) -> bool:
@@ -480,6 +488,7 @@ __all__ = [
     "code_plan",
     "describe",
     "expected_s",
+    "lone",
     "mixed",
     "over_limit",
     "past_term",

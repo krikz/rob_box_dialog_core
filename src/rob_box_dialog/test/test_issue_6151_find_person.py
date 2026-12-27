@@ -24,8 +24,9 @@ from rob_box_dialog.owners import OWNERS, owner_of
 from rob_box_dialog.respond import ActionResult, phrase_from_result, phrase_key
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog.tools_view import available_tools, find_named, motion_named
-from rob_box_dialog.turn import trip_view
-from test_issue_5632_long_trips import SNAP, WINDOW_S, Ports, Trips, _answer, _engine, _settled, _texts
+from rob_box_dialog.turn import settle, trip_view
+from test_issue_5632_long_trips import (SNAP, WINDOW_S, Ports, Trips, _answer, _engine, _on_the_way, _settled,
+                                        _texts)
 
 FIND = kn.FIND_TOOL
 MAXIM = ToolCall(FIND, {kn.APPROACH_NAME_FIELD: "Максим"})
@@ -266,11 +267,12 @@ def test_find_maxim_promises_at_once_and_says_the_end_when_it_happens(search_vis
         ports = Ports([_answer(MAXIM)], {FIND: ("rejected", NOT_FOUND)}, held=(FIND,))
         engine = _engine(ports)
         await engine.run(Addressed("Робот, найди Максима", VOICE))
-        closed_with = _texts(ports)
+        await _on_the_way(ports)
+        promised = _texts(ports)
         ports.trips.release()
-        await _settled(ports.trips)
-        return ports, closed_with
+        await settle(engine)
+        return ports, promised
 
-    ports, closed_with = asyncio.run(scenario())
-    assert closed_with == ["Ищу: Максим."]
+    ports, promised = asyncio.run(scenario())
+    assert promised == ["Ищу: Максим."]
     assert _texts(ports) == ["Ищу: Максим.", "Не нашёл: Максим. Последний раз видел вчера в 23:33 у точки холл."]

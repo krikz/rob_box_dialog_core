@@ -21,8 +21,9 @@ from rob_box_dialog.execute import ActionRequest
 from rob_box_dialog.owners import TOOL_OWNERS
 from rob_box_dialog.session import SceneFrame, Session, SessionSnapshot
 from rob_box_dialog.tools_view import available_tools
-from rob_box_dialog.turn import Answer, TurnEngine, trip_left, trip_view, trips_in_flight
-from test_issue_5632_long_trips import CANCELED, POINT, SNAP, TRIP, WINDOW_S, Ports, Trips, _answer, _settled, _texts
+from rob_box_dialog.turn import Answer, TurnEngine, settle, trip_left, trip_view, trips_in_flight
+from test_issue_5632_long_trips import (CANCELED, POINT, SNAP, TRIP, WINDOW_S, Ports, Trips, _answer, _on_the_way,
+                                        _settled, _texts)
 
 OWNERS = tuple(TOOL_OWNERS)
 STOP = ToolCall(kn.STOP_TOOL, {})
@@ -416,15 +417,16 @@ def _engine(ports):
                                  new_id=lambda: next(ids)))
 
 
-def test_wait_said_on_the_way_reaches_the_model_with_the_stop_tool_and_the_trip():
-    """«Робот, подожди» посреди пути: модель видит стоп поездки и раздел ``trip``, зовёт стоп - робот стоит."""
+def test_brake_said_on_the_way_reaches_the_model_with_the_stop_tool_and_the_trip():
+    """«Робот, тормози» посреди пути: модель видит стоп поездки и раздел ``trip``, зовёт стоп - робот стоит."""
 
     async def scenario():
         ports = DrivingPorts([_answer(TRIP), _answer(STOP)])
         engine = _engine(ports)
         await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
-        await engine.run(Addressed("Робот, подожди", VOICE))
-        await _settled(ports.trips)
+        await _on_the_way(ports)
+        await engine.run(Addressed("Робот, тормози", VOICE))
+        await settle(engine)
         return ports
 
     ports = asyncio.run(scenario())
@@ -434,7 +436,7 @@ def test_wait_said_on_the_way_reaches_the_model_with_the_stop_tool_and_the_trip(
     assert f'<trip>{{"driving":true,"to":"{POINT}"}}</trip>' in context
     assert ports.order == ["navigate_to_waypoint", kn.STOP_TOOL]
     assert ports.trips.executor.trips() == ()
-    assert _texts(ports) == [f"Еду к точке {POINT}.", "Останавливаюсь."], "о стопе говорит стоп, упрёка следом нет"
+    assert _texts(ports) == [f"Еду к точке {POINT}.", "Остановился."], "о стопе говорит вереница, упрёка следом нет"
     assert ports.trips.late == []
 
 
@@ -446,9 +448,10 @@ def test_how_far_asked_on_the_way_is_answered_from_the_way_left():
         ports.trip_left = lambda: 14.2
         engine = _engine(ports)
         await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await _on_the_way(ports)
         await engine.run(Addressed("Робот, далеко ещё?", VOICE))
         ports.trips.release()
-        await _settled(ports.trips)
+        await settle(engine)
         return ports
 
     ports = asyncio.run(scenario())
@@ -462,8 +465,9 @@ def test_after_arrival_the_next_turn_is_at_rest_again():
         ports = DrivingPorts([_answer(TRIP), Answer(Command(speech="Двенадцать часов."), "stub")])
         engine = _engine(ports)
         await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await _on_the_way(ports)
         ports.trips.release()
-        await _settled(ports.trips)
+        await settle(engine)
         await engine.run(Addressed("Робот, подожди, сколько времени?", VOICE))
         return ports
 
@@ -488,7 +492,8 @@ def test_host_without_the_port_keeps_the_slice_by_words_as_before():
         ports = Recording([_answer(TRIP), Answer(Command(speech="Жду."), "stub")])
         engine = _engine(ports)
         await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
-        await engine.run(Addressed("Робот, подожди", VOICE))
+        await _on_the_way(ports)
+        await engine.run(Addressed("Робот, а кто там?", VOICE))
         ports.trips.release()
         return ports
 

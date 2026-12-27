@@ -341,24 +341,32 @@ def _texts(ports):
     return [text for text, _ in ports.said]
 
 
+async def _on_the_way(ports):
+    """Робот в пути: поездка ушла тулу, и её окно старта прошло. Ход к этому времени закрыт - поездку в одно место ведёт
+    вереница (``turn.goes_by_steps``)."""
+    await ports.trips.reached.wait()
+    await asyncio.sleep(WINDOW_S * 3)
+
+
 def test_go_to_a_far_point_says_going_at_once_and_arrived_on_arrival():
-    """«Поезжай в аудиторию 212»: через окно старта - «Еду к точке …», ход закрыт; по приезде - «Приехал на точку …»."""
+    """«Поезжай в аудиторию 212»: ход закрыт сразу, через окно старта - «Еду к точке …», по приезде - «Приехал на точку …»."""
 
     async def scenario():
         ports = Ports([_answer(TRIP)])
         engine = _engine(ports)
         agg = await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
-        closed_with = list(ports.said)
+        await _on_the_way(ports)
+        promised = list(ports.said)
         ports.trips.release()
-        await _settled(ports.trips)
-        return ports, agg, closed_with
+        await settle(engine)
+        return ports, agg, promised
 
-    ports, agg, closed_with = asyncio.run(scenario())
-    [(promise, emotion)] = closed_with
-    assert promise == f"Еду к точке {POINT}." and emotion != "sad", "ход закрыт обещанием, без грусти"
-    assert (agg.stage, agg.status) == ("done", "finished") and agg.latency_ms < 2000
+    ports, agg, promised = asyncio.run(scenario())
+    [(promise, emotion)] = promised
+    assert promise == f"Еду к точке {POINT}." and emotion != "sad", "обещание, без грусти"
+    assert (agg.stage, agg.reason) == ("done", "chain") and agg.latency_ms < 2000
     assert _texts(ports) == [f"Еду к точке {POINT}.", f"Приехал на точку {POINT}."]
-    assert ports.modes == [True]
+    assert ports.modes == [False] and ports.trips.late == [], "итог поездки взяла вереница"
 
 
 def test_robot_answers_while_it_drives():
@@ -368,10 +376,11 @@ def test_robot_answers_while_it_drives():
         ports = Ports([_answer(TRIP), Answer(Command(speech="Двенадцать часов."), "stub")])
         engine = _engine(ports)
         await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await _on_the_way(ports)
         await engine.run(Addressed("Робот, сколько времени?", VOICE))
         mid = _texts(ports)
         ports.trips.release()
-        await _settled(ports.trips)
+        await settle(engine)
         return ports, mid
 
     ports, mid = asyncio.run(scenario())
@@ -386,14 +395,15 @@ def test_stop_on_the_way_is_not_followed_by_did_not_reach():
         ports = Ports([_answer(TRIP)])
         engine = _engine(ports)
         await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await _on_the_way(ports)
         await engine.run(Addressed("Робот, стой", VOICE))
-        await asyncio.sleep(0.05)
+        await settle(engine)
         return ports
 
     ports = asyncio.run(scenario())
     assert "stop_motion" in ports.intents
     assert ports.trips.late == [], "исход прошлой эпохи до фразы не дошёл"
-    assert not any("Не доехал" in text or "Приехал" in text for text in _texts(ports))
+    assert _texts(ports)[-1] == "Остановился." and not any("оехал" in text for text in _texts(ports))
 
 
 def test_outcome_that_failed_late_is_said_sadly_and_a_preempted_one_is_not_said():
@@ -401,15 +411,16 @@ def test_outcome_that_failed_late_is_said_sadly_and_a_preempted_one_is_not_said(
         ports = Ports([_answer(TRIP)], {"navigate_to_waypoint": outcome})
         engine = _engine(ports)
         await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await _on_the_way(ports)
         ports.trips.release()
-        await _settled(ports.trips)
+        await settle(engine)
         return ports
 
     aborted = {"outcome": "aborted", "reason": "aborted", "target": POINT}
     failed = asyncio.run(scenario(("rejected", aborted)))
     assert failed.said[-1] == (f"Не доехал до точки {POINT}: навигация прервалась.", "sad")
     preempted = asyncio.run(scenario(("rejected", PREEMPTED)))
-    assert _texts(preempted) == [f"Еду к точке {POINT}."] and [r.reason for r in preempted.trips.late] == ["preempted"]
+    assert _texts(preempted) == [f"Еду к точке {POINT}."]
 
 
 def test_filler_is_not_said_while_the_turn_waits_for_the_start_window(monkeypatch):
@@ -419,6 +430,7 @@ def test_filler_is_not_said_while_the_turn_waits_for_the_start_window(monkeypatc
     async def scenario(call, held):
         ports = Ports([_answer(call)], held=held)
         await _engine(ports).run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await _on_the_way(ports)
         ports.trips.release()
         return ports
 
