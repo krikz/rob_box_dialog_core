@@ -125,6 +125,22 @@ def test_the_continuation_may_pass_when_the_request_asked_to_tell():
     assert said(ports)[-1] == GOODBYE
 
 
+@pytest.mark.parametrize("heard, refused", [
+    ("Робот, объедь столовую и аудиторию сто один, в каждой спроси у людей, как дела", True),
+    ("Робот, объедь столовую и аудиторию сто один, спроси у людей, как дела, и вернись", False),
+    ("Робот, съезди в столовую, спроси у людей, как дела, и проведи их по этажу", False),
+])
+def test_the_continuation_goes_only_where_the_request_named_the_places(heard, refused):
+    """Сухой стенд 27.12.2026: объехал оба места, спросил - и сам поехал в холл «отчитаться». Места просьба перечислила
+    сама - продолжение едет только в них; зовут и дальше («вернись», «по этажу») - едет."""
+    ports = Checked([route(trip("столовая", TELL), trip("аудитория 101", TELL)), words("Как дела?"), words("Как дела?"),
+                     route(trip("холл", BYE)), words(GOODBYE)])
+    ports.waypoints = lambda: ("столовая", "аудитория 101", "холл")
+    run_turns(ports, (heard, VOICE))
+    assert ports.judged[3] == ([kn.VIOLATION_UNASKED_PLACE] if refused else [])
+    assert ("холл" in went(ports)) is not refused
+
+
 # -- продолжения нет -------------------------------------------------------------------------------------------------
 
 

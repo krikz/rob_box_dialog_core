@@ -7,57 +7,15 @@
 
 from __future__ import annotations
 
-from typing import Dict, FrozenSet, Iterable, Optional, Sequence, Tuple
+from typing import Dict, FrozenSet, Iterable, Tuple
 
-from rob_box_dialog.plan.repeats import NUMERAL_GENITIVE, NUMERAL_ORDINAL, NUMERAL_WORDS
+from rob_box_dialog.spoken_numbers import with_digits
 from rob_box_dialog.waypoint_names import same_word, tokens
 
-#: Числа словом; сотни - начало номеров комнат: «двести восьмая».
-CARDINALS: Dict[str, int] = {
-    **NUMERAL_GENITIVE, **NUMERAL_WORDS,
-    "двести": 200, "триста": 300, "четыреста": 400, "пятьсот": 500, "шестьсот": 600, "семьсот": 700, "восемьсот": 800,
-    "девятьсот": 900,
-}
-#: Порядковые - по основе и окончанию: «перв|ую», «восьм|ой», «трет|ью».
-ORDINAL_STEMS: Dict[str, int] = {word[:-2]: value for word, value in NUMERAL_ORDINAL.items()}
-ORDINAL_ENDINGS: FrozenSet[str] = frozenset((
-    "ый", "ий", "ой", "ая", "ое", "ую", "ым", "ом", "ые", "ых", "ого", "ому", "ыми",
-    "ья", "ье", "ью", "ьей", "ьем", "ьим", "ьего", "ьему"))
-
-
-def _value(word: str) -> Tuple[Optional[int], bool]:
-    """Число словом и кончается ли на нём номер: порядковое («первую») всегда последнее. Не число - ``(None, True)``."""
-    if word in CARDINALS:
-        return CARDINALS[word], False
-    for cut in range(2, 5):
-        if word[-cut:] in ORDINAL_ENDINGS and word[:-cut] in ORDINAL_STEMS:
-            return ORDINAL_STEMS[word[:-cut]], True
-    return None, True
-
-
-def _number_at(words: Sequence[str], start: int) -> Tuple[int, int]:
-    """Номер со слова ``start`` и сколько слов он занял: «сто первую» - 101 и два. После сотен идёт меньше сотни, после
-    десятков - единица: «сто один двести два» - два номера. Не число - ``(0, 0)``."""
-    total, used, room = 0, 0, 1000
-    for word in words[start:]:
-        value, last = _value(word)
-        if value is None or value >= room or (used and not value):
-            break
-        total, used = total + value, used + 1
-        room = 100 if value >= 100 else 10 if value >= 20 else 0
-        if last:
-            break
-    return total, used
-
-
-def with_digits(words: Sequence[str]) -> Tuple[str, ...]:
-    """Те же слова, а числа - цифрами: «аудиторию сто первую» - «аудиторию», «101»."""
-    out, at = [], 0
-    while at < len(words):
-        number, used = _number_at(words, at)
-        out.append(str(number) if used else words[at])
-        at += used or 1
-    return tuple(out)
+#: С этими словами просьба зовёт и туда, где места не назвала: «…и вернись», «…и доложи начальнику».
+BEYOND: FrozenSet[str] = frozenset((
+    "вернись", "вернитесь", "возвращайся", "возвращайтесь", "обратно", "назад", "домой", "доложи", "доложите",
+    "отчитайся", "передай", "передайте", "сообщи", "сообщите"))
 
 
 def named_places(text: str, places: Iterable[str]) -> Tuple[str, ...]:
@@ -71,6 +29,13 @@ def named_places(text: str, places: Iterable[str]) -> Tuple[str, ...]:
                  if not any(set(names[place]) < set(names[other]) for other in named))
 
 
+def listed_places(text: str, places: Iterable[str]) -> Tuple[str, ...]:
+    """Места, которые просьба перечислила сама («объедь столовую и аудиторию сто один»): ехать - только в них. Место одно
+    («встреть гостей в холле и проведи по этажу») или зовут и туда, где места не назвали (:data:`BEYOND`), - ``()``."""
+    named = named_places(text, places)
+    return named if len(named) > 1 and not BEYOND & set(tokens(text)) else ()
+
+
 def _named(words: Tuple[str, ...], said: Tuple[str, ...], names: Dict[str, Tuple[str, ...]]) -> bool:
     """Названо ли имя ``words`` в сказанном: целиком или одним номером, который есть только у него."""
     if all(any(same_word(heard, word) for heard in said) for word in words):
@@ -79,4 +44,4 @@ def _named(words: Tuple[str, ...], said: Tuple[str, ...], names: Dict[str, Tuple
     return bool(numbers) and numbers <= set(said) and sum(numbers <= set(other) for other in names.values()) == 1
 
 
-__all__ = ["named_places", "with_digits"]
+__all__ = ["listed_places", "named_places"]

@@ -103,7 +103,9 @@ from rob_box_dialog import memory
 from rob_box_dialog import pickup_parties
 from rob_box_dialog import siren_ask
 from rob_box_dialog import speech_show
+from rob_box_dialog.place_words import listed_places
 from rob_box_dialog.route_words import says_it_skips, says_it_stays, told_not_to_go, told_to_skip
+from rob_box_dialog.spoken_numbers import counts
 from rob_box_dialog.voice_warmth import no_warm_voices
 from rob_box_dialog import state_claim
 from rob_box_dialog import stop_move
@@ -609,7 +611,7 @@ def may_pass(turn: "_Turn") -> bool:
 
 def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), sing: str = "",
                  waypoints: Optional[Tuple[str, ...]] = None, people: Optional[Tuple[str, ...]] = None,
-                 goal_open: bool = False) -> Form:
+                 goal_open: bool = False, elsewhere: str = kn.VIOLATION_UNKNOWN_WAYPOINT) -> Form:
     """Форма команды хода (ADR-0148 п.2): ``passed`` — только при подхвате бэклога и в ходе остановки маршрута
     (:func:`may_pass`; адресованную реплику
     молчанием не закрыть: схема его не содержит, валидатор моста шлёт нарушение); голос реплики — только когда человек
@@ -628,16 +630,18 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     (``knowledge.STOP_TRUE_CLAIMS``).
     ``abilities`` — реплика спрашивает, что робот умеет (``tools_view.abilities_asked``, #5538): рассказ об умениях
     гарды обещаний не судят. ``trip_offer`` — ход может предложить поездку вне среза (:func:`trips_offered`, #6159).
-    ``waypoints`` — имена точек активной карты (:func:`known_waypoints`): поездка к точке не из них - нарушение.
+    ``waypoints`` — имена точек, куда ход может поехать (:func:`trip_places`: вся карта, места маршрута, места
+    просьбы): поездка к точке не из них - нарушение ``elsewhere``.
     ``people`` — имена и клички знакомых лиц (:func:`known_people`): поиск человека не по ним - нарушение.
-    ``goal`` — цель маршрута (rob_box_project#6270): не в ходе на остановке; ``goal_done`` — сделанное по цели:
-    только пока идёт вереница с целью (``goal_open``, :func:`goal_running`).
+    ``goal`` — цель маршрута (rob_box_project#6270): человек назвал число (:func:`goal_counts`) или цель уже идёт, и это
+    не ход на остановке; ``goal_done`` — сделанное по цели: только пока идёт вереница с целью (``goal_open``,
+    :func:`goal_running`).
     ``text`` — реплика для выбора семьи пения (:func:`sung_words`): семья, чьего тула у продукта нет, не выбирается.
     ``trips`` — у агента есть поездки: без них нет ни цели маршрута, ни поручений по приезде.
     Имена — только голосов звучащего провайдера (``grammar.own_voices``): голос реплики модель берёт из его каталога, а
     имя голоса другого провайдера («Антон» — и голос Яндекса, и человек) форму не открывает."""
     names = tuple(name for entry in own_voices(voices) for name in entry if name)
-    trips = not own_tools(snapshot).isdisjoint(kn.TRIP_ASK_TOOLS)
+    trips, asked = not own_tools(snapshot).isdisjoint(kn.TRIP_ASK_TOOLS), goal_counts(turn)
     words = speech_asked(turn.text) or bool(turn.part_note) and only_words(turn.text)
     return Form(
         passed=may_pass(turn),
@@ -652,11 +656,20 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
         text=sung_words(turn.text, sing, snapshot),
         trip_offer=trips_offered(turn, snapshot),
         waypoints=waypoints,
+        elsewhere=elsewhere,
         people=people,
-        goal=trips and turn.source not in kn.STOP_SOURCES,
+        goal=trips and turn.source not in kn.STOP_SOURCES and (goal_open or bool(asked)),
+        goal_counts=None if goal_open or not asked else asked,
         goal_done=goal_open,
         trips=trips,
     )
+
+
+def goal_counts(turn: "_Turn") -> FrozenSet[int]:
+    """Числа, что человек назвал в просьбе хода (``spoken_numbers.counts`` по :func:`slice_text`) и что годятся целью
+    маршрута. Живая модель на сухом стенде 27.12.2026: на «предложи людям газету» цель «раздать 3» (5, 6) она ставила в
+    8 просьбах из 10 - маршрут кончался «Раздано 0 из 3.», а ход «куда ещё» вёз в места, о которых не просили."""
+    return frozenset(count for count in counts(slice_text(turn)) if 1 <= count <= kn.GOAL_TARGET_MAX)
 
 
 def own_tools(snapshot: SessionSnapshot) -> FrozenSet[str]:
@@ -1268,8 +1281,9 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     собирает сама, исполняет код (:func:`order_by_code`)."""
     if await handled_by_code(engine, turn, snap):
         return
-    form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap),
-                        trip_places(engine, turn), known_people(engine._ports), goal_running(engine))
+    places, elsewhere = trip_places(engine, turn)
+    form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap), places,
+                        known_people(engine._ports), goal_running(engine), elsewhere)
     over = " поверх играющего" if form.sing_over else ""
     kinds = "" if form.backing else " подложка=песня,рэп"  # сказка, анекдот, стих - без бита, музыку не просили
     tools = list(form.closed_tools()) or "-"
@@ -3606,12 +3620,15 @@ def amends_route(engine: "TurnEngine", turn: _Turn) -> bool:
             and kn.TRIP_OFFER_TOOL in asked_trip_tools(turn.text, moving=True))
 
 
-def trip_places(engine: "TurnEngine", turn: _Turn) -> Optional[Tuple[str, ...]]:
-    """Куда ход может поехать (``Form.waypoints``): точки карты, а ответ на остановке без имени робота - только места,
-    что у маршрута впереди: фраза могла быть и не роботу, новое место называют, позвав его."""
-    if turn.source != kn.STOP_REPLY_SOURCE:
-        return known_waypoints(engine._ports)
-    return tuple(place for chain_run in routes(engine) for place in chain_run.ahead)
+def trip_places(engine: "TurnEngine", turn: _Turn) -> Tuple[Optional[Tuple[str, ...]], str]:
+    """Куда ход может поехать (``Form.waypoints``) и чем нарушение назвать другое место (``Form.elsewhere``): точки карты.
+    Ответ на остановке без имени робота - только места, что у маршрута впереди: фраза могла быть и не роботу, новое место
+    называют, позвав его. Продолжение просьбы, что места перечислила сама, - только в них."""
+    known = known_waypoints(engine._ports)
+    if turn.source == kn.STOP_REPLY_SOURCE:
+        return tuple(place for chain_run in routes(engine) for place in chain_run.ahead), kn.VIOLATION_OFF_ROUTE
+    listed = listed_places(turn.task_text, known or ()) if turn.source == kn.REQUEST_SOURCE else ()
+    return (listed, kn.VIOLATION_UNASKED_PLACE) if listed else (known, kn.VIOLATION_UNKNOWN_WAYPOINT)
 
 
 def stop_route(engine: "TurnEngine", turn: _Turn, actions: Sequence[ToolCall], ref: Optional[str]) -> None:

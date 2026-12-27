@@ -3,21 +3,9 @@
 
 import pytest
 
-from rob_box_dialog.place_words import named_places, with_digits
-from rob_box_dialog.waypoint_names import tokens
+from rob_box_dialog.place_words import listed_places, named_places
 
 PLACES = ("столовая", "аудитория 101", "аудитория 102", "лаборатория 212", "холл", "холл 2", "зал совещаний")
-
-
-@pytest.mark.parametrize("text, digits", [
-    ("аудиторию сто один пропусти", "аудиторию 101 пропусти"), ("сто первую", "101"), ("двести двенадцатая", "212"),
-    ("двести двенадцать", "212"), ("сто двадцать первую", "121"), ("триста третья", "303"), ("третьего", "3"),
-    ("сто один двести два", "101 202"), ("сто сто первая", "100 101"), ("первая вторая", "1 2"),
-    ("двадцать двенадцать", "20 12"), ("до ста первой", "до 101"), ("кабинет 101", "кабинет 101"),
-    ("людей у стола", "людей у стола"), ("", ""),
-])
-def test_numbers_said_in_words_become_digits(text, digits):
-    assert " ".join(with_digits(tokens(text))) == digits
 
 
 @pytest.mark.parametrize("text, named", [
@@ -36,3 +24,12 @@ def test_number_shared_by_two_places_does_not_name_either():
     rooms = ("аудитория 101", "лаборатория 101")
     assert named_places("сто первую пропусти", rooms) == ()
     assert named_places("лабораторию сто один пропусти", rooms) == ("лаборатория 101",)
+
+
+@pytest.mark.parametrize("text, listed", [
+    ("Робот, объедь столовую и аудиторию сто один, в каждой спроси, как дела", ("столовая", "аудитория 101")),
+    ("Робот, встреть гостей в холле и проведи по этажу", ()), ("Робот, объедь все места", ()),
+    ("Робот, объедь столовую и сто первую и вернись", ()), ("Робот, проверь столовую и холл и доложи начальнику", ()),
+])
+def test_request_that_lists_the_places_itself(text, listed):
+    assert listed_places(text, PLACES) == listed
