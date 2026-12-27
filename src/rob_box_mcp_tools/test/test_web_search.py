@@ -129,6 +129,26 @@ def test_silent_forecast_is_a_refusal_not_an_old_forecast():
         assert not res.success and res.data["reason"] == SEARCH_UNAVAILABLE and res.data["tried"] == ["open-meteo"]
 
 
+def test_news_are_read_from_the_feed():
+    """27.12.2026: поиск отдал сводку за 9 ноября. Названную тему, которой у лент нет, ищут по-прежнему."""
+    from datetime import datetime, timezone
+    from email.utils import format_datetime
+
+    asked: list = []
+    now = format_datetime(datetime.now(timezone.utc))
+    item = f"<item><title>Новость</title><description>О чём</description><pubDate>{now}</pubDate></item>"
+
+    def transport(method, url, headers, body, timeout):
+        asked.append((method, url))
+        return 200, f"<rss><channel>{item}</channel></rss>".encode()
+
+    tool = _tool(transport, {}, True, [{"title": "t", "body": "из поиска", "href": "h"}])
+    res = tool.execute("новости сегодня главное", max_results=3)
+    assert res.data["backend"] == "rss" and res.data["results"][0]["body"] == "О чём"
+    assert asked == [("GET", "https://www.interfax.ru/rss.asp")]
+    assert tool.execute("новости Илона Маска").data["backend"] == "ddgs"
+
+
 def test_empty_query_rejected():
     tool = _tool(environ={})
     res = tool.execute("   ")
