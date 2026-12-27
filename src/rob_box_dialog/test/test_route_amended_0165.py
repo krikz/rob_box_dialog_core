@@ -72,9 +72,9 @@ def quick(monkeypatch):
     monkeypatch.setattr(kn, "STOP_SPEECH_POLL_S", 0.01)
 
 
-async def on_the_way(ports, events=None):
+async def on_the_way(ports, events=None, order="Робот, объедь кабинеты"):
     engine = engine_for(ports, events=events)
-    await engine.run(Addressed("Робот, объедь кабинеты", VOICE))
+    await engine.run(Addressed(order, VOICE))
     assert await until(lambda: ports.going is not None)
     return engine
 
@@ -308,6 +308,28 @@ def test_place_taken_out_of_the_route_is_not_offered_again(monkeypatch, order, a
                     known=("кабинет 101", "кабинет 102", "холл", "склад"))
     [more] = [last_line(asked) for asked in ports.asked if last_line(asked).startswith("[цель маршрута не выполнена")]
     assert kn.GOAL_MORE_FRESH.format(places="склад") in more and "кабинет 102" not in more
+
+
+def test_where_else_is_never_the_place_to_skip(monkeypatch):
+    """Сухой стенд 27.12.2026: «сто первую пропусти, там закрыто», газеты не проданы - и на «куда ещё» модель поехала в
+    сто первую. Теперь это нарушение, в подсказке - остальные места карты."""
+    class Judged(Checked, Road):
+        def waypoints(self):
+            return ("кабинет 101", "кабинет 102", "холл", "склад")
+
+    async def main():
+        ports = Judged([route("кабинет 101", "кабинет 102", "холл", brief=BRIEF, goal=GOAL), words(PITCH), words(FINE), words(PITCH),
+                        route("кабинет 102", brief=BRIEF)])
+        order = "Робот, объедь кабинеты и холл и продай три газеты"
+        engine = await at_the_stop(ports, await on_the_way(ports, order=order))
+        nobody_else(monkeypatch)
+        await engine.run(Addressed("Робот, сто второй пропусти, там закрыто", VOICE))
+        await drive_on(ports, engine)
+        return ports
+
+    ports = asyncio.run(main())
+    assert ports.judged[-1] == [kn.VIOLATION_SKIPPED_PLACE] and gone(ports) == ["кабинет 101", "холл"]
+    assert kn.SKIPPED_PLACE_HINT in HINTS.values()
 
 
 # --- слова ------------------------------------------------------------------------------------------------------------

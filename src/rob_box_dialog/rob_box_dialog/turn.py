@@ -3878,10 +3878,13 @@ def amends_route(engine: "TurnEngine", turn: _Turn) -> bool:
 def trip_places(engine: "TurnEngine", turn: _Turn) -> Tuple[Optional[Tuple[str, ...]], str]:
     """Куда ход может поехать (``Form.waypoints``) и чем нарушение назвать другое место (``Form.elsewhere``): точки карты.
     Ответ на остановке без имени робота - только места, что у маршрута впереди: фраза могла быть и не роботу, новое место
-    называют, позвав его. Продолжение просьбы, что места перечислила сама, - только в них."""
+    называют, позвав его. Продолжение просьбы, что места перечислила сама, - только в них. «Куда ещё» - не туда, что просили
+    пропустить: в перечне пометки их нет, но модель помнит их из разговора (сухой стенд 27.12.2026: 1 маршрут из 3)."""
     known = known_waypoints(engine._ports)
     if turn.source == kn.STOP_REPLY_SOURCE:
         return tuple(place for chain_run in routes(engine) for place in chain_run.ahead), kn.VIOLATION_OFF_ROUTE
+    if turn.goal_from is not None and turn.goal_from.skipped and known:
+        return tuple(place for place in known if place not in turn.goal_from.skipped), kn.VIOLATION_SKIPPED_PLACE
     listed = listed_places(turn.task_text, known or ()) if turn.source == kn.REQUEST_SOURCE else ()
     return (listed, kn.VIOLATION_UNASKED_PLACE) if listed else (known, kn.VIOLATION_UNKNOWN_WAYPOINT)
 
