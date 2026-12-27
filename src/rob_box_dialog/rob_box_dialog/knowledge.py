@@ -6318,6 +6318,18 @@ def with_voices(schema: Mapping[str, Any], voices: Iterable[str]) -> Dict[str, A
     return out
 
 
+def with_cast(schema: Mapping[str, Any], voices: int) -> Dict[str, Any]:
+    """Схема команды, где героев с репликами не больше, чем у звучащего движка голосов для ролей (``voices``; строка
+    промпта берёт предел отсюда же, :func:`_roles_line`). У Химеры таких голосов два: модель придумывала сказку на трёх
+    героев, валидатор её отвергал (``bad_cast``), и повтор стоил 2,6 с (робот, 27.12.2026). Каталог неизвестен (0) -
+    схема без изменений."""
+    out = copy.deepcopy(dict(schema))
+    perform = out["properties"].get("perform", {}).get("properties", {})
+    if voices and "cast" in perform:
+        perform["cast"]["maxItems"] = min(PERFORM_CAST_MAX, voices)
+    return out
+
+
 def without_fields(schema: Mapping[str, Any], fields: Iterable[str]) -> Dict[str, Any]:
     """Схема команды без полей верхнего уровня ``fields`` - закрытых формой хода (``command.Form``, ``FORM_FIELDS``:
     на адресованную реплику нет ``passed``, без просьбы о голосе нет ``voice``). Модель видит только то, что можно."""
@@ -6333,8 +6345,9 @@ def _roles_line(perform: Mapping[str, Any]) -> str:
     sung = "песня и рэп — одним голосом робота, ролей у них нет"
     if "cast" not in perform:
         return f" Всё выступление — голосом робота ({sung})."
+    heroes = perform["cast"]["maxItems"]  # предел по голосам звучащего движка (:func:`with_cast`)
     return (f" Роли — только когда в тексте есть герои с репликами ({', '.join(PERFORM_ROLE_KINDS)}; {sung}): cast —"
-            f" герои (name и gender ∈ {{{', '.join(ROLE_GENDERS)}}}, ≤ {PERFORM_CAST_MAX}), role_per_segment — чья"
+            f" герои (name и gender ∈ {{{', '.join(ROLE_GENDERS)}}}, ≤ {heroes}), role_per_segment — чья"
             " реплика в каждом сегменте (\"\" — рассказчик; сегмент = реплика одного говорящего). Голоса ролям даёт"
             " код: у героя один голос на всё выступление. У сказки cast обязателен (героев нет — [])."
             )
