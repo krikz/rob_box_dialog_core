@@ -255,7 +255,7 @@ def test_failed_trip_asks_nothing():
 
 def test_route_without_a_goal_asks_nothing():
     ports = Ports([route(["столовая"], goal=None), sold("Жаль.")])
-    drive(ports)
+    drive(ports, text="Робот, предложи людям газету и вернись в холл.")
     assert not asked_more(ports)
     assert went(ports) == ["столовая", "холл"]
 
