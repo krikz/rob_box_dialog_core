@@ -60,4 +60,10 @@ EOF
 "$PYTEST" -v -p no:cacheprovider tests/unit/dialog
 "$PY" scripts/dialog/dry_marathon.py --acts 1 --list
 echo "::endgroup::"
+
+echo "::group::prompt budget"
+# Промпт Личности - основа и правила ядра с персоной робота: ядро растёт, а потолок (knowledge.CONTEXT_BUDGET_TOKENS)
+# краснел только на PR робота с пином (0.7.296, 0.7.318). --noconftest: conftest робота тянет ROS.
+"$PYTEST" -v -p no:cacheprovider --noconftest src/rob_box_voice/test/unit/test_master_prompt_budget.py
+echo "::endgroup::"
 echo "сверки ядро ↔ робот: OK"
