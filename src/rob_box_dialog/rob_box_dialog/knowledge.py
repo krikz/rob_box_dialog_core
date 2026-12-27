@@ -5056,17 +5056,25 @@ CHAIN_TOO_LONG_PHRASE = "chain.too_long"
 #: До места осталось не больше :data:`CHAIN_NEAR_M` по словам навигации: «Почти на месте: …» вместо числа.
 CHAIN_NEAR_PHRASE = "chain.near"
 CHAIN_NEAR_M = 1.5
+#: «Подожди» посреди маршрута (``turn.hold_by_words``): в дороге робот стоит, пока не позовут ехать, на остановке -
+#: дольше ждёт ответа («погоди, кошелёк найду»). Не позвали и не ответили за :data:`ROUTE_HOLD_S` - едет дальше сам:
+#: «подожди» - не «стой». Сухой стенд 27.12.2026: до этого «подожди, пропусти человека» кончало маршрут («Остановился. Не
+#: доехал: …»), а на остановке робот обещал подождать и через шесть секунд уезжал.
+CHAIN_HOLD_PHRASE = "chain.hold"
+CHAIN_HOLD_STOP_PHRASE = "chain.hold.stop"
+CHAIN_GO_ON_PHRASE = "chain.go_on"
+ROUTE_HOLD_S = 90.0
 #: Фразы с именами шагов (слот ``{items}``).
 CHAIN_ITEM_PHRASES: Tuple[str, ...] = tuple(dict.fromkeys((
     *(key for verb in (CHAIN_VERB_DEFAULT, *CHAIN_VERBS.values())
       for key in (verb.plan, verb.did, verb.missed, verb.next, verb.still) if key),
-    CHAIN_SKIPPED_PHRASE, CHAIN_MOTION_FAILED_PHRASE, CHAIN_NEAR_PHRASE,
+    CHAIN_SKIPPED_PHRASE, CHAIN_MOTION_FAILED_PHRASE, CHAIN_NEAR_PHRASE, CHAIN_GO_ON_PHRASE,
 )))
 #: ...с именем и остатком пути (слоты ``{items}`` и ``{meters}``); остальные фразы вереницы слотов не имеют.
 CHAIN_LEFT_PHRASES: Tuple[str, ...] = tuple(dict.fromkeys(verb.left for verb in CHAIN_VERBS.values() if verb.left))
 CHAIN_PHRASES: Tuple[str, ...] = (
     *CHAIN_ITEM_PHRASES, *CHAIN_LEFT_PHRASES, CHAIN_DONE_PHRASE, CHAIN_STOPPED_PHRASE, CHAIN_TIMEOUT_PHRASE,
-    CHAIN_TOO_LONG_PHRASE,
+    CHAIN_TOO_LONG_PHRASE, CHAIN_HOLD_PHRASE, CHAIN_HOLD_STOP_PHRASE,
 )
 PHRASE_KEYS = PHRASE_KEYS + CHAIN_PHRASES
 #: По ходу вереницы робот не молчит (ADR-0165 §9.5; слово владельца 05.11.2026 09:17Z: «коротко комментирует по ходу и
@@ -5425,6 +5433,10 @@ ROUTE_AHEAD_NOTE = ("[маршрут идёт: {here}сам едешь даль�
                     " или не ехать вовсе - stop_navigation]")
 #: ...место остановки: без него правка маршрута начиналась поездкой туда, где робот стоит.
 ROUTE_HERE_NOTE = "стоишь - {place}, "
+#: ...а пока робот ждёт (:data:`ROUTE_HOLD_S`), вместо неё.
+ROUTE_HELD_NOTE = (" [маршрут ждёт: тебя попросили подождать, ты уже стоишь; скажут «поехали» - сам поедешь дальше: {places},"
+                   " команда на это не нужна; зовут в другое место или маршрут меняют - новая команда заменит его целиком:"
+                   " пришли в ней все места, куда ехать]")
 #: ...в ходе, который может маршрут править (``turn.amends_route``). Новая команда заменяет его целиком
 #: (``turn.drop_routes``): на «и ещё заедь на кухню» модель сказала «заеду ещё», поехала на кухню, и остальные места
 #: пропали.
