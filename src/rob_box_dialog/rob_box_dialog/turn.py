@@ -445,23 +445,24 @@ def background_section(addressed: Addressed) -> Tuple[Mapping[str, Any], ...]:
                  for p in addressed.background)
 
 
-def user_text(turn: "_Turn") -> str:
+def user_text(turn: "_Turn", voices: Voices = ()) -> str:
     """Реплика человека в запросе хода: подхват — фразы с тегом авторства, иначе — текст хода; у ответа на
     остановке маршрута (``knowledge.STOP_REPLY_SOURCE``) перед словами человека — пометка кода
     ``knowledge.STOP_REPLY_NOTE``; слова рядом с песней - с пометкой о ней (``_Turn.song_note``); пока идёт
     вереница с целью - в конце пометка цели (``_Turn.goal_note``, rob_box_project#6270)."""
-    return f"{_user_words(turn)}{turn.song_note}{turn.goal_note}"
+    return f"{_user_words(turn, voices)}{turn.song_note}{turn.goal_note}"
 
 
-def _user_words(turn: "_Turn") -> str:
-    """Реплика хода без пометок о песне и о цели (:func:`user_text`). Просьба голосом Химеры — без её имени: голос
-    выбрал код, а модель принимала его за тему (:func:`rob_box_dialog.chimera_ask.chimera_order`). В чат ответ идёт
-    текстом (:func:`says_as_chimera`), и там имя остаётся; рэп робот читает вслух и по просьбе из чата."""
+def _user_words(turn: "_Turn", voices: Voices) -> str:
+    """Реплика хода без пометок о песне и о цели (:func:`user_text`). Просьба голосом Химеры — без её имени, если
+    голос ставит код (:func:`chimera_here`): модель принимала его за тему
+    (:func:`rob_box_dialog.chimera_ask.chimera_order`). В чат ответ идёт текстом (:func:`says_as_chimera`), и там
+    имя остаётся; рэп робот читает вслух и по просьбе из чата."""
     if turn.source == kn.STOP_REPLY_SOURCE:
         return kn.STOP_REPLY_NOTE.format(text=turn.text)
     if not turn.heard:
         written = turn.source == SOURCE_TELEGRAM and not chimera_rap(turn.text)
-        return turn.text if written else chimera_order(turn.text)
+        return turn.text if written or not chimera_here(turn.text, voices) else chimera_order(turn.text)
     return "\n".join(kn.SPEAKER_TAG.format(who=who, text=text) for who, text in turn.heard)
 
 
@@ -1530,7 +1531,15 @@ def given_song(engine: "TurnEngine", turn: "_Turn", cmd: Command) -> Command:
     return sung
 
 
-def asked_voice(cmd: Command, text: str = "") -> Command:
+def chimera_here(text: str, voices: Voices) -> str:
+    """Голос Химеры, которым код скажет эту просьбу (:func:`rob_box_dialog.chimera_ask.chimera_voice`): он есть в
+    реестре хоста (``voices``). Нет - пусто: продукт говорит Химерой своим тулом, и просят её у модели (колонка
+    27.12.2026 на «скажи химерой доброе утро» поздоровалась сама: имени Химеры модель не видела)."""
+    voice = chimera_voice(text)
+    return voice if any(voice_ref(entry[0])[1] == voice for entry in voices) else ""
+
+
+def asked_voice(cmd: Command, text: str = "", voices: Voices = ()) -> Command:
     """Голос, которым человек просил выступить («спой голосом Алисы», решение Шифу 28.10): поле ``voice``
     команды форма хода открывает только по просьбе о голосе в этой реплике (``Form.voice``), валидатор сверяет его с
     каталогом звучащего провайдера — им звучат все сегменты выступления этой команды, один раз, без ``set_voice``
@@ -1540,17 +1549,16 @@ def asked_voice(cmd: Command, text: str = "") -> Command:
     perf = cmd.perform
     if perf is None or perf.voice_per_segment:
         return cmd
-    voice = chimera_voice(text) or cmd.voice
+    voice = chimera_here(text, voices) or cmd.voice
     return replace(cmd, perform=replace(perf, voice_per_segment=(voice,) * len(perf.segments))) if voice else cmd
 
 
 def says_as_chimera(cmd: Command, text: str, voices: Voices, agent: str = kn.AGENTS[0]) -> Command:
     """«Скажи химерой привет»: реплику говорит Химера, а голос робота прежний (rob_box_project#5542). Ставит её код: в
-    каталог звучащего провайдера она не входит, и модель её назвать не может. ``voices`` — реестр хоста: продукт без
-    голосов Химеры (колонка) говорит ею своим тулом. Ответ в чат (``agent``) — текст, там голос стал бы подписью."""
-    voice = chimera_voice(text) if agent != kn.TEXT_CHANNEL_AGENT else ""
-    known = voice and any(voice_ref(entry[0])[1] == voice for entry in voices)
-    return replace(cmd, voice=voice) if known else cmd
+    каталог звучащего провайдера она не входит, и модель её назвать не может. Ответ в чат (``agent``) — текст, там
+    голос стал бы подписью."""
+    voice = chimera_here(text, voices) if agent != kn.TEXT_CHANNEL_AGENT else ""
+    return replace(cmd, voice=voice) if voice else cmd
 
 
 def over_ordered_music(cmd: Command, results: Sequence[ActionResult]) -> Command:
@@ -4555,7 +4563,8 @@ class TurnEngine:
         cmd = identity_ask.limited(cmd, self.session.identity_asked, speaker)
         identity_ask.note(cmd, self.session.identity_asked, speaker)
         cmd = given_song(self, turn, cmd)  # слова песни, которые дал человек, - сегменты кода (#6327)
-        asked = over_ordered_music(asked_voice(cmd, turn.text), results)  # голос и подложка, о которых просил человек
+        asked = asked_voice(cmd, turn.text, self._voices())  # голос и подложка, о которых просил человек
+        asked = over_ordered_music(asked, results)
         owned, refusal = hand_perform(self._ports, turn.turn_id, turn.epoch, asked, self._log)
         note_perform_start(self.log, turn.turn_id, cmd, owned and not refusal)
         note_perform_count(self, turn.turn_id, cmd, owned and not refusal)  # счёт сегментами правится как счёт (#4342)
@@ -4636,7 +4645,7 @@ class TurnEngine:
         context = build_context(told)
         messages: List[Any] = [{"role": "system", "content": self._system}] if self._system else []
         messages += [{"role": e.role, "content": e.for_llm()} for e in history]
-        messages.append({"role": "user", "content": f"{context}\n\n{user_text(turn)}"})
+        messages.append({"role": "user", "content": f"{context}\n\n{user_text(turn, self._voices())}"})
         return messages
 
     def _say(self, turn: _Turn, text: str, voice: Optional[str] = None, emotion: Optional[str] = None,

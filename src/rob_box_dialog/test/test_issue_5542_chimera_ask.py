@@ -115,9 +115,13 @@ def test_the_reply_sounds_in_her_voice_and_the_voice_of_the_robot_stays():
     assert _heard("Робот, скажи привет", ROBOT_VOICES).said == [("Привет!", None)]
 
 
-def test_a_product_without_her_voices_speaks_as_it_did():
-    """У колонки реестра голосов нет: Химерой она говорит своим тулом."""
-    assert _heard("Робот, скажи химерой привет", ()).said == [("Привет!", None)]
+@pytest.mark.parametrize("voices", [(), ROBOT_VOICES[:1]])
+def test_a_product_without_her_voices_leaves_her_to_the_model(voices):
+    """У колонки голосов Химеры в реестре нет: ею говорит её тул, и звать его модели - имя она видит."""
+    ports = _heard("Робот, скажи химерой привет", voices)
+    assert ports.said == [("Привет!", None)] and ports.shown[0].endswith("Робот, скажи химерой привет")
+    rap = Command(perform=Performance(kind="rap", segments=("Раз.", "Два."), backing="none"))
+    assert asked_voice(rap, "зачитай рэп химерой", voices) == rap
 
 
 def test_the_chat_is_answered_in_writing():
@@ -125,14 +129,14 @@ def test_the_chat_is_answered_in_writing():
     said = Command(speech="Привет!")
     assert says_as_chimera(said, "скажи химерой привет", ROBOT_VOICES, kn.TEXT_CHANNEL_AGENT) == said
     asked = _Turn("t1", 0, "скажи химерой привет", SOURCE_TELEGRAM, deadline=None)
-    assert user_text(asked) == "скажи химерой привет"
+    assert user_text(asked, ROBOT_VOICES) == "скажи химерой привет"
     rap = _Turn("t2", 0, "зачитай рэп химерой про кота", SOURCE_TELEGRAM, deadline=None)  # рэп и из чата звучит вслух
-    assert user_text(rap) == "зачитай рэп про кота"
+    assert user_text(rap, ROBOT_VOICES) == "зачитай рэп про кота"
 
 
 def test_a_poem_by_chimera_is_read_by_her_and_the_roles_of_a_tale_stay():
     poem = Command(perform=Performance(kind="poem", segments=("Раз.", "Два."), backing="none"))
-    assert asked_voice(poem, "расскажи стих химерой").perform.voice_per_segment == (MALE, MALE)
+    assert asked_voice(poem, "расскажи стих химерой", ROBOT_VOICES).perform.voice_per_segment == (MALE, MALE)
     tale = Performance(kind="tale", segments=("Жил кот.",), backing="none", voice_per_segment=("alena",))
     roles = Command(perform=tale)
-    assert asked_voice(roles, "расскажи сказку химерой") == roles
+    assert asked_voice(roles, "расскажи сказку химерой", ROBOT_VOICES) == roles
