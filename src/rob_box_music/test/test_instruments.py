@@ -12,6 +12,7 @@ import random
 import pytest
 
 from rob_box_music import knowledge as kn
+from rob_box_music.arrange import mix
 from rob_box_music.arrange.compose import compose
 from rob_box_music.arrange.song import song_track
 from rob_box_music.instruments import (
@@ -22,6 +23,10 @@ from rob_box_music.theme import seeded_profile
 
 from test_song import material
 
+#: Громче лид песни этим синтом не сыграет: замер на потолке ``amp``.
+LANE_LEAD_CEILING = {synth: mix.layer_db(unit, kn.AMP_EXPONENT.get(synth, 1.0), kn.MAX_LAYER_AMP)
+                     for synth, unit in kn.LANE_DB_AT_UNIT["lead"].items()}
+
 
 def test_every_synth_of_the_table_is_a_lead_of_the_palette():
     """Синт инструмента — только существующий лид палитры: иначе валидатор трека откажет и заказ замолчит."""
@@ -30,11 +35,22 @@ def test_every_synth_of_the_table_is_a_lead_of_the_palette():
 
 
 def test_first_lineup_of_adr_0157():
-    """Состав §3.4 + #3592: ситар, маримба, калимба; rob_box_project#3609: баян."""
+    """Состав §3.4 + #3592: ситар, маримба, калимба; rob_box_project#3609: баян; rob_box_project#7152: гусли."""
     assert set(kn.INSTRUMENTS) == {"balalaika", "harp", "trombone", "xylophone", "piano", "guitar", "flute", "organ",
-                                   "sitar", "marimba", "kalimba", "accordion"}
-    assert kn.INSTRUMENTS["balalaika"].synth is None and kn.INSTRUMENTS["trombone"].synth == "brass"
+                                   "sitar", "marimba", "kalimba", "accordion", "gusli"}
+    assert kn.INSTRUMENTS["organ"].synth is None and kn.INSTRUMENTS["trombone"].synth == "brass"
     assert kn.INSTRUMENTS["xylophone"].synth == "marimba"
+
+
+@pytest.mark.parametrize("key,synth", [("balalaika", "balalaika"), ("gusli", "gusli"), ("accordion", "bayan")])
+def test_folk_instruments_play_themselves(key, synth):
+    """rob_box_project#7152: балалайку, гусли и баян не подменяют гитара и пианино — у каждого свой синт, он замерен и
+    слышен темой песни на её уровне, но в семьи стилей не попал: клуб звучит как звучал."""
+    choice = lead_choice(key)
+    assert choice.synth == synth and not choice.substituted
+    assert LANE_LEAD_CEILING[synth] >= kn.SONG_ROLE_LEVEL_DB["lead"]
+    families = [names for style in kn.STYLES.values() for family in style.timbres.values() for names in family.values()]
+    assert all(synth not in names for names in families)
 
 
 @pytest.mark.parametrize("word,key", [
@@ -45,7 +61,7 @@ def test_first_lineup_of_adr_0157():
     ("гитаре", "guitar"), ("флейте", "flute"), ("органе", "organ"),
     ("ситаре", "sitar"), ("ситару", "sitar"), ("маримбе", "marimba"), ("калимбе", "kalimba"),
     ("баяне", "accordion"), ("баяна", "accordion"), ("аккордеоне", "accordion"), ("аккордионе", "accordion"),
-    ("гармошке", "accordion"),
+    ("гармошке", "accordion"), ("гуслях", "gusli"), ("гусли", "gusli"), ("гуслей", "gusli"),
 ])
 def test_word_forms_and_stt_typos(word, key):
     assert instrument_of(word) == key
@@ -85,9 +101,16 @@ def test_accordion_does_not_take_the_words_next_to_it(word):
     assert instrument_of(word) is None and not instrument_word(word)
 
 
-def test_unsupported_stems_do_not_overlap_the_table():
+@pytest.mark.parametrize("word", ["басню", "башня", "банями", "гусей", "густой", "русла", "ролей", "арками", "старой",
+                                  "старом", "сигара"])
+def test_ordinary_words_one_edit_away_are_not_instruments(word):
+    """«Спой про старую башню», «песня про гусей»: слово названия, а не опечатка «ситара», «баяна» и «гуслей»."""
+    assert instrument_of(word) is None and not instrument_word(word)
+
+
+def test_unsupported_and_lookalike_stems_do_not_overlap_the_table():
     stems = {s for ins in kn.INSTRUMENTS.values() for s in ins.stems}
-    assert not stems & set(kn.UNSUPPORTED_INSTRUMENT_STEMS)
+    assert not stems & (set(kn.UNSUPPORTED_INSTRUMENT_STEMS) | set(kn.INSTRUMENT_LOOKALIKE_STEMS))
 
 
 def test_within_one_is_one_edit():
@@ -130,11 +153,9 @@ def test_slot_on_instrument_is_cut_out_of_the_words(words, key, rest):
 def test_lead_choice_honest_degradation_by_family():
     """Синта нет — играет первый сосед той же семьи из таблицы; семья без соседей — свой тембр трека."""
     assert lead_choice("trombone").synth == "brass" and not lead_choice("trombone").substituted
-    bal = lead_choice("balalaika")
-    assert bal.substituted and bal.played == neighbors("balalaika")[0] == "guitar" and bal.synth == "pluck"
-    assert neighbors("balalaika") == ("guitar", "harp", "sitar")
-    assert lead_choice("organ").played == "piano" and lead_choice("organ").synth == "rhpiano"
-    assert lead_choice("accordion").substituted and lead_choice("accordion").played == "piano"
+    organ = lead_choice("organ")
+    assert organ.substituted and organ.played == neighbors("organ")[0] == "piano" and organ.synth == "rhpiano"
+    assert neighbors("organ") == ("piano", "accordion")
     flute = lead_choice("flute")
     assert flute.played == "" and flute.synth is None
     assert lead_choice("") is None and lead_choice("kazoo") is None
@@ -163,3 +184,23 @@ def test_club_track_lead_takes_the_instrument_synth():
     plan = seeded_plan(seeded_profile("музыку"), random.Random(3).randint(0, 999))
     track = compose(plan, 1, lead_synth=kn.INSTRUMENTS["harp"].synth)
     assert track.parts["lead"].synth_or_sample == "karp"
+
+
+@pytest.mark.parametrize("key", ["balalaika", "gusli", "accordion"])
+def test_the_asked_instrument_is_in_front(key):
+    """rob_box_project#7152: «калинку на балалайке» — балалайка громче обычной темы, в песне и в треке; подкладка песни
+    та же, уровень партии и микса сходятся."""
+    synth, louder = kn.INSTRUMENTS[key].synth, kn.ASKED_LEAD_BOOST_DB
+    plain, song = song_track(material(), seed=1), song_track(material(), seed=1, lead_synth=synth)
+    assert song.parts["lead"].level_db == pytest.approx(plain.parts["lead"].level_db + louder)
+    assert song.mix.level_db["lead"] == song.parts["lead"].level_db
+    assert all(song.parts[role].level_db == plain.parts[role].level_db for role in plain.parts if role != "lead")
+    plan = seeded_plan(seeded_profile("музыку"), 7)
+    club, on_folk = compose(plan, 1), compose(plan, 1, lead_synth=synth)
+    assert on_folk.parts["lead"].level_db == pytest.approx(club.parts["lead"].level_db + louder)
+
+
+def test_a_synth_at_its_ceiling_does_not_get_louder():
+    """Гитара (``pluck``) в песне и так на потолке ``amp``: прибавка не толкает синт за него."""
+    song = song_track(material(), seed=1, lead_synth="pluck")
+    assert song.parts["lead"].level_db == round(LANE_LEAD_CEILING["pluck"], 2)

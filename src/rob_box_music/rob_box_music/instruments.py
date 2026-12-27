@@ -16,6 +16,8 @@ from . import knowledge as kn
 
 #: Короче — опечаток не прощаем: «арфе» ↔ «арене», одна правка — уже другое слово.
 _TYPO_MIN_LEN = 5
+#: То же для основы инструмента: в одной правке от «баян», «гусл», «роял» — «басня», «башня», «густой», «ролей».
+_TYPO_MIN_STEM = 5
 #: Предлог слота: «на балалайке».
 _SLOT_PREP = "на"
 
@@ -53,32 +55,34 @@ def near(word: str, vocab: Iterable[str]) -> Optional[str]:
     return next((f for f in forms if len(f) >= _TYPO_MIN_LEN and within_one(word, f)), None)
 
 
-def _forms() -> Tuple[Tuple[str, str], ...]:
-    """``(форма слова, ключ инструмента)`` — все основы со всеми окончаниями."""
+def _forms(shortest: int = 0) -> Tuple[Tuple[str, str], ...]:
+    """``(форма слова, ключ инструмента)`` — основы от ``shortest`` букв со всеми окончаниями."""
     return tuple((stem + end, key) for key, ins in kn.INSTRUMENTS.items()
-                 for stem in ins.stems for end in kn.INSTRUMENT_ENDINGS)
+                 for stem in ins.stems if len(stem) >= shortest for end in kn.INSTRUMENT_ENDINGS)
 
 
-_FORMS = _forms()
-_FORM_KEY = dict(_FORMS)
+_FORM_KEY = dict(_forms())
+_TYPO_FORMS = _forms(_TYPO_MIN_STEM)
 
 
 _UNSUPPORTED = frozenset(stem + end for stem in kn.UNSUPPORTED_INSTRUMENT_STEMS for end in kn.INSTRUMENT_ENDINGS)
+_LOOKALIKES = frozenset(stem + end for stem in kn.INSTRUMENT_LOOKALIKE_STEMS for end in kn.INSTRUMENT_ENDINGS)
 
 
 def instrument_of(word: str) -> Optional[str]:
     """Ключ инструмента по слову («балалайке», «трамбоне», «кселофоне») или ``None``.
 
-    Опечатка прощается, только если она однозначна (#3592): точная форма таблицы побеждает; слово известного
-    инструмента без тембра («банджо») не правится в соседа; слово на одной правке от форм ДВУХ разных инструментов —
-    ``None`` (честнее «не знаю», чем наугад: «ситар» не должен стать «гитарой»).
+    Опечатка прощается, только если она однозначна (#3592): точная форма таблицы побеждает; короткая основа («баян»),
+    слово известного инструмента без тембра («банджо») и обычное слово рядом («старой» — «ситар») не правятся в соседа;
+    слово на одной правке от форм ДВУХ разных инструментов — ``None`` (честнее «не знаю», чем наугад: «ситар» не должен
+    стать «гитарой»).
     """
     w = word.lower()
     if w in _FORM_KEY:
         return _FORM_KEY[w]
-    if w in _UNSUPPORTED or len(w) < _TYPO_MIN_LEN:
+    if w in _UNSUPPORTED or w in _LOOKALIKES or len(w) < _TYPO_MIN_LEN:
         return None
-    keys = {key for form, key in _FORMS if len(form) >= _TYPO_MIN_LEN and within_one(w, form)}
+    keys = {key for form, key in _TYPO_FORMS if within_one(w, form)}
     return next(iter(keys)) if len(keys) == 1 else None
 
 
@@ -133,6 +137,11 @@ def lead_choice(key: str) -> Optional[LeadChoice]:
     return LeadChoice(key, sub, kn.INSTRUMENTS[sub].synth, kn.INSTRUMENTS[sub].octave_shift)
 
 
+def asked_boost(lead_synth: Optional[str]) -> float:
+    """Прибавка лиду, дБ: синт заказан инструментом — он впереди (``knowledge.ASKED_LEAD_BOOST_DB``), иначе 0."""
+    return kn.ASKED_LEAD_BOOST_DB if lead_synth else 0.0
+
+
 def shifted(pitches: Sequence[int], shift: int, corridor: Tuple[int, int]) -> int:
     """Сдвиг лида, который можно применить: ``shift``, если все ноты остаются в коридоре, иначе 0."""
     if not shift or not pitches:
@@ -140,5 +149,5 @@ def shifted(pitches: Sequence[int], shift: int, corridor: Tuple[int, int]) -> in
     return shift if corridor[0] <= min(pitches) + shift and max(pitches) + shift <= corridor[1] else 0
 
 
-__all__ = ["LeadChoice", "edit_distance", "instrument_of", "instrument_word", "lead_choice", "near", "neighbors",
-           "shifted", "split_instrument", "within_one"]
+__all__ = ["LeadChoice", "asked_boost", "edit_distance", "instrument_of", "instrument_word", "lead_choice", "near",
+           "neighbors", "shifted", "split_instrument", "within_one"]

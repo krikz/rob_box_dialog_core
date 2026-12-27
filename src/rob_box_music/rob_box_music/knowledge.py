@@ -350,6 +350,9 @@ LEAD_CLARITY: Mapping[str, LeadClarity] = {
     "strangerbrass": LeadClarity(0.0, 1587.7, 0.989, 0.362), "imperialbrass": LeadClarity(0.0, 1587.7, 0.989, 0.363),
     "steeldrum": LeadClarity(25.0, 0.0, 0.881, 0.34), "rhodes": LeadClarity(5.0, 0.0, 0.999, 0.663),
     "triwave": LeadClarity(5.0, 12.7, 1.0, 0.799), "spark": LeadClarity(5.0, 92.7, 0.975, 0.208),
+    # 27.12 (rob_box_project#7152): гусли нарочно звенят после доли, баян вступает мягко; в семьях стилей их нет
+    "balalaika": LeadClarity(0.0, 37.7, 0.856, 0.375), "gusli": LeadClarity(0.0, 217.7, 0.985, 0.442),
+    "bayan": LeadClarity(65.0, 57.7, 0.883, 0.453),
 }
 #: Пороги читаемости темы (ADR-0153 §2.4). Атака — щелчок ноты, а не нарастание; хвост — не длиннее 16-й при 132 BPM
 #: (114 мс): восьмые темы не перекрываются; чистота — без хоруса-размазни; яркость — доля 1–4 кГц выше самого
@@ -402,7 +405,10 @@ SYNTH_PALETTE: Mapping[str, Tuple[str, ...]] = {
              # читаемость 22.12 — :data:`LEAD_CLARITY`; досылка ``CRITICAL_SYNTHS`` робота)
              "steeldrum",
              # #6884 Б3, второй заход (громкость и читаемость 22.12; досылка ``CRITICAL_SYNTHS`` робота)
-             "rhodes", "triwave", "spark"),
+             "rhodes", "triwave", "spark",
+             # rob_box_project#7152: русские народные — только по просьбе «на балалайке» (:data:`INSTRUMENTS`), в семьях
+             # стилей их нет. Синты робота, NRT-замер 27.12
+             "balalaika", "gusli", "bayan"),
     "bass": ("bass", "retrobass", "dub", "jbass", "wobblebass", "subbass", "tb303",
              # ADR-0153 S2: 8-битный бас chiptune (``octave8``)
              "pulse",
@@ -875,7 +881,9 @@ LAYER_MEASURED_DB: Mapping[str, Tuple[float, Mapping[str, float]]] = {
                     "eoboe": -59.13, "pulse": -53.86, "fuzz": -55.61, "organ2": -56.45, "steeldrum": -57.72,
                     "soprano": -57.88, "keys": -56.33, "saw": -58.8, "creep": -62.82, "rave": -64.83, "varsaw": -66.1,
                     "bell": -40.95, "sitar": -69.19, "viola": -86.78, "flute": -69.53, "square": -72.53,
-                    "rhodes": -54.62, "triwave": -49.16, "spark": -53.01}),
+                    "rhodes": -54.62, "triwave": -49.16, "spark": -53.01,
+                    # rob_box_project#7152, 27.12, та же рамка; разброс по тоникам до 0.2 дБ
+                    "balalaika": -34.7, "gusli": -35.01, "bayan": -43.78}),
     "bass": (0.4, {"bass": -20.87, "retrobass": -42.09, "dub": -24.72, "jbass": -28.94, "wobblebass": -35.85,
                    "tb303": -37.03, "subbass": -41.51, "moogbass": -56.07, "square": -59.33, "pulse": -44.05,
                    "wsawbass": -46.4}),
@@ -906,7 +914,8 @@ LAYER_BANDS: Mapping[str, Mapping[str, Tuple[float, float, float]]] = {
         "creep": (0.004, 0.585, 0.411), "rave": (0.036, 0.815, 0.149), "varsaw": (0.0, 0.99, 0.01),
         "bell": (0.0, 0.985, 0.015), "sitar": (0.002, 0.87, 0.128), "viola": (0.059, 0.855, 0.086),
         "flute": (0.505, 0.449, 0.046), "square": (0.0, 0.983, 0.017), "rhodes": (0.0, 0.981, 0.019),
-        "triwave": (0.0, 0.995, 0.005), "spark": (0.0, 0.977, 0.023),
+        "triwave": (0.0, 0.995, 0.005), "spark": (0.0, 0.977, 0.023), "balalaika": (0.018, 0.969, 0.013),
+        "gusli": (0.028, 0.947, 0.025), "bayan": (0.0, 0.92, 0.08),
     },
     "bass": {
         "bass": (0.636, 0.364, 0.0), "retrobass": (0.613, 0.382, 0.005), "dub": (0.999, 0.001, 0.0),
@@ -3093,7 +3102,10 @@ class Instrument:
 INSTRUMENTS: Mapping[str, Instrument] = {
     "guitar": Instrument(("гитар",), "pluck", "pluck", 0, "pluck", "гитары", "гитаре"),
     "harp": Instrument(("арф",), "pluck", "karp", 0, "pluck", "арфы", "арфе"),
-    "balalaika": Instrument(("балалайк",), "pluck", None, 0, "pluck", "балалайки", "балалайке"),
+    # rob_box_project#7152: народные инструменты — свои синты робота (``docker/sound/voice_assistant/custom_synthdefs``);
+    # до 0.7.331 балалайка играла гитарой, баян — пианино, а «на гуслях» робот не знал.
+    "balalaika": Instrument(("балалайк",), "pluck", "balalaika", 0, "pluck", "балалайки", "балалайке"),
+    "gusli": Instrument(("гусл",), "pluck", "gusli", 0, "pluck", "гуслей", "гуслях"),
     "trombone": Instrument(("тромбон", "трамбон"), "brass", "brass", -12, "legato", "тромбона", "тромбоне"),
     "xylophone": Instrument(("ксилофон", "кселофон"), "mallet", "marimba", 12, "staccato", "ксилофона", "ксилофоне"),
     "piano": Instrument(("пианино", "роял", "фортепиано", "фортепьяно"), "keys", "rhpiano", 0, "legato",
@@ -3104,24 +3116,30 @@ INSTRUMENTS: Mapping[str, Instrument] = {
     "sitar": Instrument(("ситар",), "pluck", "sitar", 0, "pluck", "ситара", "ситаре"),
     "marimba": Instrument(("маримб",), "mallet", "marimba", 0, "staccato", "маримбы", "маримбе"),
     "kalimba": Instrument(("калимб",), "mallet", "kalimba", 0, "pluck", "калимбы", "калимбе"),
-    # «Сыграй на баяне голубой вагон»: синта нет, играет сосед-пианино с честной фразой. Основы «гармон» здесь нет: в
-    # одной правке от «гармони» — «гармония» и «гормоны», а «Одинокая гармонь» и «Играй, гармонь» — названия песен,
-    # из которых слово инструмента выпало бы.
-    "accordion": Instrument(("баян", "аккордеон", "гармошк"), "keys", None, 0, "legato", "баяна", "баяне"),
+    # «Сыграй на баяне голубой вагон». Основы «гармон» здесь нет: в одной правке от «гармони» — «гармония» и «гормоны»,
+    # а «Одинокая гармонь» и «Играй, гармонь» — названия песен, из которых слово инструмента выпало бы.
+    "accordion": Instrument(("баян", "аккордеон", "гармошк"), "keys", "bayan", 0, "legato", "баяна", "баяне"),
 }
 #: Основы известных инструментов БЕЗ тембра в палитре (#3592): точное слово «скрипка» — не опечатка соседа, а
 #: инструмент, которого у робота нет; код не подменяет его чужим по расстоянию правки. Не пересекается с INSTRUMENTS.
 UNSUPPORTED_INSTRUMENT_STEMS: Tuple[str, ...] = (
-    "банджо", "укулеле", "мандолин", "лютн", "домр", "гусл", "скрипк", "виолончел", "контрабас", "саксофон",
+    "банджо", "укулеле", "мандолин", "лютн", "домр", "скрипк", "виолончел", "контрабас", "саксофон",
     "кларнет", "гобо", "фагот", "труб", "волынк", "бубн", "барабан",
 )
+#: Основы обычных слов в одной правке от «ситара»: «песня о старой дороге» и «сигара» — не опечатка инструмента.
+INSTRUMENT_LOOKALIKE_STEMS: Tuple[str, ...] = ("стар", "сигар")
 #: Падежные окончания основ :data:`INSTRUMENTS` (закрытый список: «организуй» — не «орган»).
 INSTRUMENT_ENDINGS: Tuple[str, ...] = ("", "а", "я", "у", "ю", "е", "ы", "и", "ь", "ой", "ей", "ом", "ем", "ою", "ью",
                                        "ов", "ам", "ами", "ах", "ям", "ями", "ях")
+#: Насколько лид заказанного инструмента громче обычной темы, дБ (rob_box_project#7152): просили «на балалайке» — она
+#: впереди. Тема песни стоит на потолке ``pluck`` (:data:`SONG_HEARD`), и балалайка там вровень с подкладкой в полосе
+#: 300–5000 Гц («Калинка», NRT 27.12), а с прибавкой — впереди на 6 дБ. Синт на своём потолке громче не станет.
+ASKED_LEAD_BOOST_DB = 6.0
 #: Слова-вставки «на инструменте трамбон».
 INSTRUMENT_NOUNS: Tuple[str, ...] = ("инструмент", "инструменте", "инструментах")
 
-__all__ += ["INSTRUMENTS", "INSTRUMENT_ENDINGS", "INSTRUMENT_NOUNS", "Instrument", "UNSUPPORTED_INSTRUMENT_STEMS"]
+__all__ += ["ASKED_LEAD_BOOST_DB", "INSTRUMENTS", "INSTRUMENT_ENDINGS", "INSTRUMENT_LOOKALIKE_STEMS",
+            "INSTRUMENT_NOUNS", "Instrument", "UNSUPPORTED_INSTRUMENT_STEMS"]
 
 #: Кавер пьесы по названию (ADR-0158 §2.9, решение Шифу В7): инструмент заказа → EN-теги Suno. Пак не нужен —
 #: «валькирии на ситаре» играет Suno поверх нашего рендера мелодии; ключи — только из :data:`INSTRUMENTS` (тест
@@ -3132,6 +3150,7 @@ COVER_STYLES: Mapping[str, str] = {
     "guitar": "acoustic guitar ensemble, fingerpicked and strummed guitars",
     "harp": "concert harp, orchestral harp arpeggios",
     "balalaika": "russian balalaika folk ensemble, domra, bayan",
+    "gusli": "russian gusli, plucked psaltery, ringing strings, old russian folk",
     "trombone": "brass band, solo trombone, tuba, horns",
     "xylophone": "xylophone and mallet percussion ensemble, glockenspiel",
     "piano": "solo grand piano, expressive concert pianist",
