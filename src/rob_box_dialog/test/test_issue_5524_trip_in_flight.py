@@ -9,12 +9,13 @@
 """
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import VOICE, Addressed
-from rob_box_dialog.command import Busy, Command, Invalid, ToolCall, unkept_done_claims, validate
+from rob_box_dialog.command import Busy, Command, Form, Invalid, ToolCall, unkept_done_claims, validate
 from rob_box_dialog.context import build_context
 from rob_box_dialog.execute import ActionRequest
 from rob_box_dialog.owners import TOOL_OWNERS
@@ -363,6 +364,18 @@ def test_saying_i_have_arrived_stays_untrue_on_the_way(speech):
     cmd = Command(speech=speech)
     assert unkept_done_claims(cmd, driving=True) == ("motion",)
     assert isinstance(validate(cmd, list(kn.TOOLS_ALWAYS), busy=Busy(driving=True)), Invalid)
+
+
+def test_stop_beside_the_words_makes_them_untrue():
+    """Стенд HIL 27.12.2026 05:47:24Z: «поезжай лучше сразу в холл» - «Хорошо, еду в холл.» и один стоп. Робот встал."""
+    lie, tools = Command(speech="Хорошо, еду в холл.", actions=(STOP,)), [*kn.TOOLS_ALWAYS, STOP.tool, TRIP.tool]
+    for form in (Form(), Form(on_route=True)):  # в дороге и на остановке маршрута
+        [found] = validate(lie, tools, busy=Busy(driving=True), form=form).all
+        assert found.reason == kn.VIOLATION_DONE_CLAIM and TRIP.tool in found.allowed
+    trip = validate(replace(lie, actions=(STOP, TRIP)), tools, busy=Busy(driving=True))
+    assert isinstance(trip, Command) and trip.speech == lie.speech and TRIP in trip.actions
+    for honest in ("Хорошо, дальше не еду.", "Остановился.", "Стою. Скажешь - поеду."):
+        assert validate(replace(lie, speech=honest), tools, busy=Busy(driving=True)).actions == (STOP,)
 
 
 def test_driving_does_not_excuse_other_claims():

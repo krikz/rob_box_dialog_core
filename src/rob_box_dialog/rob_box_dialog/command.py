@@ -1119,12 +1119,20 @@ def _drop_speech_beside_stop(cmd: Command, agent: str) -> Command:
     ``speech_with_actions`` стоил второго вызова модели, а робот всё это время ехал (rob_box_project#5863, стенд этажа
     15.12.2026 11:21:04Z: «тормози» в пути — стоп отправлен через 1,99 с, у ответа без слов — через 0,93 с). Речь уходит
     в ``dropped``, стоп исполняется сразу. Только когда действия команды — одни стопы поездки: рядом с другими
-    действиями речь судит ``speech_with_actions``, как раньше. У телеграм-агента речь — текст в чат, она законна."""
-    if not cmd.speech or not cmd.actions or agent == kn.TEXT_CHANNEL_AGENT:
+    действиями речь судит ``speech_with_actions``, как раньше. У телеграм-агента речь — текст в чат, она законна. Речь
+    обещает ехать (:func:`_stops_but_goes`) — это уже не слова о стопе, её судит :func:`_check_done_claim`."""
+    if not cmd.speech or not cmd.actions or agent == kn.TEXT_CHANNEL_AGENT or _stops_but_goes(cmd):
         return cmd
     if any(a.tool != kn.STOP_TOOL for a in cmd.actions):
         return cmd
     return replace(cmd, speech=None, dropped=cmd.dropped + ("speech",))
+
+
+def _stops_but_goes(cmd: Command) -> bool:
+    """Речь обещает ехать, а команда только останавливает: на «поезжай лучше сразу в холл» в дороге модель ответила
+    «Хорошо, еду в холл.» и одним стопом - робот встал, в холл не поехал (стенд HIL 27.12.2026 05:47:24Z). Чего от него
+    хотели, говорят её же слова: поездки в команде не хватает."""
+    return {a.tool for a in cmd.actions} == {kn.STOP_TOOL} and bool(going_claims(cmd.speech or ""))
 
 
 def _drop_speech_beside_queries(cmd: Command, agent: str, form: Form) -> Command:
@@ -1378,7 +1386,7 @@ def fit_speech(cmd: Command) -> Command:
 def _check_speech_with_actions(cmd: Command, agent: str) -> None:
     """``speech`` рядом с действиями не звучит (§4.1): нарушение, а не молчаливая потеря ответа. Вместе с ``perform``
     его уже ловит ``perform_with_speech``; у телеграм-агента ``speech`` - текст в чат, он законен."""
-    if _speech_is_dropped(cmd, agent):
+    if _speech_is_dropped(cmd, agent) and not _stops_but_goes(cmd):
         raise _Bad(kn.VIOLATION_SPEECH_WITH_ACTIONS)
 
 
@@ -1487,7 +1495,11 @@ def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form 
     Нарушение ``VIOLATION_DONE_CLAIM`` - повтор с подсказкой, после него - фраза кода «не сделал»; ``allowed`` - тулы,
     что сделали бы слова правдой. Речь, что не прозвучит (:func:`_speech_is_dropped`), ничего не утверждает. В ходе
     остановки маршрута (``Form.on_route``) слова о езде - правда и без тула: робота привезла вереница
-    (``knowledge.STOP_TRUE_CLAIMS``, rob_box_project#5756 шаг 2)."""
+    (``knowledge.STOP_TRUE_CLAIMS``, rob_box_project#5756 шаг 2). Рядом со стопом они неправда всегда
+    (:func:`_stops_but_goes`)."""
+    if _stops_but_goes(cmd):
+        raise _Bad(kn.VIOLATION_DONE_CLAIM, "speech обещает ехать, а команда только останавливает",
+                   kn.GOING_CLAIMS["motion"].tools)
     if _speech_is_dropped(cmd, agent):
         return
     # план вереницы звучит до шагов: «удалил» в нём - неправда, даже если тул в команде есть (ADR-0165 §3, §9.1);
