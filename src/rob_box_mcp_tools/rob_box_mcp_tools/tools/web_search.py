@@ -3,7 +3,11 @@
 
 LLM получает фактуру, которой нет в её обучающей выборке: погода, новости, цены, спорт, местные факты.
 
-Бэкенды по порядку (ADR-0148: какой отвечает и что значит ответ — решает код, а не модель):
+Погода и новости — не поиском: выдача отдаёт прогноз и сводки двухмесячной давности, и модель пересказывает их как
+сегодняшние. Запрос о них узнают и исполняют ``rob_box_core.weather`` (Open-Meteo) и ``rob_box_core.news`` (ленты); не
+ответили — честный отказ, а не старое из поиска.
+
+Остальное — бэкенды по порядку (ADR-0148: какой отвечает и что значит ответ — решает код, а не модель):
 
 1. ``ddgs`` — DuckDuckGo. Ответом считаются только непустые строки. Пустая выдача (``DDGSException("No results found.")``
    или ``[]``) — не вердикт: ddgs бросает то же самое, когда запрос ничего не нашёл и когда источник заблокировал
@@ -32,8 +36,10 @@ import json
 import os
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from typing import Any, Callable, List, Mapping, Optional, Tuple
 
+from rob_box_core import news, weather
 from rob_box_mcp_tools.base import MCPTool, MCPToolParameter, MCPToolResult
 
 #: Транспорт HTTP — (method, url, headers, body, timeout) -> (status, body). В ядре (ADR-0167 Ш3)
@@ -44,6 +50,13 @@ Transport = Callable[[str, str, Mapping[str, str], bytes, float], Tuple[int, byt
 #: Имена бэкендов в логе и в ``data.backend``.
 BACKEND_DDGS = "ddgs"
 BACKEND_DEEPSEEK = "deepseek"
+BACKEND_WEATHER = "open-meteo"
+BACKEND_NEWS = "rss"
+#: Где погода, если места не назвали: переменная окружения и обычный ответ.
+HOME_ENV, HOME = "HOME_PLACE", "Москва"
+#: Новостей — не меньше: из трёх подряд идущих главное может и выпасть.
+NEWS_MIN = 6
+LIVE_TIMEOUT_S = 4.0
 #: Причина отказа, когда не ответил ни один бэкенд (поле ``reason`` результата: по нему диалог выбирает фразу).
 SEARCH_UNAVAILABLE = "search_unavailable"
 DEEPSEEK_SEARCH_URL = "https://api.deepseek.com/v1/tools/search"
@@ -255,6 +268,35 @@ class SearchWebTool(MCPTool):
             ) if row
         ]
 
+    # ── Погода и новости ─────────────────────────────────────────────────
+
+    def _live(self, query: str, count: int) -> Optional[MCPToolResult]:
+        """Прогноз или лента новостей; ``None`` — запрос не о них, и его ищут, как всё остальное."""
+        feed = news.asked(query)
+        if weather.asked(query) is not None:
+            backend = BACKEND_WEATHER
+        elif feed is not None:
+            backend = BACKEND_NEWS
+        else:
+            return None
+        try:
+            if backend == BACKEND_WEATHER:
+                rows = weather.rows(query, self._get_json, str(self._environ.get(HOME_ENV) or HOME))
+            else:
+                rows = news.rows(feed, self._get, datetime.now(timezone.utc), max(count, NEWS_MIN))
+        except Exception as exc:  # noqa: BLE001 — сеть или чужой ответ: свежего нет, а старое из поиска хуже отказа
+            return self._unavailable(query, [(backend, f"{type(exc).__name__}: {str(exc)[:200]}")])
+        return self._answer(query, backend, rows, tried=[backend])
+
+    def _get(self, url: str) -> bytes:
+        status, raw = self._http()("GET", url, {"User-Agent": "rob-box"}, b"", LIVE_TIMEOUT_S)
+        if status != 200:
+            raise OSError(f"HTTP {status}")
+        return raw
+
+    def _get_json(self, url: str) -> Mapping[str, Any]:
+        return json.loads(self._get(url).decode("utf-8"))
+
     # ── Execution ────────────────────────────────────────────────────────
 
     def execute(
@@ -270,6 +312,9 @@ class SearchWebTool(MCPTool):
                 message="Пустой поисковый запрос — уточни, что искать.",
             )
         max_results = max(1, min(int(max_results or 5), self._MAX_RESULTS))
+        live = self._live(query, max_results)
+        if live is not None:
+            return live
 
         failures: List[Tuple[str, str]] = []
         for backend, search in ((BACKEND_DDGS, self._search_ddgs), (BACKEND_DEEPSEEK, self._search_deepseek)):
