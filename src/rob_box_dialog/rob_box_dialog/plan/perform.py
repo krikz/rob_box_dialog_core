@@ -109,6 +109,14 @@ def presynth(line: Line, rap: bool = False) -> Say:
     return Say(line.speech_id, line.speak, False, 0.0, line.voice, line.emotion, line.key, line.beat_s)
 
 
+def read_by(narrator: str, perf: Performance) -> Performance:
+    """Выступление голосом ``narrator`` там, где читал бы робот; ``""`` — как есть."""
+    if not narrator:
+        return perf
+    own = perf.voice_per_segment or ("",) * len(perf.segments)
+    return replace(perf, voice_per_segment=told_by(narrator, own))
+
+
 def withdraw(lines: SegmentList, active_boundary: str) -> List[Cancel]:
     """Снять речь выступления: звучащую — с границей ``active_boundary`` (``sentence`` — дочитать предложение;
     состояние сменит её событие конца), отданные на звучание — сразу (звука ещё нет), не отданные — не отдавать
@@ -648,9 +656,7 @@ class PerformBlock:
         """MERGE в PENDING (``edit_pending``, X3): сегменты с ``perf.from_segment`` заменяются ``perf.segments`` и
         читаются тем же голосом, каким просили начать (``narrator``): в самой правке его не повторяют.
         Опоздала (сегмент уже звучит) — отказ с фразой ``perform.edit_rejected``; выступления нет — отказ молча."""
-        if self.narrator:
-            own = perf.voice_per_segment or ("",) * len(perf.segments)
-            perf = replace(perf, voice_per_segment=told_by(self.narrator, own))
+        perf = read_by(self.narrator, perf)
         out, reason = self.speech.edit(perf) if self.phase in ("starting", "running") else ([], "not_running")
         if not reason:
             self.cast.update(voiced(perf.role_per_segment, perf.voice_per_segment))
