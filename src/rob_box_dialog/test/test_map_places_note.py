@@ -32,7 +32,7 @@ def asked(text, source=VOICE, known=MAP, agent="personality"):
 
 
 def note(*places):
-    return kn.MAP_PLACES_NOTE.format(places=", ".join(places))
+    return kn.MAP_PLACES_NOTE.format(places=", ".join(places), back="")
 
 
 @pytest.mark.parametrize("text, source, agent", [

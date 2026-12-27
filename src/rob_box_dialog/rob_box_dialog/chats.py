@@ -223,13 +223,26 @@ class ChatPorts:
         """Клички предметов карты у чата те же, что у Личности (порт хоста, ``turn.known_map_items``,
         rob_box_project#4369): «покажи Барсика» открывает тулы предметов. Хост клички не дал - ``None``: предмет
         узнаётся только словом класса («диван»)."""
-        ask = getattr(self._base, "map_items", None)
+        return self._names("map_items")
+
+    def waypoints(self) -> Optional[Sequence[str]]:
+        """Точки карты у чата те же, что у Личности (порт хоста, ``turn.known_waypoints``): поездка сверяется с картой, а в
+        просьбе ехать модель видит их сразу (``turn.places_note``). Хост их не дал - ``None``: ответит тул."""
+        return self._names("waypoints")
+
+    def _names(self, port: str) -> Optional[Sequence[str]]:
+        ask = getattr(self._base, port, None)
         return ask() if callable(ask) else None
 
     @property
     def trip_confirm(self) -> Any:
         """Спрашивать ли перед поездкой - один режим у чата и Личности (порт хоста, ``turn.confirm_mode``)."""
         return getattr(self._base, "trip_confirm", None)
+
+    @property
+    def way_back(self) -> Any:
+        """Откуда робот уехал в последний раз - одно у чата и Личности (порт хоста, ``turn.leaving``)."""
+        return getattr(self._base, "way_back", None)
 
     def _step(self, label: str) -> None:
         if self._progress is not None:
