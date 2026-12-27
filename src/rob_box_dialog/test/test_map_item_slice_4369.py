@@ -61,7 +61,7 @@ class Host:
 def slice_of(text, nicknames=NICKNAMES, trips=(), source=VOICE, session=None):
     """Тулы хода сверх всегда-видимых, по порядку."""
     session = session or Session("personality", owners=OWNERS)
-    engine = SimpleNamespace(session=session, _ports=Host(nicknames, trips))
+    engine = SimpleNamespace(session=session, _ports=Host(nicknames, trips), chains={})
     offered = offered_tools(engine, _Turn("t1", 0, text, source, TurnDeadline(60.0)), session.snapshot, ())
     names = [tool.name for tool in offered]
     assert len(names) <= kn.TOOLS_VISIBLE_MAX and len(set(names)) == len(names)
@@ -200,7 +200,7 @@ def test_the_chat_knows_the_nicknames_of_the_host(visible):
     session = Session(kn.TEXT_CHANNEL_AGENT, owners=OWNERS)
 
     def offered(host, text):
-        engine = SimpleNamespace(session=session, _ports=ChatPorts(host, 1, send=None))
+        engine = SimpleNamespace(session=session, _ports=ChatPorts(host, 1, send=None), chains={})
         turn = _Turn("t1", 0, text, SOURCE_TELEGRAM, TurnDeadline(60.0))
         return [tool.name for tool in offered_tools(engine, turn, session.snapshot, ())]
 
@@ -227,7 +227,7 @@ def test_hidden_tools_change_nothing(text):
 def test_in_silence_and_at_a_stop_there_is_no_trip_to_an_item(visible):
     silent = Session("personality", owners=OWNERS)
     silent.push_scene("Silence", "user", ttl_s=60.0)
-    assert offered_tools(SimpleNamespace(session=silent, _ports=Host()),
+    assert offered_tools(SimpleNamespace(session=silent, _ports=Host(), chains={}),
                          _Turn("t1", 0, "поезжай к дивану", VOICE, TurnDeadline(60.0)), silent.snapshot, ()) == ()
     assert GO not in slice_of("поезжай к дивану", source=kn.STOP_SOURCE), "дальше везёт маршрут"
 

@@ -109,6 +109,14 @@ def test_step_without_one_way_to_its_place_is_told_without_meters():
         assert ac.step_still(chain, 0, left=7.0) == phrases.text(key, items=args["name"])
 
 
+def test_way_left_is_news_when_it_changed_enough():
+    """«Ещё метров 40» дважды подряд - будто робот стоит; на треть меньше или в полтора раза больше - новое."""
+    assert [now for now in (40, 30, 25, 50, 60) if ac.way_changed(40, now)] == [25, 60]
+    assert ac.way_changed(2, 1) and not ac.way_changed(1, 1)
+    ride = ac.chain_of([trip("столовая"), delete("кухня")])
+    assert ac.step_way(ride, 0, 12.6) == 15 and ac.step_way(ride, 0, None) is None and ac.step_way(ride, 1, 12.6) is None
+
+
 def test_words_along_the_way_claim_nothing():
     """«Дальше …» и «ещё еду» - не о сделанном (§9.5): сделанное называет ``did`` и только после события владельца."""
     verbs = (kn.CHAIN_VERB_DEFAULT, *kn.CHAIN_VERBS.values())
@@ -279,6 +287,31 @@ def test_long_ride_tells_how_far_it_is_when_navigation_knows():
     told = [text for at, text in along(ports) if at < 58]
     assert [re.search(r"метров \d+", text)[0] for text in told] == ["метров 20", "метров 9"]
     assert all(re.fullmatch(r"Ещё метров \d+ — и столовая\.|Осталось метров \d+: столовая\.", text) for text in told)
+
+
+def test_slow_ride_names_the_way_left_only_when_it_changed():
+    """44 м на двух десятых в секунду - три с половиной минуты. Слов по дороге немного, и число в них всякий раз
+    новое; тишину между ними занимает лицо."""
+    def by_speed(engine, ports):
+        ports.trip_left = lambda: max(44.0 - ports.now() / 5, 0.1)
+
+    ports = drive([trip("столовая"), trip("холл")], {"столовая": 219, "холл": 2}, prepare=by_speed)
+    told = [text for at, text in along(ports) if at < 219]
+    meters = [int(re.search(r"метр\w* (\d+)", text)[1]) for text in told if not text.startswith("Почти")]
+    assert meters == [40, 25, 15, 10, 6, 2] and told[len(meters):] in ([], ["Почти на месте: столовая."])
+    shown = sorted([at for at, _ in ports.said] + [at for at, _ in ports.faces])
+    gaps = [b - a for a, b in zip(shown, shown[1:]) if b < 219]
+    assert max(gaps) <= kn.CHAIN_PAUSE_FACE_S + kn.CHAIN_AWKWARD_PAUSE_S + 1.0
+
+
+def test_robot_that_waits_on_the_way_does_not_repeat_the_number():
+    """Встал перед людьми: остаток пути тот же - сказал один раз, дальше только лица."""
+    def stands(engine, ports):
+        ports.trip_left = lambda: 12.0
+
+    ports = drive([trip("столовая"), trip("холл")], {"столовая": 120, "холл": 2}, prepare=stands)
+    assert len([text for at, text in along(ports) if at < 120]) == 1
+    assert len([at for at, _ in ports.faces if at < 120]) >= 8
 
 
 def test_ride_where_navigation_is_silent_goes_without_meters():

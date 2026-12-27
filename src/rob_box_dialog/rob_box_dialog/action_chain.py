@@ -67,13 +67,14 @@ class StepOutcome:
     на ``cancelled{stale_epoch}``, и фраза владельца о нём («Остановился.») - о подмене, а не о шаге. ``said`` - шаг
     сделан и на остановке прозвучали слова: реплика (``ToolCall.say``, rob_box_project#5756) или слова хода по приезде
     (``ToolCall.then``): человек слышал, что робот приехал и что он там сказал, - итог такой шаг сделанным не
-    перечисляет."""
+    перечисляет. ``preempted`` - поездку вытеснила другая (``knowledge.NAV_PREEMPTED``): о ней скажет та."""
 
     step: Step
     status: str
     note: str = ""
     cut: bool = False
     said: bool = False
+    preempted: bool = False
 
 
 def _trips(steps: Sequence[Step]) -> int:
@@ -359,15 +360,14 @@ def _skipped_phrase(outcomes: Sequence[StepOutcome], stopped: bool) -> str:
 
 
 def _reason(outcome: StepOutcome) -> str:
-    """Фраза владельца о причине без начала, которое уже сказала фраза «не сделал» шага: «Не доехал: навигация
-    прервалась.» после «Не доехал: спальня.» - «Навигация прервалась.»."""
+    """Фраза владельца о причине без начала, которое уже сказала фраза «не сделал» шага: после «Не доехал: спальня.» и
+    «Не доехал: навигация прервалась.», и «Не доехал до точки спальня: навигация прервалась.» - «Навигация
+    прервалась.»."""
     verb = kn.CHAIN_VERBS.get(outcome.step.call.tool, kn.CHAIN_VERB_DEFAULT)
-    head = phrases.text(verb.missed, items="\x00").split("\x00")[0].strip()
+    head = phrases.text(verb.missed, items="\x00").split("\x00")[0].strip(" :")
     note = outcome.note.strip()
-    if head and note.startswith(head) and note[len(head) :].strip():
-        rest = note[len(head) :].strip()
-        return rest[0].upper() + rest[1:]
-    return note
+    said, _, why = note.partition(": ")
+    return why[0].upper() + why[1:] if head and said.startswith(head) and why else note
 
 
 def _told(outcomes: Sequence[StepOutcome], stopped: bool, chain_steps: Sequence[Step] = ()) -> List[str]:
@@ -433,6 +433,25 @@ def step_still(chain: Chain, k: int, pick: Pick = phrases.text, left: Optional[f
     return pick(verb.left, meters=about(left), items=_item(step))
 
 
+def places_after(chain: Chain, k: int) -> Tuple[str, ...]:
+    """Куда вереница поедет после шага ``k``: места её следующих поездок (``knowledge.LATE_SPOKEN_TOOLS``) по порядку."""
+    return tuple(step_label(step.call) or kn.STOP_PLACE_UNNAMED for step in chain.steps[k + 1:]
+                 if step.call.tool in kn.LATE_SPOKEN_TOOLS)
+
+
+def step_way(chain: Chain, k: int, left: Optional[float]) -> Optional[int]:
+    """Остаток пути шага, каким его назовут (:func:`rough_meters`); навигация молчит или одного пути до места у шага
+    нет - ``None``."""
+    verb = kn.CHAIN_VERBS.get(chain.steps[k].call.tool, kn.CHAIN_VERB_DEFAULT)
+    return rough_meters(left) if verb.left and left is not None else None
+
+
+def way_changed(told: int, now: int) -> bool:
+    """Заметно ли изменился остаток пути с тех пор, как его назвали: стал на треть меньше или в полтора раза больше
+    (объезд). «Ещё метров 40» два раза подряд - будто робот стоит."""
+    return 3 * now <= 2 * told or 2 * now >= 3 * told
+
+
 def rough_meters(left: float) -> int:
     """Остаток пути, как его назвал бы человек: до десяти метров - с точностью до метра, до тридцати - до пяти, дальше -
     до десяти."""
@@ -458,6 +477,7 @@ __all__ = [
     "mixed",
     "over_limit",
     "past_term",
+    "places_after",
     "plan",
     "plan_claims",
     "quote",
@@ -469,10 +489,12 @@ __all__ = [
     "step_news",
     "step_status",
     "step_still",
+    "step_way",
     "stop_cuts",
     "summary",
     "task_limits",
     "task_of",
     "term_s",
     "turns_in_place",
+    "way_changed",
 ]
