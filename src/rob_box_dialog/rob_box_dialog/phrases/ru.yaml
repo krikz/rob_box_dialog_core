@@ -578,6 +578,7 @@ memory.forget.needs_forget_confirmation: ["Стереть всё, что я за
 memory.forget.needs_forget_me_confirmation: ["Забыть тебя совсем: имя, голос, лицо и записи? Скажи «да, забудь»."]
 memory.forget.nothing_to_forget: ["Такой записи о тебе у меня нет."]
 memory.forget.nothing_recorded: ["О тебе у меня ничего не записано."]
+memory.forget.owner_unavailable: ["Не вышло: хозяева памяти не ответили, и я всё ещё помню тебя. Попроси ещё раз чуть позже."]
 memory.forget.no_person: ["Не узнаю твой голос, а чужие записи не стираю."]
 memory.forget.no_person_unvoiced: ["Не знаю, кто ты, а чужие записи не стираю."]
 memory.forget.voice_unconfirmed: ["Голос знакомый, но не уверен чей — стирать не буду."]

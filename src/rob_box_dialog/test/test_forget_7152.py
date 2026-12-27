@@ -156,6 +156,8 @@ def test_everything_asks_first():
               "left": "лицо"}, None, "Стёр записи. А лицо — не вышло, попроси ещё раз чуть позже."),
     ("rejected", {}, kn.NOTHING_TO_FORGET_REASON, "Такой записи о тебе у меня нет."),
     ("rejected", {}, kn.NOTHING_RECORDED_REASON, "О тебе у меня ничего не записано."),
+    ("rejected", {}, "owner_unavailable",
+     "Не вышло: хозяева памяти не ответили, и я всё ещё помню тебя. Попроси ещё раз чуть позже."),
     ("rejected", {}, kn.NO_PERSON_REASON, "Не узнаю твой голос, а чужие записи не стираю."),
     ("rejected", {}, kn.VOICE_UNCONFIRMED_REASON, "Голос знакомый, но не уверен чей — стирать не буду."),
 ])
