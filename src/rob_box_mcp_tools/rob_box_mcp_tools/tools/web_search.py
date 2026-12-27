@@ -3,9 +3,9 @@
 
 LLM получает фактуру, которой нет в её обучающей выборке: погода, новости, цены, спорт, местные факты.
 
-Погода и новости — не поиском: выдача отдаёт прогноз и сводки двухмесячной давности, и модель пересказывает их как
-сегодняшние. Запрос о них узнают и исполняют ``rob_box_core.weather`` (Open-Meteo) и ``rob_box_core.news`` (ленты); не
-ответили — честный отказ, а не старое из поиска.
+Погода, новости и курсы — не поиском: выдача отдаёт прогноз, сводки и цены двухмесячной давности, и модель пересказывает
+их как сегодняшние. Запрос о них узнают и исполняют ``rob_box_core.weather`` (Open-Meteo), ``rob_box_core.news`` (ленты) и
+``rob_box_core.rates`` (Банк России, CoinGecko); не ответили — честный отказ, а не старое из поиска.
 
 Остальное — бэкенды по порядку (ADR-0148: какой отвечает и что значит ответ — решает код, а не модель):
 
@@ -39,7 +39,7 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any, Callable, List, Mapping, Optional, Tuple
 
-from rob_box_core import news, weather
+from rob_box_core import news, rates, weather
 from rob_box_mcp_tools.base import MCPTool, MCPToolParameter, MCPToolResult
 
 #: Транспорт HTTP — (method, url, headers, body, timeout) -> (status, body). В ядре (ADR-0167 Ш3)
@@ -52,6 +52,7 @@ BACKEND_DDGS = "ddgs"
 BACKEND_DEEPSEEK = "deepseek"
 BACKEND_WEATHER = "open-meteo"
 BACKEND_NEWS = "rss"
+BACKEND_RATES = "rates"
 #: Где погода, если места не назвали: переменная окружения и обычный ответ.
 HOME_ENV, HOME = "HOME_PLACE", "Москва"
 #: Новостей — не меньше: из трёх подряд идущих главное может и выпасть.
@@ -268,25 +269,24 @@ class SearchWebTool(MCPTool):
             ) if row
         ]
 
-    # ── Погода и новости ─────────────────────────────────────────────────
+    # ── Погода, новости, курсы ───────────────────────────────────────────
 
     def _live(self, query: str, count: int) -> Optional[MCPToolResult]:
-        """Прогноз или лента новостей; ``None`` — запрос не о них, и его ищут, как всё остальное."""
-        feed = news.asked(query)
-        if weather.asked(query) is not None:
-            backend = BACKEND_WEATHER
-        elif feed is not None:
-            backend = BACKEND_NEWS
-        else:
-            return None
-        try:
-            if backend == BACKEND_WEATHER:
-                rows = weather.rows(query, self._get_json, str(self._environ.get(HOME_ENV) or HOME))
-            else:
-                rows = news.rows(feed, self._get, datetime.now(timezone.utc), max(count, NEWS_MIN))
-        except Exception as exc:  # noqa: BLE001 — сеть или чужой ответ: свежего нет, а старое из поиска хуже отказа
-            return self._unavailable(query, [(backend, f"{type(exc).__name__}: {str(exc)[:200]}")])
-        return self._answer(query, backend, rows, tried=[backend])
+        """Прогноз, лента новостей или курс; ``None`` — запрос не о них, и его ищут, как всё остальное."""
+        now, home = datetime.now(timezone.utc), str(self._environ.get(HOME_ENV) or HOME)
+        feed, money = news.asked(query), rates.asked(query, now.year)
+        for backend, about, read in (
+            (BACKEND_WEATHER, weather.asked(query) is not None, lambda: weather.rows(query, self._get_json, home)),
+            (BACKEND_RATES, bool(money), lambda: rates.rows(money, self._get)),
+            (BACKEND_NEWS, feed is not None, lambda: news.rows(feed, self._get, now, max(count, NEWS_MIN))),
+        ):
+            if not about:
+                continue
+            try:
+                return self._answer(query, backend, read(), tried=[backend])
+            except Exception as exc:  # noqa: BLE001 — сеть или чужой ответ: свежего нет, а старое из поиска хуже отказа
+                return self._unavailable(query, [(backend, f"{type(exc).__name__}: {str(exc)[:200]}")])
+        return None
 
     def _get(self, url: str) -> bytes:
         status, raw = self._http()("GET", url, {"User-Agent": "rob-box"}, b"", LIVE_TIMEOUT_S)

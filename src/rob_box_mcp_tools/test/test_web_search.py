@@ -41,11 +41,11 @@ def test_deepseek_answers_when_ddgs_absent():
 
     def transport(method, url, headers, body, timeout):
         seen["url"] = url
-        assert json.loads(body)["query"] == "курс доллара"
+        assert json.loads(body)["query"] == "рецепт шарлотки"
         return 200, json.dumps({"results": [{"title": "t", "summary": "s", "url": "u"}]}).encode()
 
     tool = _tool(transport=transport)
-    res = tool.execute("курс доллара", max_results=1)
+    res = tool.execute("рецепт шарлотки", max_results=1)
     assert res.success
     assert res.data["backend"] == "deepseek"
     assert res.data["results"][0]["body"] == "s"
@@ -66,7 +66,7 @@ def test_empty_deepseek_is_honest_zero_results():
 
 def test_all_backends_down_is_search_unavailable():
     tool = _tool(transport=None, environ={})
-    res = tool.execute("курс доллара", max_results=1)
+    res = tool.execute("рецепт шарлотки", max_results=1)
     assert not res.success
     assert res.data["reason"] == SEARCH_UNAVAILABLE
     assert res.data["status"] == "rejected"
@@ -74,10 +74,23 @@ def test_all_backends_down_is_search_unavailable():
 
 def test_ddgs_answers_first():
     tool = _tool(environ={}, ddgs_available=True, ddgs_rows=[{"title": "t", "body": "b", "href": "h"}])
-    res = tool.execute("курс доллара", max_results=1)
+    res = tool.execute("рецепт шарлотки", max_results=1)
     assert res.success
     assert res.data["backend"] == "ddgs"
     assert res.data["results"][0]["body"] == "b"
+
+
+def test_rates_are_asked_from_the_bank():
+    """27.12.2026: поиск отдал доллар двухмесячной давности, а биткоин — в полтора раза дороже, чем он был."""
+    asked: list = []
+
+    def transport(method, url, headers, body, timeout):
+        asked.append(url)
+        return 200, ('<ValCurs Date="26.12.2026"><Valute><CharCode>USD</CharCode><Nominal>1</Nominal>'
+                     "<Value>81,9040</Value></Valute></ValCurs>").encode()
+
+    res = _tool(transport, {}, True, [{"title": "t", "body": "82,75", "href": "h"}]).execute("курс доллара сегодня")
+    assert res.data["backend"] == "rates" and "81,90" in res.data["results"][0]["body"] and len(asked) == 1
 
 
 def _forecast(home, answers):
