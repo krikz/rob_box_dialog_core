@@ -263,6 +263,70 @@ def test_a_place_is_looked_up_once_and_memory_is_bounded(search):
     assert len(web._kept) == web_search.KEPT_MAX
 
 
+class _EndOfTest(Exception):
+    """Паузы больше не будет: выход из вечного цикла."""
+
+
+def _live(web, now, rounds, between=lambda number: None):
+    """Прожить ``rounds`` пауз потока «прогноз дома»; ``between(номер)`` — что случилось к концу паузы."""
+    pauses = []
+
+    def pause(seconds):
+        if len(pauses) == rounds:
+            raise _EndOfTest
+        pauses.append(seconds)
+        now[0] += seconds
+        between(len(pauses))
+
+    with pytest.raises(_EndOfTest):
+        web.keep_home_forecast(pause)
+    assert pauses == [web_search.HOME_EVERY_S] * rounds
+
+
+def test_the_home_forecast_is_ready_before_it_is_asked(search):
+    """27.12.2026, приступ медленной сети: «какая погода» — тринадцать секунд и отказ. Вопрос сети больше не ждёт."""
+    asked: list = []
+    now = [0.0]
+    web, net = search(net=forecast("Самара", asked), environ={"HOME_PLACE": "Самара"}, clock=lambda: now[0])
+    seen = []
+
+    def question(_number):
+        before = len(net.calls)
+        seen.append((web.find("какая погода").success, web.find("погода в Самаре завтра").success, len(net.calls) - before))
+
+    _live(web, now, rounds=3, between=question)
+    assert seen == [(True, True, 0)] * 3
+    assert asked == ["Самара", *["прогноз"] * 4]  # место — один раз, прогноз — каждый срок
+
+
+def test_one_missed_round_is_not_seen_by_the_question(search, caplog):
+    now = [0.0]
+    good = forecast("Самара", [])
+    web, net = search(net=good, environ={"HOME_PLACE": "Самара"}, clock=lambda: now[0])
+    answer = good.reply
+    seen = []
+
+    def net_falls_then_question(number):
+        if number == 1:
+            net.reply = OSError("рукопожатие не уложилось в срок")
+            return
+        now[0] -= web_search.HOME_EVERY_S / 2  # спросили посреди паузы, сеть ещё лежит
+        before = len(net.calls)
+        seen.append((web.find("какая погода").success, len(net.calls) - before))
+        now[0] += web_search.HOME_EVERY_S / 2
+        net.reply = answer
+
+    _live(web, now, rounds=2, between=net_falls_then_question)
+    assert seen == [(True, 0)] and "рукопожатие не уложилось в срок" in caplog.text
+
+
+def test_a_silent_source_does_not_stop_the_home_forecast(search, caplog):
+    now = [0.0]
+    web, net = search(net=Net(OSError("сеть")), environ={}, clock=lambda: now[0])
+    _live(web, now, rounds=3)
+    assert len(net.calls) == 4 and caplog.text.count("прогноз дома не пришёл: OSError: сеть") == 4
+
+
 # ── Боевой HTTP ──────────────────────────────────────────────────────────
 
 

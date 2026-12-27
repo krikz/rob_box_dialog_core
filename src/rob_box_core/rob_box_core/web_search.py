@@ -61,6 +61,8 @@ LIVE_TIMEOUT_S = 6.0
 #: Прогноз, лента и курс за десять минут не меняются; источник молчит — годится ответ не старше трёх часов. На колонке
 #: 27.12.2026 прогноз приходил то за полсекунды, то за девять. Место на карте не переезжает — его помним всегда.
 KEEP_S, STALE_S, KEPT_MAX = 600.0, 3 * 3600.0, 32
+#: Прогноз дома спрашиваем сами вдвое чаще, чем он стареет: один провал сети вопросу не виден.
+HOME_EVERY_S = KEEP_S / 2
 MAX_RESULTS = 10
 SNIPPET_CHARS = 280
 #: ``summary`` DeepSeek написан для модели и длиннее сниппета DuckDuckGo; обрезка — потолок на токены.
@@ -136,11 +138,27 @@ class WebSearch:
             return self._found(query, backend, rows, [name for name, _ in silent])
         return self._unavailable(query, silent)
 
+    def keep_home_forecast(self, pause: Callable[[float], Any] = time.sleep) -> None:
+        """Прогноз дома — всегда под рукой. Для потока-демона того, кто держит поиск: сама не кончается.
+
+        Сеть площадки приступами отвечает по 4–7 с (rob_box_project#7011), и «какая погода» ждала её в момент вопроса:
+        27.12.2026 — тринадцать секунд и отказ. Спрашиваем заранее — вопрос берёт готовое, приступ ему не виден.
+        """
+        while True:
+            try:
+                weather.rows("", lambda url: self._get_json(url, HOME_EVERY_S), self._home())
+            except Exception as exc:  # noqa: BLE001 — источник молчит, и прежнего нет: спросим через срок
+                self._log.warning(f"[search_web] прогноз дома не пришёл: {type(exc).__name__}: {str(exc)[:200]}")
+            pause(HOME_EVERY_S)
+
+    def _home(self) -> str:
+        return str(self._environ.get(HOME_ENV) or HOME)
+
     def _sources(self, query: str, count: int) -> List[Source]:
         """Кого спросить, по порядку. О погоде, курсах и новостях — одного: старое из поиска хуже отказа."""
-        now, home = datetime.now(timezone.utc), str(self._environ.get(HOME_ENV) or HOME)
+        now = datetime.now(timezone.utc)
         if weather.asked(query) is not None:
-            return [(BACKEND_WEATHER, lambda: weather.rows(query, self._get_json, home))]
+            return [(BACKEND_WEATHER, lambda: weather.rows(query, self._get_json, self._home()))]
         money = rates.asked(query, now.year)
         if money:
             return [(BACKEND_RATES, lambda: rates.rows(money, self._get))]
@@ -180,11 +198,11 @@ class WebSearch:
 
     # ── Источники ────────────────────────────────────────────────────────
 
-    def _get(self, url: str) -> bytes:
+    def _get(self, url: str, keep_s: float = KEEP_S) -> bytes:
         """Ответ по адресу: недавний — из памяти, источник молчит — и не самый свежий."""
         at, kept = self._kept.get(url, (float("-inf"), b""))
         age = self._clock() - at
-        if age < KEEP_S or kept and url.startswith(weather.PLACES_URL):
+        if age < keep_s or kept and url.startswith(weather.PLACES_URL):
             return kept
         try:
             status, raw = self._transport("GET", url, {"User-Agent": "rob-box"}, None, LIVE_TIMEOUT_S)
@@ -198,11 +216,11 @@ class WebSearch:
         self._kept.pop(url, None)
         self._kept[url] = (self._clock(), raw)
         for old in list(self._kept)[:-KEPT_MAX]:
-            del self._kept[old]
+            self._kept.pop(old, None)  # прогноз дома спрашивает другой поток
         return raw
 
-    def _get_json(self, url: str) -> Mapping[str, Any]:
-        return json.loads(self._get(url))
+    def _get_json(self, url: str, keep_s: float = KEEP_S) -> Mapping[str, Any]:
+        return json.loads(self._get(url, keep_s))
 
     def _ddgs(self, query: str, count: int) -> Rows:
         """DuckDuckGo. Ошибка библиотеки, «No results found» и пустая выдача — одно: блок источника от промаха не
