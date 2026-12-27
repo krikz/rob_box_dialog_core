@@ -253,7 +253,7 @@ class Form:
     sing_over: bool = False
     backing: bool = True
     speech_required: bool = False
-    #: Реплика хода: «химер» в живом пении переводит форму в семью ``chimera`` (#5074). Пусто — форму решает один путь
+    #: Реплика хода: по её словам выбирается семья пения (``knowledge.sing_family``). Пусто — форму решает один путь
     #: хоста: реплики нет или у продукта нет тула, который нужен её семье (``turn.sung_words``).
     #: В равенстве формы не участвует: тесты и сброс хода сравнивают поля решения, не текст реплики.
     text: str = field(default="", compare=False)
@@ -289,21 +289,13 @@ class Form:
 
     @property
     def sing_form(self) -> Optional[kn.SingForm]:
-        """Что форма хода закрывает и требует по пути пения; не пение — ``None``.
-
-        Семья ``chimera`` берёт действие из реплики (:func:`knowledge.chimera_form_actions`): «спой» —
-        ``sing``, «скажи» — ``speak``, «сыграй» — ``play``. Строка :data:`knowledge.SING_FORMS` остаётся
-        действием пения; подмена на ходе не пишет в неё. Семья ``creature`` берёт из реплики существо:
-        в перечнях тула остаются оно и его вызовы (:func:`knowledge.creature_form`, rob_box_project#5542).
+        """Что форма хода закрывает и требует по пути пения; не пение — ``None``. Семья ``creature`` берёт из реплики
+        существо: в перечнях тула остаются оно и его вызовы (:func:`knowledge.creature_form`, rob_box_project#5542).
         """
         family = kn.sing_family(self.sing, self.sing_over, self.text)
         if family == "creature":
             return kn.creature_form(kn.creature_asked(self.text))
-        form = kn.SING_FORMS.get(family)
-        if form is None or family != "chimera":
-            return form
-        actions = kn.chimera_form_actions(self.text, self.sing)
-        return form if form.tool_actions == actions else replace(form, tool_actions=actions)
+        return kn.SING_FORMS.get(family)
 
     def closed_tools(self) -> Tuple[str, ...]:
         """Тулы, которых в этом ходе нет: путь пения и библиотечная просьба (вне среза и вне команды)."""
@@ -341,13 +333,10 @@ def form_schema(schema: Mapping[str, Any], form: Optional[Form] = None) -> Dict[
 
 
 def tool_schema(name: str, form: Optional[Form] = None) -> Mapping[str, Any]:
-    """Схема тула, которую ход показывает модели и которой судит ответ.
-
-    Каталог — как есть, кроме семьи ``chimera``: там действие — из реплики (``sing`` / ``speak`` / ``play``),
-    не список поставки, и поля чужих действий уходят (#5025, #5074, #5152). Одна функция и для схемы
-    модели, и для :func:`validate`.
-    Показ модели сужает поля ещё и вне этой семьи (``knowledge.chimera_model_schema``): валидатор вне
-    хода каталог не режет, иначе ``sing`` стал бы «лишним полем», а не «не из enum».
+    """Схема тула, которую ход показывает модели и которой судит ответ. Каталог — как есть, кроме
+    ``chimera_perform`` в семье ``creature``: там остаются существо из реплики и его вызовы. Одна функция и для схемы
+    модели, и для :func:`validate`. Показ модели сужает поля ещё и вне этой семьи (``knowledge.chimera_model_schema``):
+    валидатор вне хода каталог не режет, иначе чужое действие стало бы «лишним полем», а не «не из enum».
     """
     form = form or current_form()
     schema = get_tool(name).parameters
@@ -1250,7 +1239,7 @@ def _check_sing(cmd: Command, form: Form) -> None:
 
 
 def _sing_route_name(form: Form) -> str:
-    """Имя пути для строки нарушения: id пути хода, а у пустого пути — семья формы (``chimera``, ``beatbox``)."""
+    """Имя пути для строки нарушения: id пути хода, а у пустого пути — семья формы (``beatbox``, ``choir``)."""
     return form.sing or kn.sing_family(form.sing, form.sing_over, form.text)
 
 

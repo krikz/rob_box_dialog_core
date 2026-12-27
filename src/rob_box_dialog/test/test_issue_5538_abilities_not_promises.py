@@ -113,6 +113,6 @@ def test_a_real_promise_in_an_abilities_answer_is_the_price_of_the_rule():
 def test_the_form_log_names_the_family_of_an_empty_route():
     """Строка лога формы: у пустого пути видно семью (rob_box_project#5492: битбокс идёт без пути пения)."""
     assert sing_label(_form("робот зачитай битбокс кайфовый")) == "семья:beatbox"
-    assert sing_label(_form("скажи химерой привет")) == "семья:chimera"
+    assert sing_label(_form("спой химерой калинку")) == "семья:choir"
     assert sing_label(_form(HEARD)) == "-"
     assert sing_label(Form(sing="live:rap")) == "live:rap"

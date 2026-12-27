@@ -258,7 +258,7 @@ def test_edits_beatbox_and_plain_singing_keep_their_families():
     assert kn.sing_family("edit:rap+faster", text="сделай хором") == "edit"
     assert kn.sing_family("", text="зачитай битбокс хором") == "beatbox"
     assert kn.sing_family("live:song", text="зачитай хором аллигатором") == "creature"
-    assert kn.sing_family("live:song", text="спой химерой песню") == "chimera"
+    assert kn.sing_family("live:song", text="спой химерой песню") == "choir"
     assert kn.sing_family("live:song", text="спой инспектор гаджет") == "live"
     assert kn.sing_family("generate:song:V6", text="спой про кота") == "generate"
 
