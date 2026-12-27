@@ -12,6 +12,7 @@
 | что расслышано: гипотезы распознавания, нарезка на фразы, слова темы | `stt_hypotheses.py`, `speech_segmentation.py`, `topic_words.py` |
 | мост к шлему Quest и команды аватару | `bridge_protocol.py`, `avatar_command.py` |
 | память на диске: где файл и как меняется его схема | `tools_db.py`, `migrations/` |
+| свежее из сети: поиск — один на робота и колонку; погоду, новости и курсы он спрашивает не у поисковиков | `web_search.py`, `weather.py`, `news.py`, `rates.py` |
 | у робота: батарея, трансформы, классы предметов, режим прогона, запуск голоса | `battery.py`, `tf_lookup.py`, `object_classes.py`, `e2e_mode.py`, `dialog_engine.py` |
 | служебное | `message_gate.py`, `metrics_server.py`, `provider_publisher.py`, `token_estimate.py`, `msg_stub.py`, `tools/` |
 
