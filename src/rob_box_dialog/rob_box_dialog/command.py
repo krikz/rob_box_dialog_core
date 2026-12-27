@@ -277,7 +277,8 @@ class Form:
     waypoints: Optional[Tuple[str, ...]] = None
     #: Чем нарушение зовёт поездку не из ``waypoints``, когда ход пускают не по всей карте (``turn.trip_places``): в
     #: ответе на остановке без имени робота - ``VIOLATION_OFF_ROUTE``, в продолжении просьбы, что сама перечислила
-    #: места, - ``VIOLATION_UNASKED_PLACE``. Не в ``FORM_FIELDS``.
+    #: места, - ``VIOLATION_UNASKED_PLACE``, в ходе «куда ещё» к месту, что просили пропустить, -
+    #: ``VIOLATION_SKIPPED_PLACE``. Не в ``FORM_FIELDS``.
     elsewhere: str = kn.VIOLATION_UNKNOWN_WAYPOINT
     #: Куда робот едет или поедет сам: место идущей поездки, а стоит - следующее место маршрута (``turn.heading_now``).
     #: «Еду в холл» - правда о нём, а о другом месте - только с поездкой в команде (:func:`_goes_elsewhere`). Пусто - не
@@ -2098,6 +2099,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_APPROACH_AWAY: kn.APPROACH_AWAY_HINT,
     kn.VIOLATION_UNKNOWN_WAYPOINT: kn.UNKNOWN_WAYPOINT_HINT,
     kn.VIOLATION_OFF_ROUTE: kn.OFF_ROUTE_HINT,
+    kn.VIOLATION_SKIPPED_PLACE: kn.SKIPPED_PLACE_HINT,
     kn.VIOLATION_UNASKED_PLACE: kn.UNASKED_PLACE_HINT,
     kn.VIOLATION_TRIP_QUESTION: kn.TRIP_QUESTION_HINT,
     kn.VIOLATION_UNKNOWN_PERSON: kn.UNKNOWN_PERSON_HINT,
