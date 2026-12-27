@@ -226,6 +226,11 @@ class ChatPorts:
         ask = getattr(self._base, "map_items", None)
         return ask() if callable(ask) else None
 
+    @property
+    def trip_confirm(self) -> Any:
+        """Спрашивать ли перед поездкой - один режим у чата и Личности (порт хоста, ``turn.confirm_mode``)."""
+        return getattr(self._base, "trip_confirm", None)
+
     def _step(self, label: str) -> None:
         if self._progress is not None:
             self._progress(self._ref, label)

@@ -20,6 +20,8 @@
 чата, робота может не видеть (ADR-0165 §14.1, В7). Вопрос - :func:`route_question` («Маршрут: столовая, потом
 аудитория 101. Поехали?»), кадр - :func:`offer_route`: это текст, ждать его конца нечего, окно открыто сразу.
 
+Попросили «всегда спрашивай» - так же спрашивается любая поездка, «не переспрашивай» - никакая (:mod:`.trip_confirm`).
+
 Кадр снимают и срок, новый вопрос робота, тишина, оператор (``knowledge.TOOL_ASK_CLOSED_BY``), вопрос тула и вопрос
 модели, стоп (``Session.replace_epoch``), новая сессия. Решает код (ADR-0148), окно - кадр сессии с TTL (ADR-0150
 §7.2). Чистый модуль: часы - у сессии.
@@ -37,6 +39,7 @@ from rob_box_dialog import phrases
 from rob_box_dialog.address import ALONE_PHRASE, PERFORM_ANSWER, SOURCE_TELEGRAM, VOICE
 from rob_box_dialog.command import Command, ToolCall, parse, to_args
 from rob_box_dialog.session import Session
+from rob_box_dialog.trip_confirm import NEVER, mode_told
 from rob_box_dialog.words import strip_wake_word
 
 _TOKEN = re.compile(r"\w+")
@@ -199,7 +202,8 @@ def _kind(word: str, stems: Sequence[str], verbs: Tuple[str, ...] = _VERBS) -> O
 def reply(session: Session, text: str, source: str) -> Optional[Reply]:
     """Ответ человека на открытое предложение (:func:`pending`, :func:`answer`) или ``None``. Реплика из
     :data:`ANSWER_SOURCES` при открытом предложении его снимает: «да»/«нет» - :class:`Reply`, другая реплика - ``None``
-    (предложение не принято, ход идёт как обычно). Реплика из других источников кадр не трогает."""
+    (предложение не принято, ход идёт как обычно). «Не переспрашивай» в ответ на вопрос - тоже «да»: ехать просили.
+    Реплика из других источников кадр не трогает."""
     cmd = pending(session) if source in ANSWER_SOURCES else None
     if cmd is None:
         return None
@@ -207,6 +211,8 @@ def reply(session: Session, text: str, source: str) -> Optional[Reply]:
     words = str(frame.payload.get(_WORDS) or "") if frame is not None else ""
     close(session)
     verdict = answer(text, cmd, session.snapshot.wake_words)
+    if verdict is None and mode_told(strip_wake_word(text or "", session.snapshot.wake_words), offered=True) == NEVER:
+        verdict = True
     return Reply(cmd, verdict, words) if verdict is not None else None
 
 

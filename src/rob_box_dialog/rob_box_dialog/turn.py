@@ -107,6 +107,7 @@ from rob_box_dialog.place_words import listed_places, named_places
 from rob_box_dialog.route_words import (only_waiting, says_it_skips, says_it_stays, says_it_waits, told_not_to_go,
                                         told_to_go_on, told_to_skip, told_to_wait)
 from rob_box_dialog.spoken_numbers import counts
+from rob_box_dialog.trip_confirm import ALWAYS, NEVER, lasts, mode_once, mode_told
 from rob_box_dialog.voice_warmth import no_warm_voices
 from rob_box_dialog import state_claim
 from rob_box_dialog import stop_move
@@ -147,7 +148,7 @@ from rob_box_dialog.session import Session, SessionSnapshot, SpeakerRef
 from rob_box_dialog.speaker_adapter import asks_recognized, known_voice_registers, recognition_reply, speaker_block
 from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
 from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
-from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form,
+from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form, has_word,
                                   music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
 from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, catalogs_asked,
                                        find_named, item_slice, library_asked, map_item_tools, music_asked,
@@ -179,6 +180,8 @@ CODE_ORDER = "code_order"
 HALT_BY_WORDS = "halt_by_words"
 HOLD_BY_WORDS = "hold_by_words"
 GO_BY_WORDS = "go_by_words"
+#: ...и слов о том, спрашивать ли перед поездкой (:func:`answer_confirm`).
+CONFIRM_BY_WORDS = "confirm_by_words"
 #: ...и ответа кода о времени и числе (:func:`answer_clock`).
 CLOCK_BY_CODE = "clock"
 #: ...и подложки, которую код поставил идущему выступлению (:func:`back_performance`).
@@ -1621,6 +1624,8 @@ async def act_on_result(engine: "TurnEngine", turn: "_Turn", result: Any, snap: 
     result = unasked_by_words(engine, turn, result, snap)
     if isinstance(result, Command) and result.unasked:
         return await offer_trip(engine, turn, result, snap, last)
+    if isinstance(result, Command) and chat_trip_asked(engine, turn, result):
+        return None
     if isinstance(result, Command):
         return await engine._act(turn, result, snap, last=last)
     return await _close_invalid(engine, turn, result, snap, last=last)
@@ -1672,13 +1677,69 @@ def _driving_in(names: Sequence[str], text: str, about_item: bool = False) -> bo
 def unasked_by_words(engine: "TurnEngine", turn: "_Turn", result: Any, snap: SessionSnapshot) -> Any:
     """Поездки к цели в команде хода, которых слова человека не открыли (``tools_view.asked_trip_tools``: глагол
     движения открывает все, «найди …» - поиск знакомого), - пометка ``Command.unasked``: ход их предложит вопросом, а не
-    исполнит. Касается хода, что может предлагать поездку (:func:`trips_offered`); остальное - как есть."""
+    исполнит. «Всегда спрашивай» - вопросом любая, «не переспрашивай» - никакая (:func:`confirm_of`). Касается хода, что
+    может предлагать поездку (:func:`trips_offered`); остальное - как есть."""
     if not isinstance(result, Command) or not trips_offered(turn, snap):
         return result
-    asked = asked_trip_tools(slice_text(turn), bool(trips_in_flight(engine._ports)) or route_waits(engine))
+    mode = confirm_of(engine, turn)
+    if mode == NEVER:
+        return replace(result, unasked=())
+    moving = bool(trips_in_flight(engine._ports)) or route_waits(engine)
+    asked = asked_trip_tools(slice_text(turn), moving) if mode != ALWAYS else ()
     trips = tuple(dict.fromkeys(call.tool for call in result.actions if call.tool in kn.TRIP_ASK_TOOLS
                                 and call.tool not in asked and call.tool not in result.unasked))
     return replace(result, unasked=result.unasked + trips) if trips else result
+
+
+def confirm_mode(ports: Any) -> str:
+    """Спрашивать ли перед поездкой - режим робота (``trip_confirm``) по необязательному порту хоста ``trip_confirm``;
+    порта нет или режима не называли - ``""``."""
+    return str(getattr(getattr(ports, "trip_confirm", None), "mode", "") or "")
+
+
+def confirm_of(engine: "TurnEngine", turn: "_Turn") -> str:
+    """Спрашивать ли перед поездкой этого хода: слова просьбы («поезжай в холл, не переспрашивай») важнее режима."""
+    return mode_once(request_of(turn)) or confirm_mode(engine._ports)
+
+
+def told_confirm(engine: "TurnEngine", turn: "_Turn") -> str:
+    """Человек сказал, спрашивать ли перед поездками («не переспрашивай», «всегда спрашивай»): режим запоминает хост.
+    Возвращает его, если вся реплика о нём, - ответит код (:func:`answer_confirm`). Рядом с просьбой ехать режим
+    меняют только слова на будущее («…и больше не переспрашивай»), и ход идёт дальше - ``""``. Порта у хоста нет
+    (колонка, пульт оператора), это ход самого робота или ответ людей на остановке - ``""``."""
+    owner, said = getattr(engine._ports, "trip_confirm", None), request_of(turn)
+    if owner is None or turn.source not in trip_ask.ANSWER_SOURCES or len(turn.heard) > 1:
+        return ""
+    whole = mode_told(said, offered=trip_ask.pending(engine.session) is not None)
+    mode = whole or (mode_once(said) if lasts(said) else "")
+    if mode:
+        owner.set(mode)
+        engine._log.info(f"{LOG_MARK} {TRIP_ASK_MARK} перед поездкой: {mode} - по словам {said[:80]!r} "
+                         f"turn={turn.turn_id}")
+    return whole
+
+
+async def answer_confirm(engine: "TurnEngine", turn: "_Turn", mode: str) -> None:
+    """Режим подтверждения поездок поменяли (:func:`told_confirm`): отвечает код, 0 вызовов LLM; в тишине - молча."""
+    turn.stage, turn.reason = "done", CONFIRM_BY_WORDS
+    if engine.session.snapshot.top("Silence") is None:
+        engine._say(turn, engine._pick(kn.TRIP_CONFIRM_PHRASES[mode]))
+
+
+def confirm_note(engine: "TurnEngine", turn: "_Turn") -> str:
+    """Пометка кода к словам о режиме, которых код не понял («а как сделать, чтобы ты не переспрашивал?»,
+    ``knowledge.TRIP_CONFIRM_NOTE``): как сейчас и какими словами его меняют. Режима у хоста нет или речь о другом -
+    ``""``."""
+    if getattr(engine._ports, "trip_confirm", None) is None or not has_word(turn.text, kn.TRIP_CONFIRM_STEMS):
+        return ""
+    return kn.TRIP_CONFIRM_NOTE.format(now=kn.TRIP_CONFIRM_NOW[confirm_mode(engine._ports)])
+
+
+def chat_trip_asked(engine: "TurnEngine", turn: "_Turn", cmd: Command) -> bool:
+    """«Всегда спрашивай», а в чате просят поездку в одно место: «Поехали?» с кнопками, как у маршрута
+    (:func:`route_asked`; у вереницы его зовёт :func:`open_route`)."""
+    alone = not action_chain.runs_as_chain(cmd.actions)
+    return alone and confirm_of(engine, turn) == ALWAYS and route_asked(engine, turn, cmd, cmd.actions)
 
 
 async def offer_trip(engine: "TurnEngine", turn: "_Turn", cmd: Command, snap: SessionSnapshot,
@@ -1694,7 +1755,8 @@ async def offer_trip(engine: "TurnEngine", turn: "_Turn", cmd: Command, snap: Se
                          f"turn={turn.turn_id}")
         return await engine._act(turn, replace(cmd, unasked=()), snap, last=last)
     turn.stage, turn.reason = "done", TRIP_ASKED
-    speech_id = engine._say(turn, trip_ask.question(cmd))
+    route = confirm_of(engine, turn) == ALWAYS and len(trip_ask.targets(cmd)) > 1
+    speech_id = engine._say(turn, trip_ask.route_question(cmd) if route else trip_ask.question(cmd))
     if speech_id is not None:
         trip_ask.offer(engine.session, cmd, speech_id, slice_text(turn))
     engine._log.info(f"{LOG_MARK} {TRIP_ASK_MARK} предложено: {trip_ask.describe(cmd)} вне среза={list(cmd.unasked)} "
@@ -3222,9 +3284,10 @@ def open_route(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequenc
 
 def route_asked(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequence[ToolCall]) -> bool:
     """Маршрут по просьбе из Telegram (больше одной поездки) - сначала точки и «Поехали?» с кнопками: кто пишет из
-    чата, робота может не видеть (ADR-0165 §14.1, В7). Поручение с одной поездкой и маршруты голосом едут без вопроса
-    (#5756), «да» ведёт :func:`answer_trip`. Оператор держит робота - один отказ вместо вереницы отказов. ``True`` -
-    вереница не начинается: спросили или отказали."""
+    чата, робота может не видеть (ADR-0165 §14.1, В7). «Всегда спрашивай» - и перед одной поездкой, «не переспрашивай» -
+    ни перед какой (:func:`confirm_of`). У голоса вопрос свой (:func:`unasked_by_words`), «да» ведёт
+    :func:`answer_trip`. Оператор держит робота - один отказ вместо вереницы отказов. ``True`` - вереница не начинается:
+    спросили или отказали."""
     trips = len(trip_ask.targets(cmd))
     if engine.session.snapshot.agent != kn.TEXT_CHANNEL_AGENT or not trips:
         return False
@@ -3234,7 +3297,9 @@ def route_asked(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequen
         engine._log.info(f"{LOG_MARK} маршрут не начат: оператор держит робота turn={turn.turn_id}")
         engine._say(turn, phrases.text(kn.MOTION_HELD_PHRASE), None, "sad")
         return True
-    if turn.source != SOURCE_TELEGRAM or turn.reason == TRIP_CONFIRMED or trips < 2:
+    mode = confirm_of(engine, turn)
+    asked = mode != NEVER and trips >= (1 if mode == ALWAYS else 2)
+    if turn.source != SOURCE_TELEGRAM or turn.reason == TRIP_CONFIRMED or not asked:
         return False
     if action_chain.over_limit(action_chain.chain_of(actions)):
         return False  # не поедет в любом случае: фраза кода о длине вместо вопроса
@@ -4640,10 +4705,14 @@ def turn_work(engine: "TurnEngine", turn: _Turn, snap: SessionSnapshot) -> Await
 
     Ясный стоп Tier-1 при расхождении гипотез STT (#4017 C2, :func:`should_reask_stop`) — структурный переспрос
     кодом, без исполнения стопа и без «выполнил». Ответ на предложение поехать (``trip_ask.reply``, #6159) — раньше
-    всего: реплика человека его снимает, «да»/«нет» решает код (:func:`answer_trip`)."""
+    всего: реплика человека его снимает, «да»/«нет» решает код (:func:`answer_trip`). Ещё раньше - слова о том,
+    спрашивать ли вообще (:func:`told_confirm`): «не переспрашивай» на «Поехать?» - и режим, и «да»."""
+    mode = told_confirm(engine, turn)
     trip = trip_ask.reply(engine.session, turn.text, turn.source)
     if trip is not None:
         return answer_trip(engine, turn, trip, snap)
+    if mode:
+        return answer_confirm(engine, turn, mode)
     reply = tool_ask.reply(engine.session, turn.text, turn.source)
     if reply is not None:
         return answer_tool(engine, turn, reply, snap)
@@ -5181,7 +5250,7 @@ class TurnEngine:
         context = build_context(told)
         messages: List[Any] = [{"role": "system", "content": self._system}] if self._system else []
         messages += [{"role": e.role, "content": e.for_llm()} for e in history]
-        words = f"{user_text(turn, self._voices())}{route_note(self, turn)}"
+        words = f"{user_text(turn, self._voices())}{route_note(self, turn)}{confirm_note(self, turn)}"
         messages.append({"role": "user", "content": f"{context}\n\n{words}"})
         return messages
 
