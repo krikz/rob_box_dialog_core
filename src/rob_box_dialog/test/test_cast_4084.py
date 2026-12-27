@@ -164,14 +164,14 @@ def test_free_voices_are_the_catalogue_without_the_voices_of_the_running_heroes(
 
 
 def test_problem_counts_only_heroes_without_a_voice_against_the_free_voices():
-    """Сверка голосов (ревью PR #4112): герой идущего выступления (``fixed``) нового голоса не просит, а его голос
-    из каталога вычтен; каталог пуст - не сверяется."""
+    """Сверка голосов правки (ревью PR #4112): герой идущего выступления (``fixed``) нового голоса не просит, а его
+    голос из каталога вычтен; каталог пуст - не сверяется. Новому выступлению голосов хватает всегда."""
     pool = (("m1", "male"), ("f1", "female"), ("f2", "female"))
     cast = (cs.Role("ёж"), cs.Role("лиса"), cs.Role("волк"), cs.Role("сова"))
     roles = ["ёж", "лиса", "волк", "сова"]
     held = {cs.role_key("ёж"): "m1"}  # Busy.cast - по ключу роли (без регистра, ё = е)
     assert cs.problem("tale", 3, cast, roles[:3], pool) is None, "трём героям - три голоса"
-    assert cs.problem("tale", 4, cast, roles, pool)[:2] == (cs.BAD_CAST, "героев с репликами 4, свободных голосов для них 3")
+    assert cs.problem("tale", 4, cast, roles, pool) is None, "четвёртый говорит голосом робота"
     assert cs.problem("tale", 3, cast, roles[:3], pool, held) is None, "ёж держит свой голос, лиса и волк - два свободных"
     assert cs.problem("tale", 4, cast, roles, pool, held)[:2] == (
         cs.BAD_CAST, "героев с репликами 3, свободных голосов для них 2 (остальные заняты героями идущего выступления)")
