@@ -128,6 +128,9 @@ class Addressed:
     hypotheses: SttHypotheses = NO_HYPOTHESES
     #: Исходная голосовая фраза целиком задаёт движение на метр с настоящим ведущим вейком.
     forward_meter: bool = field(default=False, compare=False)
+    #: Дело на потом, чей срок подошёл (``later.due_turn``, ADR-0182): у просьбы (``knowledge.LATER_SOURCE``) - пометка кода к
+    #: её словам, у напоминания (``LATER_SAY_SOURCE``) - сама фраза, ``text`` тогда пуст: человек сейчас ничего не говорил.
+    later: str = ""
 
 
 @dataclass(frozen=True)

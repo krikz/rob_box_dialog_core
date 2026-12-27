@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ from rob_box_harness.core.tool_registry import ToolRegistry
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _GENERATOR = _REPO_ROOT / "tools" / "gen_tool_catalog.py"
+_ROBOT_CATALOG = _REPO_ROOT / "docker" / "sound" / "config" / "tool_catalog.json"
 
 
 # ── Требование: скилл объявляется поверх каталога ────────────────────────
@@ -206,9 +208,11 @@ def test_generator_rejects_an_orphan_tool() -> None:
 
 @pytest.mark.skipif(not _GENERATOR.exists(), reason="генератор не найден")
 def test_generator_accepts_the_current_assignment() -> None:
-    """Обратная сторона: сегодняшний расклад проходит обе проверки."""
+    """Обратная сторона: сегодняшний расклад проходит обе проверки. Тул, которого у робота ещё нет, здесь не судится: в ядре
+    он появляется раньше, а скилл генератор робота даёт ему вместе с тулом и новым пином (``later``, ADR-0182)."""
     gen = _load_generator()
-    entries = _catalog_entries()
+    robot = {tool["name"] for tool in json.loads(_ROBOT_CATALOG.read_text(encoding="utf-8"))["tools"]}
+    entries = [entry for entry in _catalog_entries() if entry["name"] in robot]
     gen._assign_skills(entries)
     assert all(e["skill"] or not e["llm_visible"] for e in entries)
 

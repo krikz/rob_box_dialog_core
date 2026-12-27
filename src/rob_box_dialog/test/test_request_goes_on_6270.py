@@ -211,7 +211,7 @@ def test_after_yes_to_an_offered_trip_the_continuation_sees_the_request():
 def test_the_request_sources_are_replies_of_a_person():
     assert set(kn.REQUEST_FROM_SOURCES) == {address.VOICE, address.ASK_REPLY, address.PERFORM_ANSWER,
                                             address.GREETING_REPLY, address.ALONE_PHRASE, address.BACKLOG_PICKUP,
-                                            kn.REQUEST_SOURCE}
+                                            kn.LATER_SOURCE, kn.REQUEST_SOURCE}
 
 
 # -- фразы ожидания --------------------------------------------------------------------------------------------------

@@ -29,6 +29,7 @@ from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.command import Command, bare_answer
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog import phrases, waypoint_names
+from rob_box_dialog.when import names_time
 from rob_box_dialog.words import (asks_robot_to_act, has_form, has_speech_manner, has_word, introduces_self,
                                   name_tokens, names_where_to, silence_noun_asked, without_forms)
 
@@ -48,10 +49,16 @@ def groups_for(snapshot: SessionSnapshot, text: str, carry: Sequence[str] = (),
     named = _faces_for(agent, text, named, carry, snapshot.owners)
     scene = ({"music"} if snapshot.music_playing else set()) - named
     weak = _named(text, "weak") - named - scene
-    if not named | scene | weak:
-        named = {g for g in carry if g in kn.TOOL_GROUPS and g not in kn.TOOL_GROUPS_EXPLICIT}
-        named = named or set(kn.TOOL_GROUPS_DEFAULT)
+    if not (named - _only_time(text)) | scene | weak:
+        kept = {g for g in carry if g in kn.TOOL_GROUPS and g not in kn.TOOL_GROUPS_EXPLICIT}
+        named = named | (kept or set(kn.TOOL_GROUPS_DEFAULT))
     return _ordered(named) + _ordered(scene) + _ordered(weak)
+
+
+def _only_time(text: str) -> set:
+    """Группа дел на потом, если её открыл один срок: «на десять», «в пять» - ответ на вопрос прошлого хода («На сколько
+    громкость?»), и его группы остаются."""
+    return set() if has_word(text, kn.LATER_STEMS + kn.LATER_EVENT_STEMS) else {kn.LATER_GROUP}
 
 
 def _faces_for(agent: str, text: str, named: set, carry: Sequence[str] = (),
@@ -444,6 +451,7 @@ def _named(text: str, field: str) -> set:
 def _by_rule(text: str) -> set:
     """Группы, которые открывает правило: ни основой, ни формой таблицы эти слова не поймать."""
     rules = (
+        (kn.LATER_GROUP, names_time),  # «через пять минут поезжай», «в три часа включи» (ADR-0182)
         (kn.SELF_INTRO_GROUP, introduces_self),  # «здравствуй, я Саша»
         (kn.FACE_ASK_GROUP, face_asked),  # «покажи победу»: «покажи» без «победы» лицо не просит
         (kn.VOICE_STEP_GROUP, has_speech_manner),  # «хватит тянуть резину» - про темп речи

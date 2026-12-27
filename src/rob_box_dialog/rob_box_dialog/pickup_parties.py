@@ -127,7 +127,10 @@ def _nobody(familiar: bool, initiator: Optional[SpeakerRef]) -> SpeakerRef:
 
 def pickup_speaker(addressed: Any, initiator: Optional[SpeakerRef]) -> Optional[SpeakerRef]:
     """Собеседник хода подхвата по правам (:func:`turn_speaker`); не подхват — ``None``: права у собеседника сессии,
-    как раньше (смену собеседника посреди хода ловит ``memory.speaker_changed``)."""
+    как раньше (смену собеседника посреди хода ловит ``memory.speaker_changed``). Отложенная просьба
+    (``knowledge.LATER_SOURCE``) — ничья: её дали раньше, и рядом сейчас может быть другой человек."""
+    if getattr(addressed, "source", "") == kn.LATER_SOURCE:
+        return SpeakerRef()
     picked = getattr(addressed, "picked", ())
     return turn_speaker(picked, initiator) if getattr(addressed, "pickup", False) and picked else None
 

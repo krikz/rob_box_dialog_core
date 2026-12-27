@@ -391,19 +391,32 @@ def _reason(outcome: StepOutcome) -> str:
 def _told(outcomes: Sequence[StepOutcome], stopped: bool, chain_steps: Sequence[Step] = ()) -> List[str]:
     """Что итог говорит о шагах: сделанные (кроме сказавших свою реплику остановки, ``StepOutcome.said``), не
     сделанные и причины их владельцев (кроме шага, что шёл при стопе: ``StepOutcome.cut``), не начатые. Сделанный и не
-    начатый поворот на месте у поездок - часть приезда (:func:`_named`); не сделанный поворот итог называет.
+    начатый поворот на месте у поездок - часть приезда (:func:`_named`); не сделанный поворот итог называет. Последними -
+    дела на потом (:func:`_put_off`).
     ``chain_steps`` - шаги всей вереницы, когда ``outcomes`` - только часть её (:func:`step_news`)."""
     steps = chain_steps or [o.step for o in outcomes]
-    done = _named([o.step for o in outcomes if o.status == _DONE and not o.said], steps)
-    skipped = _named([o.step for o in outcomes if o.status == kn.CHAIN_STEP_SKIPPED], steps)
-    missed = [o for o in outcomes if o.status not in (_DONE, _PENDING, kn.CHAIN_STEP_SKIPPED)]
+    later, rest = _put_off(outcomes)
+    done = _named([o.step for o in rest if o.status == _DONE and not o.said], steps)
+    skipped = _named([o.step for o in rest if o.status == kn.CHAIN_STEP_SKIPPED], steps)
+    missed = [o for o in rest if o.status not in (_DONE, _PENDING, kn.CHAIN_STEP_SKIPPED)]
     told = _grouped(done, "did")
     told += _grouped([o.step for o in missed], "missed")
     told += list(dict.fromkeys(_reason(o) for o in missed if o.note and not o.cut))
     if skipped:
         items = ", ".join(dict.fromkeys(map(_item, skipped)))
         told.append(phrases.text(_skipped_phrase(outcomes, stopped), items=items))
-    return told
+    return told + later
+
+
+def _put_off(outcomes: Sequence[StepOutcome]) -> Tuple[List[str], List[StepOutcome]]:
+    """Слова о делах на потом (``knowledge.LATER_TOOL``) и остальные исходы. О деле говорит его тул: «Через десять минут вернусь
+    на точку старта.», а не «Сделал: через десять минут»; не дошло до него - «На потом не поставил: …»."""
+    own = {id(o): str(getattr(o.result, "data", {}).get("summary") or "") for o in outcomes if o.step.call.tool == kn.LATER_TOOL}
+    skipped = [_item(o.step) for o in outcomes if id(o) in own and o.status == kn.CHAIN_STEP_SKIPPED]
+    said = [text for text in own.values() if text]
+    if skipped:
+        said.append(phrases.text(kn.CHAIN_LATER_SKIPPED_PHRASE, items=", ".join(skipped)))
+    return said, [o for o in outcomes if id(o) not in own or not (own[id(o)] or o.status == kn.CHAIN_STEP_SKIPPED)]
 
 
 def summary(outcomes: Sequence[StepOutcome], stopped: bool = False, timed_out: bool = False) -> str:
