@@ -11,6 +11,7 @@ LLM нет: ответы модели - заготовки, владельцы �
 
 import asyncio
 import json
+from unittest.mock import patch
 
 import pytest
 
@@ -195,7 +196,8 @@ def _calls(*calls, speech=None):
 
 
 def _run(ports, *turns):
-    """Ходы одного разговора - в одном движке: слова просьбы, что ждут ответа, живут в нём."""
+    """Ходы одного разговора - в одном движке: слова просьбы, что ждут ответа, живут в нём. Тулы здесь отвечают сразу:
+    окно старта поездки - настоящее, а не сжатое, иначе на загруженной машине обещание обгоняет ответ."""
     sessions = []
 
     async def main():
@@ -206,7 +208,8 @@ def _run(ports, *turns):
             await settle(engine)
             await asyncio.sleep(0)
 
-    asyncio.run(main())
+    with patch.object(kn, "TRIP_START_WINDOW_S", 3.0):
+        asyncio.run(main())
     return sessions[0]
 
 
