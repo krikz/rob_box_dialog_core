@@ -977,6 +977,8 @@ CONTEXT_BUDGET_TOKENS: Mapping[str, int] = MappingProxyType({
     "system": 4000, "snapshot": 1000, "tools": 4000, "window": 3000,
 })
 #: Разделы снимка хода ``<system_context>`` в порядке вывода (``context.build_context``): данные, а не правила.
+#: ``now`` — какой сейчас день и час, словами (``clock_ask.moment_told``): даёт хост, по часам и поясу продукта. Без него
+#: модель брала «сегодня» из старой выдачи поиска: 27.12.2026 на «какой сегодня праздник» искала «3 ноября 2026».
 #: ``user_profile`` — пока строки шва собеседника, структурой — с контрактом §7.5 (PR-11).
 #: ``speaker`` — кто сказал реплику (``speaker_adapter.speaker_block``): имя только при ``confirmed`` (§7.5, A30),
 #: кличка - под :data:`ABOUT_ONLY_FIELD`.
@@ -1011,7 +1013,7 @@ CONTEXT_BUDGET_TOKENS: Mapping[str, int] = MappingProxyType({
 #: класс, сколько секунд идёт); ``idle`` — задач нет. Данные собирает хост ТАРС по ленте Личности (доска задач,
 #: ``/dialog/tasks``); данных нет (лента молчит) — раздела нет.
 CONTEXT_SECTIONS: Tuple[str, ...] = (
-    "user_profile", "speaker", "speaker_memory", "tts_context", "speech_gender", "position", "trip", "robot_tasks",
+    "now", "user_profile", "speaker", "speaker_memory", "tts_context", "speech_gender", "position", "trip", "robot_tasks",
     "providers",
     "music_state",
     "performance", "recent_unaddressed", "background_since_reply", "background_summary", "backlog_pickup",

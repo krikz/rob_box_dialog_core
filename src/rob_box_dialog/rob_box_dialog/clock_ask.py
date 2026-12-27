@@ -101,6 +101,11 @@ def clock_answer(asked: ClockAsk, data: Mapping[str, Any], digits: bool = False)
     return " ".join(said)
 
 
+def moment_told(when: datetime) -> str:
+    """Раздел ``now`` снимка хода: «воскресенье, 27 декабря 2026, 09:20» — по часам продукта, в его поясе."""
+    return f"{_WEEKDAYS[when.weekday()]}, {when.day} {_MONTHS[when.month - 1]} {when:%Y, %H:%M}"
+
+
 def _moment(data: Mapping[str, Any]) -> Optional[datetime]:
     try:
         return datetime.fromisoformat(str(data.get("iso") or ""))
@@ -123,4 +128,4 @@ def day_word(day: int) -> str:
     return f"{'двадцать' if day < 30 else 'тридцать'} {_FIRST_DAYS[day % 10 - 1]}"
 
 
-__all__ = ["TODAY", "TOOL", "ClockAsk", "clock_answer", "clock_asked", "day_word"]
+__all__ = ["TODAY", "TOOL", "ClockAsk", "clock_answer", "clock_asked", "day_word", "moment_told"]

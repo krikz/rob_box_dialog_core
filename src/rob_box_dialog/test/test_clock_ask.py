@@ -12,7 +12,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.address import decide
 from rob_box_dialog.backlog import Backlog, Heard
-from rob_box_dialog.clock_ask import TOOL, ClockAsk, clock_answer, clock_asked, day_word
+from rob_box_dialog.clock_ask import TOOL, ClockAsk, clock_answer, clock_asked, day_word, moment_told
 from rob_box_dialog.command import Command
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.respond import ActionResult
@@ -96,6 +96,18 @@ def test_other_phrases_are_left_to_the_model(text):
 def test_the_answer_is_only_what_was_asked(asked, said, typed):
     assert clock_answer(asked, CLOCK) == said
     assert clock_answer(asked, CLOCK, digits=True) == typed
+
+
+def test_the_model_is_told_what_day_it_is():
+    """27.12.2026: на «какой сегодня праздник» модель искала «3 ноября» — дату прошлой выдачи поиска."""
+    from datetime import datetime
+
+    from rob_box_dialog.context import build_context
+
+    now = moment_told(datetime(2026, 12, 27, 9, 5))
+    assert now == "воскресенье, 27 декабря 2026, 09:05"
+    snapshot = build_context({"speaker": {"name": None}, "now": now}).splitlines()
+    assert snapshot[1] == f"  <now>{now}</now>"
 
 
 def test_tomorrow_crosses_the_year():
