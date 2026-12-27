@@ -18,6 +18,8 @@ ACAPELLA = (
     "зачитай рэп акапелла", "зачитай акапеллу рэп", "акапельно зачитай рэп", "зачитай рэп а капелла", "рэп без бита",
     "робот, прочитай рэп про енота без музыки", "давай рэпчик без подложки", "порепь без бита",
 )
+#: Реестр хоста, у которого Химера есть: голос её реплик ставит код.
+ROBOT_VOICES = (("chimera:chimera_male", "Химера"),)
 CHIMERA = (
     "зачитай рэп химерой", "химерой зачитай рэп про енота", "прочитай рэп голосом химеры", "почитай рэпчик химерой",
     "давай рэп химерой", "робот, рэп химерой", "а можешь химерой рэп зачитать", "порепь химерой",
@@ -97,7 +99,7 @@ def test_the_model_does_not_take_the_voice_for_a_theme(text, order):
 
 def test_only_the_model_hears_the_order_without_the_voice():
     turn = _Turn("t1", 0, "зачитай рэп химерой про кота", VOICE, deadline=None)
-    assert user_text(turn) == "зачитай рэп про кота"
+    assert user_text(turn, ROBOT_VOICES) == "зачитай рэп про кота"
     assert chimera_voice(turn.text) == "chimera_male", "голос код берёт из реплики, как она сказана"
 
 
@@ -108,10 +110,10 @@ def test_the_voices_are_those_of_the_catalog():
 
 def test_every_verse_of_the_rap_is_read_by_chimera_and_the_robot_keeps_its_voice():
     rap = Command(perform=Performance(kind="rap", segments=("Раз.", "Два."), backing="beatbox"))
-    said = asked_voice(rap, "зачитай рэп химерой")
+    said = asked_voice(rap, "зачитай рэп химерой", ROBOT_VOICES)
     assert said.perform.voice_per_segment == ("chimera_male", "chimera_male") and not said.voice
-    assert asked_voice(rap, "зачитай рэп") == rap
+    assert asked_voice(rap, "зачитай рэп", ROBOT_VOICES) == rap
     tale = Command(perform=Performance(kind="tale", segments=("Жила-была химера.", "Конец."), backing="none"))
-    assert asked_voice(tale, "расскажи сказку про химеру") == tale
+    assert asked_voice(tale, "расскажи сказку про химеру", ROBOT_VOICES) == tale
     named = Command(voice="alena", perform=rap.perform)
     assert asked_voice(named, "спой голосом алёны").perform.voice_per_segment == ("alena", "alena")
