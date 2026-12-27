@@ -142,6 +142,29 @@ def test_at_the_stop_the_turn_comes_back_to_the_model_and_then_it_speaks():
     assert FACE in tools_at_stop
 
 
+@pytest.mark.parametrize("near", [FACE, kn.APPROACH_TOOL])
+def test_a_turn_or_an_approach_that_did_not_work_out_does_not_cancel_the_tour(near):
+    """«Не повернулся к людям: тесно», «никого не вижу» - место прежнее, экскурсия едет дальше; несостоявшаяся поездка
+    остаток гасит."""
+    tour = Answer(parse({"speech": "Идём!", "actions": [{"tool": near, "args": {}}, trip("столовая"), trip("холл")]}), "stub")
+
+    def went(outcome):
+        ports = Ports([tour], outcome=outcome)
+
+        async def main():
+            engine = engine_for(ports)
+            await engine.run(Addressed("Робот, поезжай с гостями в столовую и в холл", VOICE))
+            await asyncio.wait_for(settle(engine), 10.0)
+
+        asyncio.run(main())
+        return [row[1] for row in ports.log if row[0] == "go"], [row[1] for row in ports.log if row[0] == "say"][-1]
+
+    places, last = went({near: ("rejected", "blocked")})
+    assert places == [near, "столовая", "холл"] and "Дальше не еду" not in last and "Доехал: столовая, холл." in last
+    places, last = went({"столовая": ("rejected", "aborted")})
+    assert places == [near, "столовая"] and last.endswith("Дальше не еду: холл.")
+
+
 # --- правило --------------------------------------------------------------------------------------------------------
 
 

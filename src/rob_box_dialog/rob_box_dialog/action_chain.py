@@ -298,6 +298,20 @@ def step_status(status: str, reason: Optional[str], data: Mapping[str, Any]) -> 
     return status
 
 
+def near_miss(outcome: StepOutcome) -> bool:
+    """Не вышел поворот на месте или подъезд к человеку рядом (``knowledge.STOP_MOTION_TOOLS``): робот почти там же, где
+    был. «Тесно развернуться», «никого не вижу» отменяли всю экскурсию - «Дальше не еду: столовая»."""
+    missed = outcome.status not in (_DONE, _PENDING, kn.CHAIN_STEP_SKIPPED)
+    return missed and (turns_in_place(outcome.step.call) or outcome.step.call.tool in kn.STOP_MOTION_TOOLS)
+
+
+def stops_rest(outcome: StepOutcome) -> bool:
+    """Гасит ли исход остаток вереницы: несостоявшаяся поездка - да, робот неизвестно где; :func:`near_miss` - нет. Руль
+    занят - откажет и следующая поездка."""
+    missed = outcome.status not in (_DONE, _PENDING, kn.CHAIN_STEP_SKIPPED)
+    return missed and kn.CHAIN_CLASSES[outcome.step.cls].stops_rest and not near_miss(outcome)
+
+
 def mixed(cmd: "Command") -> Tuple[str, ...]:
     """Классы команды, которым рядом с длинной вереницей нельзя (``ChainClass.alongside``: знакомство, выступление).
     Вереница короткая или из одного шага (``CHAIN_MIN_STEPS``) - ``()``: команда идёт как сейчас (ADR-0165 §4.1,
@@ -360,11 +374,7 @@ def _skipped_phrase(outcomes: Sequence[StepOutcome], stopped: bool) -> str:
     и остаток - «Не стал»: остаток отменил человек, а не провал поездки (ADR-0165 §12 HIL п. 3)."""
     if stopped:
         return kn.CHAIN_SKIPPED_PHRASE
-    motion_failed = any(
-        o.status not in (_DONE, _PENDING, kn.CHAIN_STEP_SKIPPED) and kn.CHAIN_CLASSES[o.step.cls].stops_rest
-        for o in outcomes
-    )
-    return kn.CHAIN_MOTION_FAILED_PHRASE if motion_failed else kn.CHAIN_SKIPPED_PHRASE
+    return kn.CHAIN_MOTION_FAILED_PHRASE if any(map(stops_rest, outcomes)) else kn.CHAIN_SKIPPED_PHRASE
 
 
 def _reason(outcome: StepOutcome) -> str:
