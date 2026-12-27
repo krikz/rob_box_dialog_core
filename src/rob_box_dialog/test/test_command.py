@@ -585,12 +585,12 @@ def test_cast_structure_violations_4084(perform, detail):
     assert detail in res.violations[0].detail
 
 
-def test_more_speaking_heroes_than_role_voices_is_a_violation_4084():
+def test_a_hero_without_a_free_voice_speaks_with_the_voice_of_the_robot_4084():
+    """«Пусть все трое разговаривают», а голосов два (Химера): до 27.12.2026 - нарушение и повтор у модели."""
     four = ["Жил-был кот.", "Мяу.", "Гав.", "Ква."]
     raw = {"perform": {"kind": "tale", "segments": four, "role_per_segment": ["", "кот", "пёс", "жаба"],
                        "cast": [{"name": "кот"}, {"name": "пёс"}, {"name": "жаба"}]}}
-    small = cm.Busy(voices=("alena", "zahar"))
-    assert "голосов для них 2" in bad(raw, "bad_cast", busy=small).violations[0].detail
+    assert ok(raw, busy=cm.Busy(voices=("alena", "zahar"))).perform.voice_per_segment == ("", "alena", "zahar", "")
     assert len(set(ok(raw, busy=POOL).perform.voice_per_segment) - {""}) == 3
 
 
