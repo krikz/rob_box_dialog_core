@@ -141,7 +141,7 @@ from rob_box_dialog.speaker_adapter import asks_recognized, known_voice_register
 from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
 from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
 from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form,
-                                  music_stop_claimed, name_tokens, same_stop_rest)
+                                  music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
 from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, catalogs_asked,
                                        find_named, item_slice, library_asked, map_item_tools, music_asked,
                                        needs_words, report_named, robot_asked, show_asked, speech_asked, stop_slice,
@@ -394,6 +394,11 @@ class _Turn:
     #: Чем модель промолчала в этом ходе (``Command.passed``, :func:`close_passed`); не молчала - ``""``. По нему
     #: вереница решает, были ли слова человека на остановке роботу (:func:`keep_words`).
     passed: str = ""
+
+
+def request_of(turn: "_Turn") -> str:
+    """Реплика хода без имени, которым позвали: «Игорёк, запомни, что…» → «запомни, что…»."""
+    return strip_wake_word(turn.text, turn.wake_words)
 
 
 def picked_heard(addressed: Addressed) -> Tuple[Tuple[str, str], ...]:
@@ -1775,7 +1780,7 @@ def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) ->
     own = own_tools(snapshot)  # звук и сцену, которых у продукта нет, код не заказывает
     fresh = asked_siren(log, turn, fresh, own)  # названный звук и мигалка, которых модель не заказала (#5020)
     fresh = shown_with_speech(log, turn, fresh, own)  # «расскажи и покажи»: сцена, которую модель забыла (#5094)
-    fresh = dictated_fact(log, turn, fresh)  # диктовка факта без тула модели (#5128)
+    fresh = dictated_fact(log, turn, fresh, last)  # диктовка факта без тула модели (#5128)
     fresh = says_as_chimera(fresh, turn.text, engine._voices(), snapshot.agent)  # «скажи химерой привет» (#5542)
     names = foreign_keys(engine.log.window(exclude=turn.turn_id), turn, fresh, snapshot)
     fresh = unnamed_without_retry(log, turn, fresh, names, last)
@@ -1935,13 +1940,17 @@ def shown_with_speech(log: Any, turn: "_Turn", cmd: Command, own: Collection[str
     return fresh
 
 
-def dictated_fact(log: Any, turn: "_Turn", cmd: Command) -> Command:
+def dictated_fact(log: Any, turn: "_Turn", cmd: Command, last: bool) -> Command:
     """Продиктованный факт без тула в команде — вызовом кода (#5128).
 
     «Запомни про меня…» модель закрывала словами «Запомнил» и ``memory_save`` не звала.
     Слова модели не подменяются: что звучит при успехе, решает :func:`fact_dictation.saved`.
+    Пока она только смотрит, что уже записано (одни ``query``, итерации ещё есть), ответ впереди: на колонке
+    27.12 факт записался дважды - словами человека и следом её словами.
     """
-    fresh, done = fact_dictation.with_dictated(turn.text, cmd, turn.acted)
+    if cmd.actions and not last and all(kn.call_class(a.tool, a.args) == _QUERY for a in cmd.actions):
+        return cmd
+    fresh, done = fact_dictation.with_dictated(request_of(turn), cmd, turn.acted)
     if done:
         log.info(f"{LOG_MARK} диктовка факта: код добавил {done} (модель тул не звала) turn={turn.turn_id}")
     return fresh
@@ -2404,7 +2413,8 @@ async def _close_invalid(engine: "TurnEngine", turn: _Turn, invalid: Invalid, sn
     own = own_tools(snap)
     invalid = replace(invalid, salvage=siren_ask.salvage_with_asked(turn.text, invalid.salvage, turn.acted, own))
     invalid = replace(invalid, salvage=speech_show.salvage_with_show(turn.text, invalid.salvage, turn.acted, own))
-    invalid = replace(invalid, salvage=fact_dictation.salvage_with_dictated(turn.text, invalid.salvage, turn.acted))
+    invalid = replace(invalid, salvage=fact_dictation.salvage_with_dictated(request_of(turn), invalid.salvage,
+                                                                          turn.acted))
     log.warning(f"{LOG_MARK} невалидная команда {why} → допустимых действий {len(invalid.salvage)}, итог скажет код")
     if action_chain.runs_as_chain(invalid.salvage):  # повтор не помог - вереница с планом кода (ADR-0165 §3)
         start_chain(engine, turn, Command(expression=expression or Expression()), invalid.salvage, snap)
@@ -4518,7 +4528,8 @@ class TurnEngine:
         turn.expression = command_face(cmd.expression, results, turn.text, earlier=turn.expression,
                                        wake_words=turn.wake_words)
         heard = unsaid_notes(turn, unsaid_trips(turn, unsaid_stops(turn, results)))
-        outcome = _spoken_outcome(cmd, heard, self.session.snapshot.agent, self.log.performing(), turn.text)
+        request = request_of(turn)
+        outcome = _spoken_outcome(cmd, heard, self.session.snapshot.agent, self.log.performing(), request)
         outcome = replace_timeout_outcome(self, turn, results, outcome)  # прежний сет звучит - не «не заиграла» (#4479)
         # провал - грустно, вопрос тула («Удалить «X»?») - эмоцией вопроса, иначе лицом модели; подъезд к знакомому не в
         # кадре - вопрос «Поискать?» и кадр поиска (search_offer, #6159); пустая фраза не звучит (_say)
@@ -4538,7 +4549,7 @@ class TurnEngine:
         note_perform_count(self, turn.turn_id, cmd, owned and not refusal)  # счёт сегментами правится как счёт (#4342)
         self._say(turn, refusal, None, "sad")  # отказ владельца выступления — фраза кода, а не тишина ("" — нет)
         lines = _content_lines(
-            cmd, self.session.snapshot.agent, segments=not owned, text=turn.text, results=unsaid_notes(turn, results))
+            cmd, self.session.snapshot.agent, segments=not owned, text=request, results=unsaid_notes(turn, results))
         said = [self._say(turn, text, voice or None, cmd.expression.emotion) for text, voice in lines]
         if cmd.ask is not None and not cmd.actions:
             self.session.set_pending_ask(cmd.ask)

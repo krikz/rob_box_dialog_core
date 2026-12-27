@@ -15,7 +15,8 @@ from rob_box_dialog.command import Command, Invalid, ToolCall
 from rob_box_dialog.session import Session
 from rob_box_dialog.turn import Answer, TurnEngine
 
-N206 = "робот запомни про меня борис болеет за спартак и всегда приносит пиццу"
+SAID = "запомни про меня борис болеет за спартак и всегда приносит пиццу"
+N206 = f"робот {SAID}"
 N206_FACT = "борис болеет за спартак и всегда приносит пиццу"
 SAVE = ToolCall("memory_save", {"fact": "модель записала другое", "category": "general"})
 
@@ -71,9 +72,10 @@ class Ports:
         return None
 
 
-def _run(text, actions):
-    ports = Ports([Answer(Command(speech="Запомнил!", actions=actions), "deepseek")])
-    asyncio.run(TurnEngine(Session("personality"), ports, system_prompt="Ты робот.").run(Addressed(text, VOICE)))
+def _run(text, *steps, session=None):
+    ports = Ports([Answer(Command(speech="Запомнил!", actions=actions), "deepseek") for actions in steps])
+    engine = TurnEngine(session or Session("personality"), ports, system_prompt="Ты робот.")
+    asyncio.run(engine.run(Addressed(text, VOICE)))
     return ports.executed
 
 
@@ -85,13 +87,13 @@ def _saved(executed):
 
 
 def test_n206_live_text_without_colon_is_the_dictated_fact():
-    """Дословный n206: STT без двоеточия, вейк «робот» в начале. Хвост — дословно, не пересказ."""
-    assert fact_dictation.dictated_fact(N206) == N206_FACT
+    """Дословный n206: STT без двоеточия. Хвост — дословно, не пересказ."""
+    assert fact_dictation.dictated_fact(SAID) == N206_FACT
 
 
 def test_colon_and_comma_forms_keep_the_tail_verbatim():
     """Обороты из задачи: двоеточие и запятая снимаются, хвост не пересказывается."""
-    assert fact_dictation.dictated_fact("Робот, запомни про меня: Борис болеет за Спартак") == (
+    assert fact_dictation.dictated_fact("Запомни про меня: Борис болеет за Спартак") == (
         "борис болеет за спартак"
     )
     assert fact_dictation.dictated_fact("запомни, что Саша любит чай") == "саша любит чай"
@@ -119,7 +121,6 @@ def test_remember_me_without_a_fact_is_a_registration_not_a_dictation():
     «Запомни меня навсегда» — уже факт: хвост не одно слово «меня».
     """
     assert fact_dictation.dictated_fact("запомни меня") is None
-    assert fact_dictation.dictated_fact("робот, запомни меня") is None
     assert fact_dictation.dictated_fact("запомни меня навсегда") == "меня навсегда"
 
 
@@ -146,7 +147,7 @@ def test_remember_the_place_is_a_waypoint_not_a_fact():
 
 
 def test_a_dictation_buried_after_other_words_is_not_taken():
-    """«Запомни» не первое слово после вейка — не команда диктовки, код не выдёргивает хвост."""
+    """«Запомни» не первое слово реплики — не команда диктовки, код не выдёргивает хвост."""
     assert fact_dictation.dictated_fact("слушай запомни про меня борис болеет за спартак") is None
 
 
@@ -159,15 +160,34 @@ def test_n206_turn_saves_the_dictated_words_once_when_the_model_called_nothing()
     assert saved == [{"fact": N206_FACT, "category": "general"}]
 
 
+def test_the_dictation_is_saved_whatever_the_product_is_called():
+    """Колонка: «Игорёк, запомни…». Имя продукта — из его профиля; стоял только «робот», и на колонке запись
+    держалась на одной модели."""
+    for name, said in (("игорёк", "Игорёк, запомни: код домофона тридцать восемь"),
+                       ("робокс", "Робокс, запомни, что код домофона тридцать восемь")):
+        saved = _saved(_run(said, (), session=Session("personality", wake_words=("робот", name))))
+        assert saved == [{"fact": "код домофона тридцать восемь", "category": "general"}], name
+
+
 def test_a_memory_save_already_in_the_turn_adds_nothing():
     """Тул уже в команде — ноль дополнительных записей, даже если текст модели другой."""
     saved = _saved(_run(N206, (SAVE,)))
     assert saved == [{"fact": "модель записала другое", "category": "general"}]
 
 
+def test_the_model_looks_first_and_the_fact_is_saved_once():
+    """Модель сначала смотрит, что уже записано: код ждёт её ответа. Записала сама - второй записи нет, промолчала -
+    записывает код."""
+    look = ToolCall("memory_search", {"query": "спартак"})
+    for answer, fact in (((SAVE,), "модель записала другое"), ((), N206_FACT)):
+        executed = _run(N206, (look,), answer)
+        assert executed[0] == [("memory_search", {"query": "спартак"})]
+        assert _saved(executed) == [{"fact": fact, "category": "general"}]
+
+
 def test_a_memory_save_already_acted_this_turn_adds_nothing():
     """Тул исполнен раньше в ходе — код не пишет второй раз."""
-    assert fact_dictation.owed(N206, (), (SAVE,)) is None
+    assert fact_dictation.owed(SAID, (), (SAVE,)) is None
 
 
 def test_question_introduction_and_meta_add_no_call():
@@ -219,7 +239,7 @@ def test_the_saved_fact_comes_back_from_the_owner_reader(tmp_path):
 
     db = str(tmp_path / "facts.db")
     memory = VoiceMemory(db_path=db, migrations=())
-    call = fact_dictation.save_call(fact_dictation.dictated_fact(N206))
+    call = fact_dictation.save_call(fact_dictation.dictated_fact(SAID))
     fact_id = memory.save_fact(call.args["fact"], category=call.args["category"], speaker_id="person-7be0")
     memory.close()
 
