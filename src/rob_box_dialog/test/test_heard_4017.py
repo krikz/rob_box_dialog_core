@@ -20,6 +20,7 @@ from rob_box_dialog import command as cm
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import VOICE, Addressed, decide
 from rob_box_dialog.backlog import Backlog, Heard
+from rob_box_dialog.chimera_ask import chimera_voice
 from rob_box_dialog.command import Command, Form
 from rob_box_dialog.grammar import match
 from rob_box_dialog.heard import (
@@ -60,6 +61,7 @@ def _heard(text, source="respeaker"):
         ),
         ("Всох, в глуши!", "всё, глуши!", "«Всох, в глуши» → «всё, глуши»"),
         ("всё глушу", "всё, глуши", "«всё глушу» → «всё, глуши»"),
+        ("скажите мерой доброе утро", "скажи химерой доброе утро", "«скажите мерой» → «скажи химерой»"),
     ],
 )
 def test_live_distortion_at_the_head_is_repaired_and_the_rest_kept(text, said, fix):
@@ -78,6 +80,7 @@ def test_live_distortion_at_the_head_is_repaired_and_the_rest_kept(text, said, f
         "все глуши",
         "всё, глуши",
         "хватит",
+        "скажите какой мерой мерить",
         "",
         "   ",
     ],
@@ -90,12 +93,17 @@ def test_none_is_empty_text():
     assert repair(None) == Repaired("")
 
 
+def _decided(text):
+    """Что по словам решает код: ясный стоп, голос Химеры на одну реплику."""
+    return stop_verdict(f"робот {text}") == STOP_CLEAR, chimera_voice(text)
+
+
 @pytest.mark.parametrize("heard, said", list(kn.HEARD_FIXES.items()))
-def test_every_fix_turns_a_missed_stop_into_a_clear_stop(heard, said):
-    """Строка таблицы нужна, только если она меняет решение: искажённая форма — не ясный стоп, починенная — ясный."""
+def test_every_fix_changes_what_the_code_decides(heard, said):
+    """Строка таблицы нужна, только если она меняет решение: искажённую форму код не понял, починенную - понял."""
     distorted = " ".join(heard)
-    assert stop_verdict(f"робот {distorted}") != STOP_CLEAR
-    assert stop_verdict(f"робот {repair(distorted).text}") == STOP_CLEAR
+    assert _decided(distorted) == (False, "")
+    assert any(_decided(repair(distorted).text))
     assert heard == tuple(w.lower().replace("ё", "е") for w in heard), "ключ таблицы — как слова сверки"
 
 
