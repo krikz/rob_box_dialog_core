@@ -25,6 +25,8 @@ HOURS = (3, 9, 15, 21)
 A_CITY = 100_000
 
 _WORD = re.compile(r"[a-zа-яё]+(?:-[a-zа-яё]+)*", re.IGNORECASE)
+#: «Погода на Новый год» — а Новый Уренгой остаётся городом.
+_HOLIDAY = re.compile(r"\bнов(?:ый|ого|ому|ым) год\w*|\bрождеств\w*|\bпраздник\w*|\bканикул\w*", re.IGNORECASE)
 _ABOUT = ("погод", "осадк")
 _SUN = ("закат", "восход", "рассвет")
 #: «Время заката», «во сколько рассвет» — о солнце, «Рассвет мертвецов» — нет.
@@ -65,7 +67,7 @@ _ADJECTIVE_ENDS: Tuple[Tuple[str, str], ...] = (
 
 def asked(query: str) -> Optional[str]:
     """Место из запроса о погоде: «погода в Москве завтра» → «Москве», не названо — «». Запрос не о погоде — ``None``."""
-    words = _WORD.findall(query or "")
+    words = _WORD.findall(_HOLIDAY.sub(" ", query or ""))
     plain = [word.lower().replace("ё", "е") for word in words]
     about = any(word.startswith(_ABOUT) for word in plain) or (
         any(word.startswith(_SUN) for word in plain) and any(word.startswith(_SUN_NEAR) for word in plain))
