@@ -11,14 +11,14 @@ The tools read `node.voice_memory` (a VoiceMemory instance set on MCPServer).
 If voice_memory is not initialised yet, all tools return an informative error
 instead of crashing.
 
-Память о людях - всегда чья-то (#1770, #4023): ``speaker_id`` вызова или «кто
-сейчас» (``EncounterSeam``, только подтверждённое имя). Нет ни того, ни другого -
-отказ ``rejected{no_person}`` (:func:`_no_person`): общих фактов не пишем, по
+Память о людях - всегда чья-то (#1770, #4023), и чья - говорит только ``speaker_id``
+вызова: диалог кладёт туда собеседника хода (``rob_box_dialog.memory.bind_person``). Нет
+его - отказ ``rejected{no_person}`` (:func:`_no_person`): общих фактов не пишем, по
 памяти всех людей не ищем и контекст всех не отдаём.
 
 Ядро диалога (ADR-0167 Ш3): модуль портирован в rob_box_dialog_core (нейтральный тул:
-читает только ``node.voice_memory``/``EncounterSeam`` от хоста). Импорт ``base`` —
-абсолютный (namespace-пакет в пакете ядра).
+читает только ``node.voice_memory`` хоста). Импорт ``base`` - абсолютный (namespace-пакет
+в пакете ядра).
 """
 
 from __future__ import annotations
@@ -31,42 +31,15 @@ from rob_box_dialog import knowledge as kn
 
 from rob_box_mcp_tools.base import MCPTool, MCPToolParameter, MCPToolResult
 
-#: Отказ тула памяти без собеседника (#4023): ни ``speaker_id`` в вызове, ни «кто сейчас». Раньше запись шла в общие
-#: факты, а поиск и контекст - по памяти ВСЕХ людей (#1770: Telegram/оператор, v1 без id получали чужие факты).
+#: Отказ тула памяти без собеседника (#4023): в вызове нет ``speaker_id``. Раньше запись шла в общие факты, а поиск и
+#: контекст - по памяти ВСЕХ людей (#1770: Telegram и оператор получали чужие факты).
 NO_PERSON_MESSAGE = "Не знаю, кто говорит: память о людях без собеседника не читаю и не пишу."
 
 
-def _current_encounter_speaker_id(node: object) -> Optional[str]:
-    """Issue #2442 — единственный путь к «кто сейчас», вместо трёх копий.
-
-    Раньше все три инструмента ниже независимо повторяли один и тот же
-    ``kwargs.get("speaker_id") or getattr(self.node, "current_speaker_id",
-    None)`` — фоллбэк на приватное поле mcp_server, синхронизированное
-    вручную в его ``_on_speaker_result``. Теперь mcp_server кормит тот же
-    сигнал в ``EncounterSeam`` (``rob_box_harness.encounter``, общий шов
-    «Встреча») и хранит его в ``node._encounter_seam``; эта функция — одна
-    точка чтения ``EncounterSeam.current()`` для всех трёх тулов ниже.
-
-    Не импортирует ``mcp_server`` напрямую (тот импортирует этот модуль —
-    цикл), поэтому читает ``_encounter_seam`` через ``getattr`` по
-    контракту, а не по типу. Отсутствие шва на узле (старый fake-node в
-    тестах, узел без speaker_id_enabled) — молчаливый ``None``, как и
-    раньше при отсутствии атрибута.
-    """
-    seam = getattr(node, "_encounter_seam", None)
-    if seam is None:
-        return None
-    encounter = seam.current()
-    if encounter is None or encounter.who is None:
-        return None
-    return encounter.who.id
-
-
-def _person(node: object, kwargs: Mapping[str, Any]) -> Optional[str]:
-    """Чья память: ``speaker_id`` вызова (диалог v2 кладёт собеседника снимка, #3705), иначе «кто сейчас»
-    (:func:`_current_encounter_speaker_id`: ``mcp_server`` ставит его только по подтверждённому имени, #4023).
-    ``None`` - собеседника нет: тул отвечает :func:`_no_person` и в память не идёт."""
-    return kwargs.get("speaker_id") or _current_encounter_speaker_id(node)
+def _person(kwargs: Mapping[str, Any]) -> Optional[str]:
+    """Чья память: ``speaker_id`` вызова (диалог кладёт собеседника снимка, #3705). ``None`` - собеседника нет: тул
+    отвечает :func:`_no_person` и в память не идёт."""
+    return kwargs.get("speaker_id") or None
 
 
 def _no_person() -> MCPToolResult:
@@ -180,7 +153,7 @@ class MemorySaveTool(MCPTool):
         fact = kwargs.get("fact", "").strip()
         category = kwargs.get("category", "general")
         # Issue #1770/#4023 — факт только конкретному человеку (``_person``); некому - не пишем вовсе.
-        speaker_id = _person(self.node, kwargs)
+        speaker_id = _person(kwargs)
 
         if not fact:
             return MCPToolResult(success=False, data=None, message="Параметр fact не может быть пустым.")
@@ -273,7 +246,7 @@ class MemorySearchTool(MCPTool):
         query = kwargs.get("query", "").strip()
         limit = min(int(kwargs.get("limit", 5)), 20)
         # Issue #1770/#4023 — поиск только по памяти конкретного человека (``_person``); по всей памяти - никогда.
-        speaker_id = _person(self.node, kwargs)
+        speaker_id = _person(kwargs)
 
         if not query:
             return MCPToolResult(success=False, data=None, message="Параметр query не может быть пустым.")
@@ -399,7 +372,7 @@ class MemoryContextTool(MCPTool):
         limit = min(int(kwargs.get("limit", 10)), 30)
         query = kwargs.get("query", "").strip() or None
         # Issue #1770/#4023 — контекст только конкретного человека (``_person``): реплики и факты всех - никогда.
-        speaker_id = _person(self.node, kwargs)
+        speaker_id = _person(kwargs)
         if speaker_id is None:
             return _no_person()
 
