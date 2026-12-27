@@ -4,8 +4,9 @@ STT искажает ключевые слова команд: «Робот, в�
 модель приняла фразу за реплику, стопа не было, музыка играла дальше. :func:`repair` заменяет НАЧАЛО команды (первые
 слова после вейка), если оно ровно совпадает с известным искажением из таблицы
 :data:`rob_box_dialog.knowledge.HEARD_FIXES`: формы только из живых логов, слова целиком (нижний регистр, ё → е,
-знаки между словами не в счёт). Угадывания нет: слова не из таблицы и искажение не в начале команды остаются как
-есть, похожее слово не подбирается.
+знаки между словами не в счёт). В любом месте команды чинятся только несуществующие слова
+(:data:`~rob_box_dialog.knowledge.HEARD_WORDS`: «семерой» → «химерой»). Угадывания нет: слова не из таблиц и искажение
+не в начале команды остаются как есть, похожее слово не подбирается.
 
 Шаг C2 (#4017): когда реплика — ясный стоп Tier-1, а другие гипотезы STT (``alternatives``) расходятся со
 стоп-смыслом распознанного текста (один вариант — ясный стоп, другой — нет), код **не** исполняет стоп и не
@@ -27,7 +28,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional, Sequence, Tuple
 
-from rob_box_dialog.knowledge import HEARD_FIXES
+from rob_box_dialog.knowledge import HEARD_FIXES, HEARD_WORDS
 from rob_box_dialog.words import STOP_CLEAR, stop_verdict
 
 #: Метка строки лога хода о починке (что было → что стало): корпус искажений и живая проверка.
@@ -51,16 +52,24 @@ class Repaired:
 
 
 def repair(text: str) -> Repaired:
-    """Начало команды — известное искажение STT (:data:`~rob_box_dialog.knowledge.HEARD_FIXES`) → что сказано;
-    остаток фразы не меняется. Не совпало — текст как есть."""
+    """Начало команды — известное искажение STT (:data:`~rob_box_dialog.knowledge.HEARD_FIXES`) → что сказано; слово,
+    которого не бывает (:data:`~rob_box_dialog.knowledge.HEARD_WORDS`), — где бы ни стояло. Не совпало — текст как
+    есть."""
     source = text or ""
     spans = tuple(_TOKEN.finditer(source))
     words = tuple(span.group(0).lower().replace("ё", "е") for span in spans)
+    changes = []
     for heard, said in _FIXES:
         if words[: len(heard)] == heard:
-            start, end = spans[0].start(), spans[len(heard) - 1].end()
-            return Repaired(source[:start] + said + source[end:], (f"«{source[start:end]}» → «{said}»",))
-    return Repaired(source)
+            changes.append((spans[0].start(), spans[len(heard) - 1].end(), said))
+            break
+    taken = changes[0][1] if changes else 0
+    changes += [(*span.span(), HEARD_WORDS[word]) for span, word in zip(spans, words)
+                if word in HEARD_WORDS and span.start() >= taken]
+    fixes = tuple(f"«{source[start:end]}» → «{said}»" for start, end, said in changes)
+    for start, end, said in reversed(changes):
+        source = source[:start] + said + source[end:]
+    return Repaired(source, fixes)
 
 
 def is_clear_stop(text: str, wake_words: Optional[Sequence[str]] = None) -> bool:

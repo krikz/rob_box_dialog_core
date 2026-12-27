@@ -99,6 +99,31 @@ def test_every_fix_turns_a_missed_stop_into_a_clear_stop(heard, said):
     assert heard == tuple(w.lower().replace("ё", "е") for w in heard), "ключ таблицы — как слова сверки"
 
 
+# -- слово, которого не бывает: «семерой» вместо «химерой» ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("text, said", [
+    ("говори семерой", "говори химерой"),
+    ("зачитай рэпчик семерой", "зачитай рэпчик химерой"),
+    ("Семерой скажи привет", "химерой скажи привет"),
+    ("говори семерой детской", "говори химерой детской"),
+])
+def test_a_word_that_does_not_exist_is_repaired_anywhere(text, said):
+    """Живой робот 26.12.2026: «химерой» трижды пришло как «семерой» (голос - ``test_issue_5492_chimera_heard``)."""
+    fixed = repair(text)
+    assert fixed.text == said and [fix.lower() for fix in fixed.fixes] == ["«семерой» → «химерой»"]
+
+
+@pytest.mark.parametrize("text", ["нас семеро", "спой семерым", "говори с семьёй", "сыграй в семёрку"])
+def test_real_words_about_seven_and_family_stay(text):
+    assert repair(text) == Repaired(text)
+
+
+def test_both_tables_work_in_one_phrase():
+    assert repair("все глушу семерой") == Repaired(
+        "всё, глуши химерой", ("«все глушу» → «всё, глуши»", "«семерой» → «химерой»"))
+
+
 # -- «глуши» — стоп-слово: ясный стоп, спорный, не стоп ------------------------------------------------------------
 
 
