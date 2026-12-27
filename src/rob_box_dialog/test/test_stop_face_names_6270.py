@@ -106,7 +106,7 @@ def test_the_role_of_the_route_holds_at_every_stop():
 
 
 def test_the_goal_note_says_the_code_tells_the_result():
-    note = kn.GOAL_NOTE.format(verb="продать", target=3, item=" (газета)", done=3)
+    note = kn.GOAL_NOTE.format(verb="продать", target=3, item=" (газета)", done=3, here="", mark=kn.GOAL_NOTE_MARK)
     assert note.endswith("итог цели в конце маршрута скажет код - не повторяй его]")
 
 

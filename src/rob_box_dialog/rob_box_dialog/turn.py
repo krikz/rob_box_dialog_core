@@ -97,6 +97,7 @@ from rob_box_dialog import fact_dictation
 from rob_box_dialog import face_group
 from rob_box_dialog import face_scene
 from rob_box_dialog import foreign_name
+from rob_box_dialog import goal_words
 from rob_box_dialog import identity_ask
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import memory
@@ -411,9 +412,9 @@ class _Turn:
     #: человека, узнав его по лицу (кадр ``GreetingReply``); иначе ``""``. Раздел ``speaker`` хода и страж чужих имён
     #: его принимают (:func:`greeting_sections`, :func:`foreign_keys`).
     greeted: str = ""
-    #: Сколько по цели маршрута сделано в этом ходе (``Command.goal_done``, наибольшее за итерации хода;
-    #: rob_box_project#6270): вереница с целью прибавляет его к своему счёту (:func:`count_goal`).
-    goal_done: int = 0
+    #: Сколько по цели маршрута сделано в этом ходе, по отметке модели (``Command.goal_done``, наибольшее за итерации
+    #: хода; rob_box_project#6270); ``None`` - не отметила. К счёту вереницы его прибавляет :func:`count_goal`.
+    goal_done: Optional[int] = None
     #: Пометка кода о цели идущей вереницы (:func:`goal_note`) - в конце реплики хода в запросе (:func:`user_text`).
     goal_note: str = ""
     #: Пометка кода к части реплики, рядом с которой просят песню (``knowledge.SONG_NOTE``, :func:`words_then_song`) или
@@ -645,7 +646,8 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     просьбы): поездка к точке не из них - нарушение ``elsewhere``.
     ``people`` — имена и клички знакомых лиц (:func:`known_people`): поиск человека не по ним - нарушение.
     ``goal`` — цель маршрута (rob_box_project#6270): человек назвал число (:func:`goal_counts`) или цель уже идёт, и это
-    не ход на остановке; ``goal_done`` — сделанное по цели: только пока идёт вереница с целью (``goal_open``,
+    не ход на остановке; ``goal_done`` — сделанное по цели: только пока идёт вереница с целью, и не в ходе по приезде -
+    «раздал одну» модель ставила за само предложение, 3 приезда из 4, сухой стенд 27.12.2026 (``goal_open``,
     :func:`goal_running`).
     ``text`` — реплика для выбора семьи пения (:func:`sung_words`): семья, чьего тула у продукта нет, не выбирается.
     ``trips`` — у агента есть поездки: без них нет ни цели маршрута, ни поручений по приезде.
@@ -671,7 +673,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
         people=people,
         goal=trips and turn.source not in kn.STOP_SOURCES and (goal_open or bool(asked)),
         goal_counts=None if goal_open or not asked else asked,
-        goal_done=goal_open,
+        goal_done=goal_open and turn.source != kn.STOP_SOURCE,
         trips=trips,
     )
 
@@ -3473,9 +3475,10 @@ def chain_over(engine: "TurnEngine", done: Any) -> None:
 
 
 def note_goal_done(turn: "_Turn", cmd: Command) -> None:
-    """Сделанное по цели маршрута в этом ходе (``Command.goal_done``): наибольшее за итерации хода - запрос данных и
+    """Отметка модели о цели маршрута в этом ходе (``Command.goal_done``): наибольшее за итерации хода - запрос данных и
     ответ по ним говорят об одном и том же, а не складываются."""
-    turn.goal_done = max(turn.goal_done, cmd.goal_done or 0)
+    if cmd.goal_done is not None:
+        turn.goal_done = max(turn.goal_done or 0, cmd.goal_done)
 
 
 def goal_running(engine: "TurnEngine") -> bool:
@@ -3483,15 +3486,21 @@ def goal_running(engine: "TurnEngine") -> bool:
     return any(run.goal is not None for run in engine.chains.values())
 
 
-def goal_note(chain_run: "ChainRun") -> str:
+def goal_note(chain_run: "ChainRun", arrived: bool = False) -> str:
     """Пометка кода о цели вереницы (``knowledge.GOAL_NOTE``) - в конце реплики хода на остановке и ответа людей там:
-    модель видит, что и сколько уже сделано. Цели нет - ``""``."""
+    модель видит, что и сколько уже сделано. Цели нет - ``""``. ``arrived`` - ход по приезде: отмечать ещё нечего."""
     goal = chain_run.goal
     if goal is None:
         return ""
-    item = f" ({goal.item})" if goal.item else ""
-    return " " + kn.GOAL_NOTE.format(verb=kn.GOAL_VERBS[goal.kind], target=goal.target, item=item,
-                                     done=chain_run.done)
+    item, here = f" ({goal.item})" if goal.item else "", done_here(chain_run)
+    return " " + kn.GOAL_NOTE.format(verb=kn.GOAL_VERBS[goal.kind], target=goal.target, item=item, done=chain_run.done,
+                                     here=kn.GOAL_NOTE_HERE.format(here=here) if here else "",
+                                     mark="" if arrived else kn.GOAL_NOTE_MARK)
+
+
+def done_here(chain_run: "ChainRun") -> int:
+    """Сколько по цели сделано на открытой остановке; робот в дороге - 0."""
+    return chain_run.done - chain_run.notes.before if chain_run.notes.place else 0
 
 
 def goal_count(chain_run: "ChainRun") -> str:
@@ -3499,16 +3508,29 @@ def goal_count(chain_run: "ChainRun") -> str:
     return f"сделано {chain_run.done} из {chain_run.goal.target}" if chain_run.goal is not None else ""
 
 
+def goal_added(chain_run: "ChainRun", turn: "_Turn") -> int:
+    """Сколько ход прибавляет к счёту цели. Слова человека на остановке читает код (``goal_words.told``): «давайте две» -
+    две, отметила их модель или нет; в дороге, из чата и когда сказано было не роботу (модель промолчала) - только
+    отметка модели. У хода по приезде нет и её: робот предложил, а ответа ещё не было (:func:`command_form`)."""
+    goal = chain_run.goal
+    if goal is None:
+        return 0
+    person = turn.source in (VOICE, kn.STOP_REPLY_SOURCE) and turn.llm_calls and not turn.passed
+    if not (person and chain_run.notes.place):
+        return turn.goal_done or 0
+    return goal_words.told(goal, request_of(turn), turn.goal_done, done_here(chain_run))
+
+
 def count_goal(engine: "TurnEngine", chain_run: "ChainRun", turn: "_Turn") -> None:
-    """Сделанное ходом (``_Turn.goal_done``: ход по приезде, ответ людей на остановке) - к счёту вереницы с целью:
+    """Сделанное ходом (:func:`goal_added`: ход по приезде, ответ людей на остановке) - к счёту вереницы с целью:
     строка журнала и событие ``chain`` с фазой ``goal`` (лента мостика: «продано 2 из 5»). Без цели или без
     сделанного - ничего."""
-    goal = chain_run.goal
-    if goal is None or not turn.goal_done:
+    goal, added = chain_run.goal, goal_added(chain_run, turn)
+    if goal is None or not added:
         return
-    chain_run.done += turn.goal_done
-    engine._log.info(f"{LOG_MARK} цель маршрута: +{turn.goal_done}, {goal_count(chain_run)} turn={turn.turn_id} "
-                     f"вереница={chain_run.turn.turn_id}")
+    chain_run.done += added
+    engine._log.info(f"{LOG_MARK} цель маршрута: +{added}, {goal_count(chain_run)} turn={turn.turn_id} "
+                     f"вереница={chain_run.turn.turn_id} (отметка модели: {turn.goal_done})")
     chain_event(engine, chain_run.turn, "goal", **goal_data(goal, chain_run.done))
 
 
@@ -3568,10 +3590,17 @@ def goal_run(engine: "TurnEngine", turn: _Turn, cmd: Command, chain: "action_cha
                         skipped=dropped_places(chain, prev.skipped))
     prev = amended_goal(engine, turn, cmd, chain)
     if prev is None:
-        return ChainRun(turn, goal=cmd.goal)
+        return ChainRun(turn, goal=cmd.goal or named_goal(turn, chain))
     here = tuple(place for place in (prev.notes.place,) if place and place not in prev.visited)
-    return ChainRun(turn, goal=cmd.goal or prev.goal, done=prev.done + turn.goal_done, visited=prev.visited + here,
+    return ChainRun(turn, goal=cmd.goal or prev.goal, done=prev.done + goal_added(prev, turn), visited=prev.visited + here,
                     goal_round=prev.goal_round, skipped=dropped_places(chain, (*prev.skipped, *prev.heading, *prev.ahead)))
+
+
+def named_goal(turn: _Turn, chain: "action_chain.Chain") -> Optional[Goal]:
+    """Цель, которую человек назвал с числом, а модель в команду не положила (``goal_words.named``): «раздай три листовки».
+    Только маршруту, где на местах есть дело: реплика или поручение по приезде."""
+    works = any(step.call.then or step.call.say for step in chain.steps)
+    return goal_words.named(slice_text(turn)) if works and turn.source not in kn.STOP_SOURCES else None
 
 
 def dropped_places(chain: "action_chain.Chain", before: Sequence[str]) -> Tuple[str, ...]:
@@ -4303,7 +4332,7 @@ async def brief_at_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action
         return ()
     turn = _Turn(engine._new_id(), parent.epoch, stop_note(step, place), kn.STOP_SOURCE,
                  TurnDeadline(engine._deadline_s, clock=engine._clock), speaker=parent.speaker,
-                 wake_words=parent.wake_words, goal_note=goal_note(chain_run), chain=chain_run)
+                 wake_words=parent.wake_words, goal_note=goal_note(chain_run, arrived=True), chain=chain_run)
     identity_ask.met(engine.session.identity_asked)  # приехал на остановку - перед роботом новые люди (A29)
     engine.log.begin(turn.turn_id, turn.epoch, turn.text)
     engine._log.info(f"{LOG_MARK} вереница: ход остановки {step.call.tool} «{turn.text[:120]}» turn={turn.turn_id} "

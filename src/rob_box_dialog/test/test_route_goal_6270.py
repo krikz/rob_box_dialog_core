@@ -57,7 +57,8 @@ def sold(text, done=None):
 
 
 def note(done, target=3, item=" (газета)"):
-    return " " + kn.GOAL_NOTE.format(verb=kn.GOAL_VERBS["sell"], target=target, item=item, done=done)
+    """Пометка хода по приезде: сколько сделано до него."""
+    return " " + kn.GOAL_NOTE.format(verb=kn.GOAL_VERBS["sell"], target=target, item=item, done=done, here="", mark="")
 
 
 # --- схема и промпт ------------------------------------------------------------------------------------------------
@@ -181,7 +182,8 @@ def test_number_of_the_running_goal_is_not_asked_again():
 
 def test_the_count_is_open_only_while_a_goal_route_runs():
     assert _form(VOICE).goal_done is False and kn.GOAL_DONE_FIELD in _form(VOICE).closed()
-    assert _form(kn.STOP_SOURCE, goal_open=True).goal_done is True
+    assert _form(kn.STOP_REPLY_SOURCE, goal_open=True).goal_done is True
+    assert _form(kn.STOP_SOURCE, goal_open=True).goal_done is False, "робот приехал и предложил - ответа ещё не было"
     assert _form(VOICE, goal_open=True).goal_done is True, "«робот, беру две» с вейком на остановке - тоже продажа"
 
 
@@ -242,17 +244,27 @@ def test_the_last_step_goes_even_if_it_is_a_stop_with_words():
 def test_route_without_a_goal_is_as_before():
     ports = Ports([Answer(route(goal=None), "stub"), words("Держите!"), words("Жаль."), words("Две!"),
                    words("Никого.")])
-    drive(ports)
+    drive(ports, text="Робот, ты кот Бегемот: продавай газеты, езди по этажу и вернись в холл.")
     went = [row[1] for row in ports.log if row[0] == "go"]
     assert went == ["столовая", "аудитория 101", "аудитория 102", "деканат", "холл"]
     assert not any("Продано" in row[1] for row in ports.log if row[0] == "say")
     assert not any("цель маршрута" in messages[-1]["content"] for messages, _tools in ports.asked)
 
 
-def test_the_bridge_accepts_the_count_in_the_stop_turn():
-    """Через проверку моста, как на роботе: в ходе на остановке форма открывает ``goal_done`` - счёт доходит."""
-    ports = Checked([Answer(route(), "stub"), sold("Держите!", 2), sold("Ещё одну!", 1)])
+def test_goal_the_model_forgot_is_taken_from_the_request():
+    """Сухой стенд 27.12.2026: «раздай три листовки» - 2 команды из 50 без поля goal, счёта и итога не было."""
+    ports = Ports([Answer(route(goal=None, places=("столовая",)), "stub"), words("Берёте?"),
+                   Answer(parse({"passed": "nothing_to_say"}), "stub")])
     drive(ports)
-    assert ports.judged[1:3] == [[], []], "ответы хода на остановке прошли проверку"
-    went = [row[1] for row in ports.log if row[0] == "go"]
-    assert went == ["столовая", "аудитория 101", "холл"], "три продано на двух остановках - дальше мимо"
+    said = [row[1] for row in ports.log if row[0] == "say"]
+    assert said[-1].endswith(phrases.text(kn.GOAL_RESULT_PHRASES["sell"], done=0, target=3))
+
+
+def test_the_bridge_drops_the_count_of_the_offer_itself():
+    """Через проверку моста, как на роботе: отметка в ходе по приезде до счёта не доходит - никто ещё не ответил."""
+    ports = Checked([Answer(route(places=("столовая",)), "stub"), sold("Свежая газета!", 1),
+                     Answer(parse({"passed": "nothing_to_say"}), "stub")])
+    drive(ports)
+    assert ports.judged[1] == [], "ответ хода по приезде прошёл проверку - без отметки"
+    said = [row[1] for row in ports.log if row[0] == "say"]
+    assert said[-1].endswith(phrases.text(kn.GOAL_RESULT_PHRASES["sell"], done=0, target=3))

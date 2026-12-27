@@ -34,16 +34,18 @@ _UNHEARD_TOOLS: FrozenSet[str] = frozenset((
 @dataclass(frozen=True)
 class StopNotes:
     """Открытая остановка вереницы: имя места (``""`` - робот в дороге или у места имени нет), слова людей, которых
-    ещё нет в записной книжке, и счёт цели маршрута, что в ней уже отмечен (на приезде - сделанное до него)."""
+    ещё нет в записной книжке, и счёт цели маршрута, что в ней уже отмечен (на приезде - сделанное до него). ``before`` -
+    счёт на приезде: остальное сделано здесь (``turn.done_here``)."""
 
     place: str = ""
     words: Tuple[str, ...] = ()
     done: int = 0
+    before: int = 0
 
 
 def opened(place: str, done: int) -> StopNotes:
     """Робот приехал на место ``place``; по цели маршрута к этому времени сделано ``done``."""
-    return StopNotes(place=place, done=done)
+    return StopNotes(place=place, done=done, before=done)
 
 
 def heard(notes: StopNotes, text: str) -> StopNotes:

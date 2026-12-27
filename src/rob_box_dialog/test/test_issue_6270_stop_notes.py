@@ -24,7 +24,7 @@ from rob_box_dialog.command import Goal, parse
 from rob_box_dialog.session import Session, SpeakerRef
 from rob_box_dialog.turn import Answer, settle
 from robot_wake_fixture import ROBOT_WAKE  # noqa: E402 — тестовый профиль робота
-from stop_stand import PASSED, SPEAK, Ports, engine_for, trip, until, words  # noqa: E402 — стенд рядом
+from stop_stand import PASSED, SPEAK, Checked, Ports, engine_for, trip, until, words  # noqa: E402 — стенд рядом
 
 ORDER = "Робот, ты кот Бегемот: продай газеты, езди по этажу и вернись в холл."
 SELL = "Предложи газету тем, кто там есть."
@@ -68,6 +68,10 @@ class Floor(Ports):
 
     def went(self):
         return [name for kind, name in self.log if kind == "go"]
+
+
+class JudgedFloor(Checked, Floor):
+    """Тот же этаж, а ответы модели проходят проверку моста по форме хода."""
 
 
 class Events:
@@ -132,17 +136,17 @@ async def talk(engine, ports):
             await engine.run(decision)
 
 
-async def ride(ports, session=None, events=None):
+async def ride(ports, session=None, events=None, order=ORDER):
     """Маршрут с начала до конца со всеми разговорами."""
     engine = engine_for(ports, session, events)
-    await engine.run(Addressed(ORDER, VOICE))
+    await engine.run(Addressed(order, VOICE))
     await talk(engine, ports)
     await asyncio.wait_for(settle(engine), OPEN_S + 3.0)
     return engine
 
 
-def drive(ports, session=None, events=None):
-    return asyncio.run(ride(ports, session, events))
+def drive(ports, session=None, events=None, order=ORDER):
+    return asyncio.run(ride(ports, session, events, order))
 
 
 # --- что пишет код ----------------------------------------------------------------------------------------------------
@@ -171,6 +175,43 @@ def test_each_stop_is_written_with_its_own_words_and_its_own_count(monkeypatch):
     drive(ports)
     assert ports.noted() == [note("столовая", "Возьму одну.", done="; продано 1 (газета)"), note("деканат", "Некогда."),
                              note("кафедра", "Почём?", "Тогда две.", done="; продано 2 (газета)")]
+
+
+@pytest.mark.parametrize("answers, people, done", [
+    ([words("Держите!"), words(BYE)], ["Давайте одну, беру", "Спасибо, до свидания"], 1),
+    ([sold("Держите!", 1), sold(BYE, 1)], ["Давайте одну, беру", "Спасибо, до свидания"], 1),
+    ([words("Держите!"), words("И вторая ваша!")], ["Возьму одну", "А знаете, давайте ещё одну для коллеги"], 2),
+    ([words("Держите!"), sold(BYE, 1)], ["Ой, какая прелесть", "Спасибо, до свидания"], 1),
+    ([silent("not_addressed")], ["Возьму одну"], 0), ([words(BYE)], ["Робот, возьму две"], 2),
+])
+def test_clear_words_are_counted_whatever_the_model_marked(monkeypatch, answers, people, done):
+    """Сухой стенд 27.12.2026: «Давайте одну, беру» модель отметила 6 раз из 16, а прощание того, кто купил, - 8 из 16.
+    Ясные слова считает код, остальное - по отметке; сказано не роботу - не продажа."""
+    ports = Floor(monkeypatch, [route("столовая", goal=3), words(PITCH), *answers, PASSED], {"столовая": people})
+    drive(ports)
+    assert [text for kind, text in ports.log if kind == "say"][-1].endswith(f"Продано {done} из 3.")
+
+
+@pytest.mark.parametrize("people, done", [(["Нормально, работаем", "Спасибо, пока"], 1), ([], 0)])
+def test_asked_are_those_who_answered_and_not_the_question(monkeypatch, people, done):
+    """Опрос («опроси троих»): за сам вопрос модель отмечает опрошенного (3 приезда из 16, сухой стенд 27.12.2026)."""
+    asking = parse({"actions": [trip("столовая", "спроси, как дела"), trip("холл")],
+                    kn.GOAL_FIELD: {"kind": "ask", "target": 3}})
+    answers = [Answer(asking, "stub"), sold("Как у вас дела?", 1), *[words(BYE)] * len(people), PASSED]
+    ports = JudgedFloor(monkeypatch, answers, {"столовая": people} if people else {})
+    drive(ports, order="Робот, поезжай в столовую и опроси троих, как у них дела")
+    assert [text for kind, text in ports.log if kind == "say"][-1].endswith(f"Опрошено {done} из 3.")
+
+
+def test_model_sees_what_is_already_counted_at_this_stop(monkeypatch):
+    ports = Floor(monkeypatch, [route("столовая", "деканат", goal=3), words(PITCH), words("Держите!"), words(BYE), words(PITCH),
+                                words(BYE), PASSED],
+                  {"столовая": ["Возьму одну", "Спасибо, пока"], "деканат": ["Некогда"]})
+    drive(ports)
+    asked = [messages[-1]["content"] for messages, _tools in ports.asked]
+    here = kn.GOAL_NOTE_HERE.format(here=1)
+    assert [here in text for text in asked[1:6]] == [False, False, True, False, False], "в деканате здешних ещё нет"
+    assert "сделано 1;" in asked[4]
 
 
 def test_nobody_answered_and_there_is_nothing_to_write(monkeypatch):
