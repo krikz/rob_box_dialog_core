@@ -17,15 +17,15 @@ issue #2192):
          — ``STREAM_CATALOG`` (9 записей, частично расходится с (1))
       3. ``src/rob_box_quest/rob_box_quest/server/ws_server.py``
          — ``VOICE_PRESET_IDS``, ``VOICE_LANGUAGES``,
-         ``VALID_FLOORS_V2``, ``VALID_MODES_V2``,
+         ``VALID_FLOORS_V2``,
          ``VOICE_PIPELINE_DEFAULT_LANGUAGE`` (разбросаны по модулю)
       4. ``src/rob_box_quest/rob_box_quest/server/session.py``
-         — ``ErrorCode`` (9 кодов, дубль ``FLOOR_HELD``/``MODE_CONFLICT``
+         — ``ErrorCode`` (9 кодов, дубль ``FLOOR_HELD``
          + ``UNKNOWN_COMMAND``)
       5. ``src/rob_box_quest/webxr_client/src/wire/messages.ts``
          — ``JsonCmd`` / ``JsonEvent`` union-типы
          (часть имён сервер НЕ шлёт: ``ui_button``, ``set_panel_topic``,
-         ``admin_logs`` — ``avatar_set_mode``/``avatar_acquire_floor``/
+         ``admin_logs`` — ``avatar_acquire_floor``/
          ``avatar_release_floor`` сервер обрабатывает с закрытия
          voice-vr 09; ``voice_pipeline`` живёт в отдельном файле
          ``wire/voice_pipeline_cmd.ts``)
@@ -42,7 +42,6 @@ issue #2192):
     * ``EVENTS`` — имена ``JSON_EVENT.type`` (включая события,
       которые сервер только ШЛЁТ, но не обрабатывает в ``_on_json_event``).
     * ``STREAMS`` — сервер-инициируемые BINARY_FRAME-стримы (topic_id + ui_name).
-    * ``MODES`` — режимы аватара ``avatar_mode`` (FSM в avatar_supervisor).
     * ``FLOORS`` — два независимых ресурса блокировки.
     * ``ERRORS`` — коды ``ERROR.code`` (строковые константы).
     * ``VOICE_PRESETS`` / ``VOICE_LANGUAGES`` — whitelist для
@@ -62,7 +61,7 @@ aiohttp. Импорт стоит ``0`` времени и безопасен в c
     * ``rob_box_quest.protocol.topics`` — ``TOPIC_IDS`` (тонкая обёртка).
     * ``rob_box_quest.streams.registry`` — ``STREAM_CATALOG``.
     * ``rob_box_quest.server.ws_server`` — ``VOICE_PRESET_IDS``,
-      ``VOICE_LANGUAGES``, ``VALID_FLOORS_V2``, ``VALID_MODES_V2``.
+      ``VOICE_LANGUAGES``, ``VALID_FLOORS_V2``.
     * Conformance-тесты — напрямую из этого модуля, без грепа по
       ``ws_server.py`` (как требует voice-vr 02 и ADR-0080 §2.2).
 
@@ -152,7 +151,7 @@ class FrameTypeId:
     VOICE_AUDIO = 0x21
     ERROR = 0xFF
     # AV-16 / issue #1906 (ADR-0028 §4.4): supervisor API (v2 only).
-    SET_MODE = 0x30
+    # 0x30 — смена режима аватара, снята с 0.7.326: режимов нет. Номер не занимать.
     ACQUIRE_FLOOR = 0x31
     RELEASE_FLOOR = 0x32
     STATE_UPDATE = 0x33
@@ -321,8 +320,7 @@ class StreamSpec:
 # Команды, которые сервер НЕ обрабатывает (ui_button, set_panel_topic,
 # admin_logs*) — перечислены здесь с ``server_dispatched=False`` для
 # visibility (TS-типы объявлены), но помечены явно. Их серверная
-# поддержка — отдельные карточки. avatar_set_mode/avatar_acquire_floor/
-# avatar_release_floor раньше тоже были в этом списке — voice-vr 09
+# поддержка — отдельные карточки. avatar_acquire_floor/avatar_release_floor раньше тоже были в этом списке — voice-vr 09
 # закрыт, сервер их диспатчит, поэтому server_dispatched=True (default).
 
 
@@ -449,25 +447,7 @@ COMMANDS: tuple[CommandSpec, ...] = (
     ),
     # ── AV-16 / ADR-0028 §4.4: supervisor commands (JSON-эквиваленты, §5.1)
     CommandSpec(
-        name="supervisor_set_mode",
-        # АНОМАЛИЯ (voice-vr 08): _bridge_protocol_data.py добавлял
-        # ``seq: int?``. Канон до voice-vr 08 НЕ имел seq (req=
-        # ``(cmd, ts_ms, client_id, mode)``, opt=()). Возвращено к
-        # канону — seq удалён, чтобы derived соответствовал контракту.
-        # Если клиент реально шлёт seq (для корреляции с STATE_UPDATE)
-        # — это отдельная карточка.
-        payload=_p({"cmd": "supervisor_set_mode",
-            "ts_ms": "int",
-            "client_id": "str",
-            "mode": {"type": "literal",
-                     "values": ["off", "telegram_active", "avatar_present", "mixed",
-                                "teleop_only", "voice_only"]},}),
-        subprotocol="v2",
-        description="Смена avatar_mode (FSM супервизора, §3/§5.1).",
-    ),
-    CommandSpec(
         name="supervisor_acquire_floor",
-        # АНОМАЛИЯ (voice-vr 08): см. supervisor_set_mode.
         payload=_p({"cmd": "supervisor_acquire_floor",
             "ts_ms": "int",
             "client_id": "str",
@@ -477,7 +457,6 @@ COMMANDS: tuple[CommandSpec, ...] = (
     ),
     CommandSpec(
         name="supervisor_release_floor",
-        # АНОМАЛИЯ (voice-vr 08): см. supervisor_set_mode.
         payload=_p({"cmd": "supervisor_release_floor",
             "ts_ms": "int",
             "client_id": "str",
@@ -562,21 +541,6 @@ COMMANDS: tuple[CommandSpec, ...] = (
     # voice-vr 09 закрыта: ws_server._on_json_cmd теперь диспатчит эти
     # три имени рядом с legacy supervisor_* алиасом (см. ws_server.py,
     # блок «[voice-vr 09] канонические имена»).
-    CommandSpec(
-        name="avatar_set_mode",
-        # canonical required_fields=("cmd", "ts_ms", "mode"),
-        # optional_fields=("reason",).
-        payload=_p({"cmd": "avatar_set_mode",
-            "ts_ms": "int",
-            "mode": "str",
-            "reason": "str?"}),
-        subprotocol="any",
-        description=(
-            "Канонический алиас supervisor_set_mode (ADR-0080 §1.2). "
-            "Шлётся webxr_client (main.ts:154); voice-vr 09 закрыт — "
-            "сервер обрабатывает наравне с legacy supervisor_set_mode."
-        ),
-    ),
     CommandSpec(
         name="avatar_acquire_floor",
         # canonical required_fields=("cmd", "ts_ms", "kind").
@@ -1468,29 +1432,6 @@ STREAMS: tuple[StreamSpec, ...] = (
 )
 
 
-# === MODES (avatar_mode, ADR-0028 §4.1) =====================================
-
-
-class Mode(str, Enum):
-    """Режим аватара — FSM в ``avatar_supervisor``.
-
-    Значения совпадают с ``AVATAR_MODES`` в
-    ``src/rob_box_supervisor/.../core/fsm.py`` (single source of truth
-    FSM). Здесь — reference для серверной валидации и для
-    conformance-тестов между client (TS) и server (Python).
-    """
-
-    OFF = "off"
-    TELEGRAM_ACTIVE = "telegram_active"
-    AVATAR_PRESENT = "avatar_present"
-    MIXED = "mixed"
-    TELEOP_ONLY = "teleop_only"
-    VOICE_ONLY = "voice_only"
-
-
-MODES: tuple[str, ...] = tuple(m.value for m in Mode)
-
-
 # === FLOORS (avatar_floor, ADR-0028 §4.2) ====================================
 
 
@@ -1507,8 +1448,7 @@ FLOORS: tuple[str, ...] = tuple(f.value for f in Floor)
 # === ERRORS (ERROR.code, meta-quest-api.md §8) ===============================
 #
 # До этого модуля ``ErrorCode`` жил в ``server/session.py`` классом с
-# дублями ``FLOOR_HELD``/``MODE_CONFLICT`` (строки 34 и 41; см. issue
-# #2192). Здесь — единый набор строк-констант и dataclass-обёртка
+# дублями ``FLOOR_HELD`` (см. issue #2192). Здесь — единый набор строк-констант и dataclass-обёртка
 # ``ErrorCodeSpec`` для документации.
 
 ERRORS: tuple[str, ...] = (
@@ -1526,8 +1466,6 @@ ERRORS: tuple[str, ...] = (
     "PROTOCOL_VERSION",
     # FLOOR_HELD — запрашиваемый floor уже держит другой client_id.
     "FLOOR_HELD",
-    # MODE_CONFLICT — FSM супервизора отклонила смену режима (Phase 2).
-    "MODE_CONFLICT",
     # INTERNAL — необработанное исключение в server-side handler'е.
     "INTERNAL",
     # UNKNOWN_COMMAND — клиент прислал JSON_CMD с неизвестным ``cmd``
@@ -1573,10 +1511,6 @@ ERROR_SPECS: tuple[ErrorCodeSpec, ...] = (
     ErrorCodeSpec(
         "FLOOR_HELD",
         "Запрашиваемый floor держит другой client_id (ADR-0028 §4.2/§8).",
-    ),
-    ErrorCodeSpec(
-        "MODE_CONFLICT",
-        "FSM супервизора отклонила смену режима (ADR-0028 §4.1/§8).",
     ),
     ErrorCodeSpec(
         "INTERNAL",
@@ -1773,14 +1707,12 @@ __all__ = (
     "StreamKind",
     "StreamSpec",
     "ErrorCodeSpec",
-    "Mode",
     "Floor",
     "VoiceInputMode",
     "COMMANDS",
     "EVENTS",
     "STREAMS",
     "STREAM_CATALOG",
-    "MODES",
     "FLOORS",
     "ERRORS",
     "ERROR_SPECS",
