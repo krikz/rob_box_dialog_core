@@ -20,13 +20,13 @@ import logging
 import pytest
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog.address import VOICE, Addressed
+from rob_box_dialog.address import SOURCE_TELEGRAM, Addressed
 from rob_box_dialog.command import ToolCall
 from rob_box_dialog.execute import Executor, OwnerEvent
 from rob_box_dialog.session import Session
-from rob_box_dialog.turn import outcome_phrase, say_late
+from rob_box_dialog.turn import TurnEngine, outcome_phrase, say_late
 from rob_box_dialog.turn_log import TOOL
-from test_issue_5632_long_trips import ARRIVED, CANCELED, POINT, SNAP, TRIP, WINDOW_S, Ports, Trips, _answer, _engine, _texts
+from test_issue_5632_long_trips import ARRIVED, CANCELED, POINT, SNAP, TRIP, WINDOW_S, Ports, Trips, _answer, _texts
 
 STOP = ToolCall(kn.STOP_TOOL, {})
 STOPPED = ("done", {kn.NAV_OUTCOME_FIELD: kn.STOP_CONFIRMED})
@@ -188,6 +188,14 @@ class _HostPorts(Ports):
         self._note(result)
 
 
+def _engine(ports):
+    """Движок чата: поездка в одно место там - одиночный вызов с поздним итогом. У голоса её ведёт вереница
+    (``test_lone_trip_0165``)."""
+    ids = iter(f"t{n}" for n in range(1, 100))
+    return ports.bind(TurnEngine(Session(kn.TEXT_CHANNEL_AGENT), ports, system_prompt="Ты робот.",
+                                 new_id=lambda: next(ids)))
+
+
 def _trip_record(engine):
     [record] = [entry.content for entry in engine.log.window()
                 if entry.role == TOOL and entry.content["tool"] == "navigate_to_waypoint"]
@@ -198,9 +206,9 @@ def test_window_says_the_trip_was_cancelled_after_stop_on_the_way():
     async def scenario():
         ports = _HostPorts([_answer(TRIP)])
         engine = _engine(ports)
-        await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await engine.run(Addressed("поезжай в аудиторию 212", SOURCE_TELEGRAM))
         on_the_way = _trip_record(engine)["status"]
-        await engine.run(Addressed("Робот, стой", VOICE))
+        await engine.run(Addressed("стой", SOURCE_TELEGRAM))
         await asyncio.sleep(0.05)
         return ports, engine, on_the_way
 
@@ -217,7 +225,7 @@ def test_window_says_the_trip_arrived_though_the_epoch_has_changed():
     async def scenario():
         ports = _HostPorts([_answer(TRIP)])
         engine = _engine(ports)
-        await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await engine.run(Addressed("поезжай в аудиторию 212", SOURCE_TELEGRAM))
         engine.session.replace_epoch()  # перебивание в пути: речь прошлой эпохи больше не звучит
         ports.trips.release()
         await asyncio.sleep(0.05)
@@ -233,7 +241,7 @@ def test_window_of_an_untouched_trip_is_as_before():
     async def scenario():
         ports = _HostPorts([_answer(TRIP)])
         engine = _engine(ports)
-        await engine.run(Addressed("Робот, поезжай в аудиторию 212", VOICE))
+        await engine.run(Addressed("поезжай в аудиторию 212", SOURCE_TELEGRAM))
         ports.trips.release()
         await asyncio.sleep(0.05)
         return ports, engine

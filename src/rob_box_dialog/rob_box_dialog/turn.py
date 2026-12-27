@@ -3200,9 +3200,21 @@ def command_perform(result: Any) -> Dict[str, Any]:
     return {"perform": perform.kind} if perform is not None else {}
 
 
+def goes_by_steps(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequence[ToolCall]) -> bool:
+    """Команда идёт вереницей: два и больше шагов (``action_chain.runs_as_chain``) или поездка в одно место вслух
+    (``action_chain.lone``) - по дороге робот говорит и ждёт, как на маршруте. Прежним одиночным вызовом едут чат (там
+    ход виден текстом), задание оператора (вереницу его задания продолжает модель, ``knowledge.CHAIN_QUIET_SOURCES``),
+    ход самого маршрута и поездка рядом с другим действием, выступлением или вопросом: их ведёт ход."""
+    if action_chain.runs_as_chain(actions):
+        return True
+    return (agent_spec(engine.session.snapshot.agent).sink == Sink.SPEAKERS and turn.chain is None
+            and turn.source not in kn.CHAIN_QUIET_SOURCES and cmd.perform is None and cmd.ask is None
+            and len(actions) == 1 and action_chain.lone(action_chain.chain_of(actions)))
+
+
 def open_route(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequence[ToolCall],
                snap: SessionSnapshot) -> None:
-    """План из двух и больше шагов - вереница (:func:`start_chain`); маршрут из чата - сначала вопросом, а пока
+    """План вереницы (:func:`goes_by_steps`) - в дело (:func:`start_chain`); маршрут из чата - сначала вопросом, а пока
     робота держит оператор, поездок нет совсем (:func:`route_asked`)."""
     if not route_asked(engine, turn, cmd, actions):
         start_chain(engine, turn, cmd, actions, snap)
@@ -3251,7 +3263,7 @@ def start_chain(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequen
                             f"{chain.trips} - не начинается turn={turn.turn_id}")
         engine._say(turn, phrases.text(kn.CHAIN_TOO_LONG_PHRASE), None, "sad")
         return
-    source, text = action_chain.plan(chain, cmd.speech)
+    source, text = chain_words(engine, turn, chain, cmd.speech)
     stops = sum(1 for s in chain.steps if s.call.say)
     briefs = sum(1 for s in chain.steps if s.call.then)
     engine._log.info(f"{LOG_MARK} вереница {chain.task}: шагов {len(chain.steps)}, оценка {chain.estimate_s:.0f} с, "
@@ -3259,6 +3271,7 @@ def start_chain(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequen
                      f"{f', реплик остановок {stops}' if stops else ''}"
                      f"{f', поручений по приезде {briefs}' if briefs else ''} turn={turn.turn_id}")
     chain_run = goal_run(engine, turn, cmd, chain)
+    chain_run.lone = action_chain.lone(chain)
     chain_run.moves = any(step.call.tool in kn.MOTION_TOOLS for step in chain.steps)
     if action_chain.places(chain.steps):
         drop_routes(engine, turn)
@@ -3268,10 +3281,23 @@ def start_chain(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequen
                          f"{f' ({chain_run.goal.item})' if chain_run.goal.item else ''}, {goal_count(chain_run)}"
                          f" turn={turn.turn_id}")
     done = chain_run.done if chain_run.goal is not None else None
-    open_plan(engine, chain_run, chain, ChainPlan(text, cmd.voice, cmd.expression.emotion, chain_run.goal, done))
+    open_plan(engine, chain_run, chain,
+              ChainPlan(text, cmd.voice, cmd.expression.emotion, chain_run.goal, done, by_code=source == "code"))
     task = asyncio.ensure_future(accompanied(engine, chain_run, chain, run_chain(engine, chain_run, chain, snap)))
     engine.chains[task] = chain_run
     task.add_done_callback(lambda done: chain_over(engine, done))
+
+
+def chain_words(engine: "TurnEngine", turn: _Turn, chain: "action_chain.Chain", speech: Optional[str]) -> Tuple[str, str]:
+    """Кто говорит план вереницы и что (``action_chain.plan``). У поездки в одно место план кода - обещание её тула:
+    «Еду к точке холл.», «Ищу: Максим.»"""
+    source, text = action_chain.plan(chain, speech)
+    if source == "model" or not action_chain.lone(chain):
+        return source, text
+    call = chain.steps[0].call
+    promise = ActionResult(turn.turn_id, turn.epoch, engine.session.snapshot.agent, call.tool,
+                           kn.call_class(call.tool, call.args), "pending", data=MappingProxyType(dict(call.args)))
+    return source, outcome_phrase((promise,)) or text
 
 
 def chain_steps(chain: "action_chain.Chain") -> List[str]:
@@ -3283,20 +3309,21 @@ def chain_steps(chain: "action_chain.Chain") -> List[str]:
 def open_plan(engine: "TurnEngine", chain_run: "ChainRun", chain: "action_chain.Chain", plan: "ChainPlan") -> None:
     """Фраза плана вереницы в начале (:func:`start_chain`): звучит сразу; у вереницы, чей план ждёт окно старта
     первого шага (:func:`holds_plan`), - откладывается до :func:`release_plan`."""
-    if not holds_plan(chain_run.turn, chain):
+    if not holds_plan(chain_run.turn, chain, plan.by_code):
         voice_plan(engine, chain_run.turn, chain, plan)
         return
     chain_run.plan = plan
-    engine._log.info(f"{LOG_MARK} вереница задания оператора: план ждёт окно старта {chain.steps[0].call.tool} "
+    engine._log.info(f"{LOG_MARK} вереница: план ждёт окно старта {chain.steps[0].call.tool} "
                      f"{kn.TRIP_START_WINDOW_S:.0f} с turn={chain_run.turn.turn_id}")
 
 
-def holds_plan(turn: _Turn, chain: "action_chain.Chain") -> bool:
-    """План ждёт окно старта первого шага (``knowledge.CHAIN_PLAN_HOLD_TOOLS``): вереница задания оператора - её итог
-    молчит (``knowledge.CHAIN_QUIET_SOURCES``), и немедленный отказ никто бы не поправил, - а первый шаг - поездка к
-    цели, подъезд или слежение. У ходов людей план звучит сразу (rob_box_project#5789)."""
-    return (turn.source in kn.CHAIN_QUIET_SOURCES and bool(chain.steps)
-            and chain.steps[0].call.tool in kn.CHAIN_PLAN_HOLD_TOOLS)
+def holds_plan(turn: _Turn, chain: "action_chain.Chain", by_code: bool = False) -> bool:
+    """План ждёт окно старта первого шага (``knowledge.CHAIN_PLAN_HOLD_TOOLS``: поездка к цели, подъезд, слежение): у
+    вереницы задания оператора итог молчит (``knowledge.CHAIN_QUIET_SOURCES``), и немедленный отказ никто бы не
+    поправил. У ходов людей план звучит сразу (rob_box_project#5789) - кроме обещания кода перед поездкой в одно место:
+    за окно приходят «Не знаю точку …», «Руль занят», «К какому ехать?», и звучат они вместо «Еду», а не следом."""
+    waits = bool(chain.steps) and chain.steps[0].call.tool in kn.CHAIN_PLAN_HOLD_TOOLS
+    return waits and (turn.source in kn.CHAIN_QUIET_SOURCES or (by_code and action_chain.lone(chain)))
 
 
 def voice_plan(engine: "TurnEngine", turn: _Turn, chain: "action_chain.Chain", plan: "ChainPlan") -> None:
@@ -3315,8 +3342,8 @@ def release_plan(engine: "TurnEngine", chain_run: "ChainRun", chain: "action_cha
         return
     turn = chain_run.turn
     unsaid = refused or _halted(engine, chain_run) or engine.session.snapshot.top("Silence") is not None
-    engine._log.info(f"{LOG_MARK} вереница задания оператора: план {'не звучит' if unsaid else 'звучит'} после "
-                     f"окна старта{' - первый шаг отказал' if refused else ''} turn={turn.turn_id}")
+    engine._log.info(f"{LOG_MARK} вереница: план {'не звучит' if unsaid else 'звучит'} после окна старта"
+                     f"{' - исход первого шага уже есть' if refused else ''} turn={turn.turn_id}")
     if unsaid:
         chain_event(engine, turn, "plan", "", task=chain.task, steps=chain_steps(chain),
                     **goal_data(plan.goal, plan.done))
@@ -3590,6 +3617,8 @@ class ChainPlan:
     #: Сколько по цели уже сделано к началу вереницы: у вереницы хода «куда ещё» - счёт прежней (:func:`goal_run`), у
     #: новой цели - 0; цели нет - ``None``. Лента мостика берёт счёт из плана, а не ищет прежнюю вереницу (vector4).
     done: Optional[int] = None
+    #: План сказал код, а не модель (:func:`holds_plan`).
+    by_code: bool = False
 
 
 @dataclass(eq=False)
@@ -3642,6 +3671,8 @@ class ChainRun:
     interrupted: bool = False
     #: Позвали ехать дальше (:func:`go_by_words`): разговор на остановке окончен.
     go: bool = False
+    #: Поездка в одно место (``action_chain.lone``): итог - фраза тула (:func:`lone_result`).
+    lone: bool = False
     #: Итог не звучит: робот едет по новому слову (:func:`drop_routes`, вытесненная поездка) или уже сказал, что
     #: остаётся (:func:`keep_promise`).
     quiet: bool = False
@@ -4282,7 +4313,8 @@ def close_chain(engine: "TurnEngine", chain_run: ChainRun, outcomes: Sequence[ac
     новой сессии хода в окне нет - только журнал). Итог пуст, когда всё сделано и каждый шаг сказал свою реплику
     остановки (``action_chain.summary``): тогда фразы нет. Возвращает фразу итога (``""`` - итога нет)."""
     turn, now = chain_run.turn, engine.session.snapshot.epoch
-    said = action_chain.summary(outcomes, stopped=chain_run.stop_epoch is not None, timed_out=timed_out)
+    said = lone_result(chain_run, outcomes) or action_chain.summary(
+        outcomes, stopped=chain_run.stop_epoch is not None, timed_out=timed_out)
     said = " ".join(part for part in (said, goal_result(chain_run)) if part)  # «Продано 4 из 5.» (#6270)
     chain_event(engine, turn, "end", said, statuses=end_statuses(chain_run, outcomes),
                 stopped=chain_run.stop_epoch is not None, timed_out=timed_out,
@@ -4297,10 +4329,31 @@ def close_chain(engine: "TurnEngine", chain_run: ChainRun, outcomes: Sequence[ac
         if said:  # итога нет, когда каждый шаг сказал своё сам (реплики остановки) - метить нечего
             engine.log.mark(turn.turn_id, kn.CHAIN_UNVOICED_MARK.format(summary=said))
         return said
-    failed_any = any(o.status not in ("done", "pending") for o in outcomes)
-    engine._say(turn, said, None, "sad" if failed_any else None)
+    voice_result(engine, chain_run, outcomes, said)
     finish_stage(engine._ports, turn, engine.session.snapshot)
     return said
+
+
+def lone_result(chain_run: ChainRun, outcomes: Sequence[action_chain.StepOutcome]) -> str:
+    """Итог поездки в одно место (``action_chain.lone``) - фраза её тула: «Приехал на точку холл.», «Подъехал к надписи
+    «ЭТАЖ 1».»; остановили - одно «Остановился.»: куда ехали, человек знает. ``""`` - вереница обычная или исхода нет
+    (срок вышел): итог соберёт ``action_chain.summary``."""
+    results = [o.result for o in outcomes if o.result is not None] if chain_run.lone else []
+    if results and chain_run.stop_epoch is not None:
+        return phrases.text(kn.CHAIN_STOPPED_PHRASE)
+    return outcome_phrase(results) or "" if results else ""
+
+
+def voice_result(engine: "TurnEngine", chain_run: ChainRun, outcomes: Sequence[action_chain.StepOutcome],
+                 said: str) -> None:
+    """Итог вереницы вслух: провал - грустно. Поездка в одно место кончилась вопросом тула («К какому ехать?») -
+    эмоцией вопроса, и ответа ждём, как у одиночного вызова (:func:`remember_choice`)."""
+    results = [o.result for o in outcomes if o.result is not None]
+    failed_any = any(o.status not in ("done", "pending") for o in outcomes)
+    emotion = outcome_emotion(results) if chain_run.lone else "sad" if failed_any else None
+    speech_id = engine._say(chain_run.turn, said, None, emotion)
+    if chain_run.lone:
+        remember_choice(engine, chain_run.turn, results, speech_id)
 
 
 def mark_task(engine: "TurnEngine", turn: _Turn) -> None:
@@ -4464,8 +4517,9 @@ async def _opening_step(engine: "TurnEngine", chain_run: ChainRun, chain: action
                         step: "action_chain.Step", snap: SessionSnapshot, ref: str) -> "action_chain.StepOutcome":
     """Первый шаг вереницы, чей план ждёт окно старта (:func:`holds_plan`): шаг уходит сразу, план - когда окно
     старта (``knowledge.TRIP_START_WINDOW_S``) прошло без исхода шага или шаг за окно сделан (:func:`release_plan`).
-    Отказ за окно - плана нет: вереница на этом кончилась (провал поездки гасит остаток). Погасили вереницу, пока
-    окно шло (отмена задачи), - шаг гасится с ней, как без ожидания плана."""
+    Отказ за окно - плана нет: вереница на этом кончилась (провал поездки гасит остаток); у поездки в одно место плана
+    нет и при удаче - «Я уже на точке холл.» говорит итог. Погасили вереницу, пока окно шло (отмена задачи), - шаг
+    гасится с ней, как без ожидания плана."""
     import asyncio  # noqa: PLC0415 — asyncio тянет socket: импорт пакета чистый (test_purity)
 
     running = asyncio.ensure_future(_chain_step(engine, chain_run.turn, step, snap, ref))
@@ -4475,7 +4529,8 @@ async def _opening_step(engine: "TurnEngine", chain_run: ChainRun, chain: action
         running.cancel()
         raise
     early = running.result() if running.done() else None
-    release_plan(engine, chain_run, chain, refused=early is not None and early.status not in ("done", "pending"))
+    refused = early is not None and (chain_run.lone or early.status not in ("done", "pending"))
+    release_plan(engine, chain_run, chain, refused=refused)
     return await running
 
 
@@ -4496,7 +4551,7 @@ async def _chain_step(engine: "TurnEngine", turn: _Turn, step: "action_chain.Ste
     status = action_chain.step_status(result.status, result.reason, result.data)
     told = phrase_from_result(result) if status not in ("done", "pending") else None
     return action_chain.StepOutcome(step, status, told.text if told is not None else "",
-                                    preempted=result.reason == kn.NAV_PREEMPTED)
+                                    preempted=result.reason == kn.NAV_PREEMPTED, result=result)
 
 
 def note_late(engine: "TurnEngine", result: ActionResult) -> None:
@@ -5002,7 +5057,7 @@ class TurnEngine:
         if owed:
             return await _answer_owed(self, turn, fresh, snap, last, owed)
         runnable = _runnable(fresh.actions, last)
-        if action_chain.runs_as_chain(runnable):  # два и больше шагов: план, ход закрыт, шаги - вереницей (ADR-0165)
+        if goes_by_steps(self, turn, fresh, runnable):  # план, ход закрыт, шаги - вереницей (ADR-0165)
             open_route(self, turn, fresh, runnable, snap)
             return None
         note_owed(turn, runnable)

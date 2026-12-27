@@ -22,7 +22,7 @@ from rob_box_dialog.command import Command, Invalid, ToolCall, explain, parse, u
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session, SessionSnapshot
 from rob_box_dialog.tools_view import available_tools, groups_for, motion_led, motion_named
-from rob_box_dialog.turn import Answer, TurnEngine
+from rob_box_dialog.turn import Answer, TurnEngine, settle
 from rob_box_dialog.words import done_claims, going_claims
 
 #: Реплика хода дословно, как её получила модель (вейк уже снят воротами адресации).
@@ -213,7 +213,12 @@ class Ports:
 def _run(ports, text):
     ids = iter(f"t{n}" for n in range(1, 100))
     engine = TurnEngine(Session("personality"), ports, system_prompt="Ты робот.", new_id=lambda: next(ids))
-    asyncio.run(engine.run(Addressed(text, VOICE)))
+
+    async def main():
+        await engine.run(Addressed(text, VOICE))
+        await settle(engine)
+
+    asyncio.run(main())
     return engine
 
 

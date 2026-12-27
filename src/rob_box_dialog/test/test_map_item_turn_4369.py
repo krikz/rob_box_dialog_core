@@ -30,7 +30,7 @@ from rob_box_dialog.turn import Answer, settle, trip_view
 from robot_wake_fixture import ROBOT_WAKE  # noqa: E402 - тестовый профиль робота
 from stop_stand import Ports, engine_for, words  # noqa: E402
 from test_issue_5632_long_trips import Ports as TripPorts  # noqa: E402
-from test_issue_5632_long_trips import _answer, _engine, _settled, _texts, short_window  # noqa: E402,F401
+from test_issue_5632_long_trips import _answer, _engine, _on_the_way, _texts, short_window  # noqa: E402,F401
 
 ITEMS, GO, NAME = kn.MAP_ITEMS_TOOL, kn.MAP_ITEM_TRIP_TOOL, kn.MAP_ITEM_NAME_TOOL
 PHOTO = kn.MAP_ITEM_PHOTO_TOOL
@@ -333,15 +333,17 @@ def test_a_refused_photo_sends_words_and_no_picture(visible):
 
 
 def test_the_trip_is_promised_by_the_item_and_its_outcome_comes_late():
-    """«Поезжай к Барсику» через этаж: «Еду: Барсик.», ход закрыт; по приезде - фраза тула."""
+    """«Поезжай к Барсику» через этаж: ход закрыт, через окно старта - «Еду: Барсик.»; по приезде - фраза тула."""
 
     async def scenario():
         ports = TripPorts([_answer(ToolCall(GO, {"target": "Барсик"}))],
                           {GO: ("done", {"summary": ARRIVED, "nickname": "Барсик"})}, held=(GO,))
-        await _engine(ports).run(Addressed("Робот, поезжай к Барсику", VOICE))
+        engine = _engine(ports)
+        await engine.run(Addressed("Робот, поезжай к Барсику", VOICE))
+        await _on_the_way(ports)
         promised = _texts(ports)
         ports.trips.release()
-        await _settled(ports.trips)
+        await settle(engine)
         return promised, _texts(ports)
 
     promised, said = asyncio.run(scenario())

@@ -26,8 +26,9 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import VOICE, Addressed
 from rob_box_dialog.command import Command, Invalid, ToolCall, parse, plans_trip, validate
 from rob_box_dialog.session import Session
-from rob_box_dialog.turn import TurnEngine, voice_trip_plan
-from test_issue_5632_long_trips import ALREADY, POINT, TRIP, UNKNOWN, WINDOW_S, Ports, _answer, _engine, _settled, _texts
+from rob_box_dialog.turn import TurnEngine, settle, voice_trip_plan
+from test_issue_5632_long_trips import (ALREADY, POINT, TRIP, UNKNOWN, WINDOW_S, Ports, _answer, _engine, _on_the_way,
+                                        _settled, _texts)
 
 #: Ответ модели из сеанса дословно и речь к поездке в точку обвязки.
 LIVE = {"speech": "Еду в деканат.", "actions": [{"tool": "navigate_to_waypoint", "args": {"waypoint": "деканат"}}]}
@@ -139,10 +140,13 @@ def _drive(ports, engine=None):
     async def scenario():
         machine = engine or _engine(ports)
         agg = await machine.run(Addressed("Робот, едь в аудиторию 212", VOICE))
-        closed_with = _texts(ports)
+        if ports.trips.held:
+            await _on_the_way(ports)
+        promised = _texts(ports)
         ports.trips.release()
-        await _settled(ports.trips)
-        return agg, closed_with
+        await settle(machine)
+        await _settled(ports.trips, count=int(ports.modes == [True]))  # поздний итог - у поездки без вереницы
+        return agg, promised
 
     return asyncio.run(scenario())
 
@@ -150,13 +154,13 @@ def _drive(ports, engine=None):
 def test_plan_sounds_before_the_tool_is_called_and_is_not_repeated_by_the_code(caplog):
     ports = EarlyPorts([_answer(TRIP, speech=PLAN)])
     with caplog.at_level(logging.INFO):
-        agg, closed_with = _drive(ports)
+        agg, promised = _drive(ports)
     assert "не звучит" not in caplog.text, "журнал не зовёт сказанный план речью, что не прозвучала"
     assert ports.said_before_call == [[PLAN]], "речь модели звучит до вызова тула поездки, а не после окна старта"
-    assert closed_with == [PLAN], "обещание кода «Еду к точке …» не повторяет сказанное"
-    assert (agg.stage, agg.status) == ("done", "finished")
+    assert promised == [PLAN], "обещание кода «Еду к точке …» не повторяет сказанное"
+    assert (agg.stage, agg.reason) == ("done", "chain")
     assert _texts(ports) == [PLAN, f"Приехал на точку {POINT}."], "итог по приезде говорит код, как раньше"
-    assert ports.modes == [True], "поездка осталась обычной: ход ждёт окно старта, не весь путь"
+    assert ports.modes == [False], "поездку ведёт вереница: ход её не ждёт"
 
 
 def test_without_speech_the_code_promises_as_before():
