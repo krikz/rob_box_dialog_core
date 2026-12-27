@@ -124,7 +124,7 @@ from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
 from rob_box_dialog.agents import agent_spec, allows_tier1, tools_for
 from rob_box_dialog.backing_ask import backing_asked
-from rob_box_dialog.chimera_ask import chimera_order, chimera_voice
+from rob_box_dialog.chimera_ask import chimera_order, chimera_tale, chimera_voice
 from rob_box_dialog.choir_ask import choir_asked
 from rob_box_dialog.clock_ask import TOOL as CLOCK_TOOL
 from rob_box_dialog.clock_ask import clock_answer, clock_asked
@@ -1943,12 +1943,17 @@ def asked_voice(cmd: Command, text: str = "", voices: Voices = ()) -> Command:
     каталогом звучащего провайдера — им звучат все сегменты выступления этой команды, один раз, без ``set_voice``
     (голос робота не меняется). Рэп или стих «химерой» (``text`` — реплика хода) читает Химера, каким бы голосом робот
     ни говорил (:func:`says_as_chimera`). Голоса ролей сказки уже решил код (``voice_per_segment``) — их это не
-    трогает."""
+    трогает; сказку «химерой» рассказывает она, на свои голоса (:func:`~rob_box_dialog.chimera_ask.chimera_tale`)."""
     perf = cmd.perform
-    if perf is None or perf.voice_per_segment:
+    if perf is None:
         return cmd
-    voice = chimera_here(text, voices) or cmd.voice
-    return replace(cmd, perform=replace(perf, voice_per_segment=(voice,) * len(perf.segments))) if voice else cmd
+    chimera = chimera_here(text, voices)
+    if perf.voice_per_segment:
+        told = chimera_tale(perf, chimera, cmd.edit_pending) if chimera else perf.voice_per_segment
+    else:
+        voice = chimera or cmd.voice
+        told = (voice,) * len(perf.segments) if voice else perf.voice_per_segment
+    return cmd if told == perf.voice_per_segment else replace(cmd, perform=replace(perf, voice_per_segment=told))
 
 
 def says_as_chimera(cmd: Command, text: str, voices: Voices, agent: str = kn.AGENTS[0]) -> Command:

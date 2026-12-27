@@ -59,6 +59,10 @@ class Tier1Command:
     rest: str = ""
 
 
+#: Просьба об обычном голосе робота.
+DEFAULT_VOICE = Tier1Command("set_voice", MappingProxyType({"voice": kn.VOICE_DEFAULT_ARG}))
+
+
 def match(text: str, snapshot: SessionSnapshot, voices: Voices = ()) -> Optional[Tier1Command]:
     """Tier-1 команда во фразе (вейк уже снят или ещё стоит — без разницы) или ``None``."""
     silenced = snapshot.top("Silence") is not None
@@ -459,7 +463,7 @@ def _voice(text: str, _snapshot: SessionSnapshot, voices: Voices) -> Optional[Ti
     if not names:
         return None
     if _is_default_voice(names) or _engine_off(names, voices):
-        return Tier1Command("set_voice", MappingProxyType({"voice": kn.VOICE_DEFAULT_ARG}))
+        return DEFAULT_VOICE
     named = _named_voice(names, voices)
     return _set_voice(named) if named else None
 
@@ -498,6 +502,12 @@ def _engine_off(names: Sequence[str], voices: Voices) -> bool:
     engine = any(_starts(w, kn.VOICE_ENGINE_STEMS) for w in names)
     if not (off and engine and all(_starts(w, kn.VOICE_ENGINE_OFF_STEMS + kn.VOICE_ENGINE_STEMS) for w in names)):
         return False
+    return _engine_sounds(voices)
+
+
+def _engine_sounds(voices: Voices) -> bool:
+    """Звучит движок, который зовут своим именем (``VOICE_ENGINE_STEMS``, Химера): его голоса в реестре свои
+    (:func:`own_voices`)."""
     sounding = (token for _vid, display, *_ in own_voices(voices) for token in _words(display))
     return any(_starts(token, kn.VOICE_ENGINE_STEMS) for token in sounding)
 
@@ -528,11 +538,15 @@ def _prosody_word(word: str) -> bool:
                 or word in kn.PROSODY_FILLER or word in kn.GRAMMAR_FILLER)
 
 
-def _prosody(text: str, _snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tier1Command]:
+def _prosody(text: str, _snapshot: SessionSnapshot, voices: Voices) -> Optional[Tier1Command]:
     """«говори нормально / с обычной скоростью / как обычно / нормальным темпом» → ``prosody_normal``: сброс
     скорости и тона речи. Фраза покрыта ЦЕЛИКОМ: есть речевой глагол или «речь» (без них «верни нормальную скорость» -
     не про речь), есть признак нормы, остальное - только слова команды. «Обычным ГОЛОСОМ» - голос робота (``_voice``,
-    раньше по порядку), «громче» и отрицание - не сброс: решает LLM."""
+    раньше по порядку), «громче» и отрицание - не сброс: решает LLM.
+
+    Говорит Химера - «говори нормально» без слов о скорости и тоне просит обычный голос (``set_voice`` default): темпа
+    и тона у неё нет, сбрасывать нечего. Живой робот 27.12.2026, 14:45 UTC: «У этого голоса скорость не регулируется —
+    речь не изменилась. Тон голоса обычный.» - и дальше говорила она."""
     words = _words(text)
     if any(w in kn.PROSODY_NEGATION or _starts(w, kn.PROSODY_FOREIGN_STEMS) for w in words):
         return None
@@ -540,7 +554,8 @@ def _prosody(text: str, _snapshot: SessionSnapshot, _voices: Voices) -> Optional
     normal = any(_starts(w, kn.PROSODY_NORMAL_STEMS) for w in words)
     if not (owner and normal and all(_prosody_word(w) for w in words)):
         return None
-    return Tier1Command(kn.PROSODY_NORMAL_KIND)
+    named = any(_starts(w, kn.PROSODY_TOPIC_STEMS) or w in kn.PROSODY_TONE_FORMS for w in words)
+    return Tier1Command(kn.PROSODY_NORMAL_KIND) if named or not _engine_sounds(voices) else DEFAULT_VOICE
 
 
 def _answer(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tier1Command]:

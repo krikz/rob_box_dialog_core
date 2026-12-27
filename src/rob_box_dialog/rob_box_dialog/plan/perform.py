@@ -41,12 +41,12 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
-from rob_box_dialog.cast import voiced
+from rob_box_dialog.cast import narrator_voice, told_by, voiced
 from rob_box_dialog.command import Performance
 from rob_box_dialog.plan.backing import Backing, BackingTrack, MusicStop
 from rob_box_dialog.plan.estimate import SpeechRate
@@ -107,6 +107,14 @@ def presynth(line: Line, rap: bool = False) -> Say:
     музыку он от куплета иначе не отличит (#5542)."""
     line.speak = "\n".join(split_lines(line.tts_text)) if rap and line.beat_s else line.tts_text
     return Say(line.speech_id, line.speak, False, 0.0, line.voice, line.emotion, line.key, line.beat_s)
+
+
+def read_by(narrator: str, perf: Performance) -> Performance:
+    """Выступление голосом ``narrator`` там, где читал бы робот; ``""`` — как есть."""
+    if not narrator:
+        return perf
+    own = perf.voice_per_segment or ("",) * len(perf.segments)
+    return replace(perf, voice_per_segment=told_by(narrator, own))
 
 
 def withdraw(lines: SegmentList, active_boundary: str) -> List[Cancel]:
@@ -533,6 +541,8 @@ class PerformBlock:
         self._spoke_at = 0.0
         #: Роли выступления и их голоса (``ключ роли → голос``): правка не перекрашивает их — это ``Busy.cast``.
         self.cast: Dict[str, str] = voiced(perf.role_per_segment, perf.voice_per_segment)
+        #: Голос, которым просили читать («расскажи химерой», «спой голосом Алисы»); ``""`` — голос робота.
+        self.narrator = narrator_voice(perf.role_per_segment, perf.voice_per_segment)
 
     # -- что видят хост, валидатор и LLM ----------------------------------------------------------------------------
 
@@ -643,8 +653,10 @@ class PerformBlock:
         return self.music.add(backing, now)
 
     def edit(self, perf: Performance, now: float) -> List[Effect]:
-        """MERGE в PENDING (``edit_pending``, X3): сегменты с ``perf.from_segment`` заменяются ``perf.segments``.
+        """MERGE в PENDING (``edit_pending``, X3): сегменты с ``perf.from_segment`` заменяются ``perf.segments`` и
+        читаются тем же голосом, каким просили начать (``narrator``): в самой правке его не повторяют.
         Опоздала (сегмент уже звучит) — отказ с фразой ``perform.edit_rejected``; выступления нет — отказ молча."""
+        perf = read_by(self.narrator, perf)
         out, reason = self.speech.edit(perf) if self.phase in ("starting", "running") else ([], "not_running")
         if not reason:
             self.cast.update(voiced(perf.role_per_segment, perf.voice_per_segment))
