@@ -359,15 +359,14 @@ def _skipped_phrase(outcomes: Sequence[StepOutcome], stopped: bool) -> str:
 
 
 def _reason(outcome: StepOutcome) -> str:
-    """Фраза владельца о причине без начала, которое уже сказала фраза «не сделал» шага: «Не доехал: навигация
-    прервалась.» после «Не доехал: спальня.» - «Навигация прервалась.»."""
+    """Фраза владельца о причине без начала, которое уже сказала фраза «не сделал» шага: после «Не доехал: спальня.» и
+    «Не доехал: навигация прервалась.», и «Не доехал до точки спальня: навигация прервалась.» - «Навигация
+    прервалась.»."""
     verb = kn.CHAIN_VERBS.get(outcome.step.call.tool, kn.CHAIN_VERB_DEFAULT)
-    head = phrases.text(verb.missed, items="\x00").split("\x00")[0].strip()
+    head = phrases.text(verb.missed, items="\x00").split("\x00")[0].strip(" :")
     note = outcome.note.strip()
-    if head and note.startswith(head) and note[len(head) :].strip():
-        rest = note[len(head) :].strip()
-        return rest[0].upper() + rest[1:]
-    return note
+    said, _, why = note.partition(": ")
+    return why[0].upper() + why[1:] if head and said.startswith(head) and why else note
 
 
 def _told(outcomes: Sequence[StepOutcome], stopped: bool, chain_steps: Sequence[Step] = ()) -> List[str]:
@@ -433,6 +432,11 @@ def step_still(chain: Chain, k: int, pick: Pick = phrases.text, left: Optional[f
     return pick(verb.left, meters=about(left), items=_item(step))
 
 
+def trips_after(chain: Chain, k: int) -> bool:
+    """Есть ли за шагом ``k`` ещё поездка к цели (``knowledge.LATE_SPOKEN_TOOLS``)."""
+    return any(step.call.tool in kn.LATE_SPOKEN_TOOLS for step in chain.steps[k + 1:])
+
+
 def step_way(chain: Chain, k: int, left: Optional[float]) -> Optional[int]:
     """Остаток пути шага, каким его назовут (:func:`rough_meters`); навигация молчит или одного пути до места у шага
     нет - ``None``."""
@@ -488,6 +492,7 @@ __all__ = [
     "task_limits",
     "task_of",
     "term_s",
+    "trips_after",
     "turns_in_place",
     "way_changed",
 ]

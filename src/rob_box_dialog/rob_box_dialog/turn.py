@@ -356,6 +356,7 @@ class _Turn:
     hypotheses_alternatives: Tuple[str, ...] = ()
     music_stopped: bool = False  # ход уже выключил музыку (стоп-тул ``done``): второй стоп не «ничего не играет»
     stop_said: bool = False  # Tier-1 уже сказал о стопе музыки (:func:`music_stop_phrase`): второй стоп хода молчит
+    route_stopped: bool = False  # стоп модели погасил вереницу (:func:`stop_route`): ответ человеку - её итог
     unvoiced: Tuple[ActionResult, ...] = ()  # исходы действий хода, о которых код ещё не сказал (Tier-1 стоп молчит)
     seen: Tuple[Mapping[str, Any], ...] = ()  # ``recent_actions`` снимка хода: данные, что модель видела до хода
     nicknames: Tuple[str, ...] = ()  # клички людей из снимка хода: ими не обращаются (:func:`foreign_nicknames`)
@@ -1095,8 +1096,11 @@ def unsaid_notes(turn: "_Turn", results: Sequence[ActionResult]) -> Sequence[Act
 
 
 def unsaid_stops(turn: "_Turn", results: Sequence[ActionResult]) -> Sequence[ActionResult]:
-    """Исходы без стопа музыки, о котором ход уже сказал (``_Turn.stop_said``): «хватит, диджей выключай» - Tier-1
-    сказал «Выключил музыку», а стоп модели в том же ходе (``STOPPED_EARLIER_FIELD``) второй раз этого не говорит."""
+    """Исходы без стопа, о котором человек уже услышал. Музыка (``_Turn.stop_said``): «хватит, диджей выключай» - Tier-1
+    сказал «Выключил музыку», а стоп модели в том же ходе (``STOPPED_EARLIER_FIELD``) второй раз этого не говорит.
+    Маршрут (``_Turn.route_stopped``): «Останавливаюсь.» рядом с итогом вереницы «Остановился. …» - лишнее."""
+    if turn.route_stopped:
+        results = [r for r in results if not (r.status == "done" and r.tool == kn.STOP_TOOL)]
     if not turn.stop_said:
         return results
     return [r for r in results if not (r.status == "done" and r.data.get(kn.STOPPED_EARLIER_FIELD))]
@@ -1359,7 +1363,7 @@ def offered_tools(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, ca
     """Срез тулов хода по его словам (:func:`slice_text`): группы (``tools_view.available_tools``), предмет карты
     (``map_item_tools``, ``item_slice``, rob_box_project#4369), ход остановки - зрение есть всегда, движения нет
     (:func:`stop_tools`, #5756), поездка без глагола движения - предложением (:func:`proposed_trips`, #6159)."""
-    text, moving = slice_text(turn), bool(trips_in_flight(engine._ports))
+    text, moving = slice_text(turn), bool(trips_in_flight(engine._ports)) or route_waits(engine)
     items = map_item_tools(text, known_map_items(engine._ports), moving)
     offered = available_tools(snap, None, snap.agent, text, carry=carry,
                               asked=(*tool_ask.asked_tools(engine.session), *items), moving=moving)
@@ -3308,6 +3312,8 @@ class ChainRun:
     #: которых по ходу ещё не сказано, номер последнего названного шага (первый назвал план), остаток пути, что назвали
     #: последним (``(шаг, метры)``), и когда вереница заговорила в последний раз (часы движка).
     step: Optional[int] = None
+    #: За этим шагом у вереницы есть ещё поездки (:func:`route_waits`).
+    ahead: bool = False
     fresh: Tuple[action_chain.StepOutcome, ...] = ()
     named: int = 0
     told_way: Optional[Tuple[int, int]] = None
@@ -3352,6 +3358,25 @@ def cut_chains(engine: "TurnEngine", why: str, everything: bool = False) -> int:
         cut += 1
         engine._log.info(f"{LOG_MARK} вереница гаснет: {why} epoch={epoch} turn={chain_run.turn.turn_id}")
     return cut
+
+
+def route_waits(engine: "TurnEngine") -> bool:
+    """Стоит ли робот на остановке маршрута, с которой поедет дальше: слова человека там останавливают его так же, как
+    в пути («дальше не надо», :func:`stop_route`), и «поеду дальше» - правда."""
+    return any(chain_run.ahead and not _halted(engine, chain_run) for chain_run in tuple(engine.chains.values()))
+
+
+def stop_route(engine: "TurnEngine", turn: _Turn, actions: Sequence[ToolCall], ref: Optional[str]) -> None:
+    """Человек остановил робота своими словами («дальше не надо», «отбой»), и модель зовёт стоп (``knowledge.STOP_TOOL``):
+    идущая вереница гаснет так же, как от «стой» Tier-1 (:func:`cut_chains`) - до исхода тула, снятая поездка ответит
+    раньше него. Её итог «Остановился. …» и есть ответ (:func:`unsaid_stops`) - кроме вереницы задания оператора: у той
+    итог не звучит. ``ref`` - действие шага самой вереницы (``TurnEngine._execute``): она себя не гасит."""
+    if ref is not None or not any(call.tool == kn.STOP_TOOL for call in actions):
+        return
+    loud = [run for run in tuple(engine.chains.values())
+            if run.moves and not _halted(engine, run) and run.turn.source not in kn.CHAIN_QUIET_SOURCES]
+    cut_chains(engine, "стоп словами человека")
+    turn.route_stopped = bool(loud)
 
 
 def _outdated(turn: _Turn, now: int) -> bool:
@@ -3417,7 +3442,7 @@ async def chain_step(engine: "TurnEngine", chain_run: ChainRun, chain: action_ch
     записную книжку маршрута (:func:`note_stop`); место, где робот что-то делал, - в места вереницы
     (:func:`visit`); событие ``step``."""
     turn, step = chain_run.turn, chain.steps[k]
-    chain_run.step = k
+    chain_run.step, chain_run.ahead = k, action_chain.trips_after(chain, k)
     outcome = await _run_step(engine, chain_run, chain, step, replace(snap, epoch=turn.epoch), f"{turn.turn_id}/c{k}")
     chain_run.step = None
     cut = _halted(engine, chain_run)
@@ -3592,7 +3617,9 @@ async def speech_out(engine: "TurnEngine", halted: Callable[[], bool], speech_id
 def stop_tools(turn: _Turn, offered: Sequence[Any], snap: SessionSnapshot) -> Sequence[Any]:
     """Срез тулов хода: у ходов на остановке маршрута (``knowledge.STOP_SOURCES``: по приезде и ответ человеку
     там) - ``tools_view.stop_slice`` поверх обычного среза, у остальных - как есть."""
-    return stop_slice(offered, snap, snap.agent) if turn.source in kn.STOP_SOURCES else offered
+    if turn.source not in kn.STOP_SOURCES:
+        return offered
+    return stop_slice(offered, snap, snap.agent, reply=turn.source == kn.STOP_REPLY_SOURCE)
 
 
 #: Владелец памяти ходов на остановке маршрута - записная книжка робота (``knowledge.ROUTE_NOTES_PERSON``).
@@ -4602,6 +4629,7 @@ class TurnEngine:
         turn.replacing = orders_over_music(self.session.snapshot, actions)
         turn.promising = promises_trip(actions)  # окно старта поездки: «Секунду, думаю.» перед «Еду к точке …» не звучит
         self._ports.stage(turn.turn_id, turn.epoch, "executing", "started", cls=cls)
+        stop_route(self, turn, actions, ref)
         # свой срок класса целиком (исполнитель закроет честным timeout), а не остаток хода после LLM и его повтора
         turn.deadline.grant(action_term(actions))
         now = pickup_parties.own_snapshot(self.session.snapshot, turn.speaker)  # подхват: собеседник - автор фразы
