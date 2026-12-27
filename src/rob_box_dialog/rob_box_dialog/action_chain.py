@@ -433,6 +433,19 @@ def step_still(chain: Chain, k: int, pick: Pick = phrases.text, left: Optional[f
     return pick(verb.left, meters=about(left), items=_item(step))
 
 
+def step_way(chain: Chain, k: int, left: Optional[float]) -> Optional[int]:
+    """Остаток пути шага, каким его назовут (:func:`rough_meters`); навигация молчит или одного пути до места у шага
+    нет - ``None``."""
+    verb = kn.CHAIN_VERBS.get(chain.steps[k].call.tool, kn.CHAIN_VERB_DEFAULT)
+    return rough_meters(left) if verb.left and left is not None else None
+
+
+def way_changed(told: int, now: int) -> bool:
+    """Заметно ли изменился остаток пути с тех пор, как его назвали: стал на треть меньше или в полтора раза больше
+    (объезд). «Ещё метров 40» два раза подряд - будто робот стоит."""
+    return 3 * now <= 2 * told or 2 * now >= 3 * told
+
+
 def rough_meters(left: float) -> int:
     """Остаток пути, как его назвал бы человек: до десяти метров - с точностью до метра, до тридцати - до пяти, дальше -
     до десяти."""
@@ -469,10 +482,12 @@ __all__ = [
     "step_news",
     "step_status",
     "step_still",
+    "step_way",
     "stop_cuts",
     "summary",
     "task_limits",
     "task_of",
     "term_s",
     "turns_in_place",
+    "way_changed",
 ]

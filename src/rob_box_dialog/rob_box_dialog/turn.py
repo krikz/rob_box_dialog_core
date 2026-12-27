@@ -3305,11 +3305,12 @@ class ChainRun:
     #: (:func:`keep_words`): при отъезде их записывает код (:func:`note_stop`). В дороге - пустая.
     notes: stop_notes.StopNotes = stop_notes.StopNotes()
     #: Что видит сопровождение (:func:`accompany`): номер идущего шага (``None`` - робот на остановке), исходы шагов, о
-    #: которых по ходу ещё не сказано, номер последнего названного шага (первый назвал план) и когда вереница заговорила
-    #: в последний раз (часы движка).
+    #: которых по ходу ещё не сказано, номер последнего названного шага (первый назвал план), остаток пути, что назвали
+    #: последним (``(шаг, метры)``), и когда вереница заговорила в последний раз (часы движка).
     step: Optional[int] = None
     fresh: Tuple[action_chain.StepOutcome, ...] = ()
     named: int = 0
+    told_way: Optional[Tuple[int, int]] = None
     spoke_at: float = 0.0
 
 
@@ -3454,11 +3455,11 @@ async def accompanied(engine: "TurnEngine", chain_run: ChainRun, chain: action_c
 async def accompany(engine: "TurnEngine", chain_run: ChainRun, chain: action_chain.Chain) -> None:
     """Пока вереница идёт, робот не молчит (ADR-0165 §9.5, решения Шифу 05.11 и В8): пауза затянулась - код говорит
     новое по событиям шагов (``action_chain.step_news``: «Доехал: столовая. Дальше: аудитория 101.»), на долгой дороге
-    изредка «Ещё метров 15 — и столовая.» (:func:`trip_left`; навигация молчит - «Ещё еду: …»), а сказать нечего - лицо
-    паузы (:func:`pause_face`). Чем занять паузу, решает счёт тишины
-    ``chain_company.Pauses``; паузы нет, пока звучит робот или музыка и пока с ним говорят (:func:`no_pause`). У вереницы
-    задания оператора (``knowledge.CHAIN_QUIET_SOURCES``: её итог тоже молчит) - только лица. Агенту без динамиков (чат,
-    шлем) сопровождение не нужно: там ход вереницы виден текстом."""
+    изредка «Ещё метров 15 — и столовая.» (:func:`way_news`; навигация молчит - «Ещё еду: …»), а сказать нечего - лицо
+    паузы (:func:`pause_face`). Чем занять паузу, решает счёт тишины ``chain_company.Pauses``; паузы нет, пока звучит
+    робот или музыка и пока с ним говорят (:func:`no_pause`). У вереницы задания оператора
+    (``knowledge.CHAIN_QUIET_SOURCES``: её итог тоже молчит) - только лица. Агенту без динамиков (чат, шлем)
+    сопровождение не нужно: там ход вереницы виден текстом."""
     import asyncio  # noqa: PLC0415 — asyncio тянет socket: импорт пакета чистый (test_purity)
 
     if agent_spec(engine.session.snapshot.agent).sink != Sink.SPEAKERS:
@@ -3488,9 +3489,10 @@ def pause_words(engine: "TurnEngine", chain_run: ChainRun, chain: action_chain.C
                 pauses: "chain_company.Pauses") -> Tuple[str, str]:
     """Чем занять паузу на шаге ``k``: ``(слова, чем)`` - новое или «ещё еду» словами, лицо - без слов, рано -
     ``("", "")``. Новое сказано - шаги до ``k`` больше не новость."""
-    talks = chain_run.turn.source not in kn.CHAIN_QUIET_SOURCES
+    talks, left = chain_run.turn.source not in kn.CHAIN_QUIET_SOURCES, trip_left(engine._ports)
+    way = action_chain.step_way(chain, k, left)
     news = talks and k > chain_run.named and bool(action_chain.step_news(chain, chain_run.fresh, k))
-    still = talks and bool(action_chain.step_still(chain, k))
+    still = talks and bool(action_chain.step_still(chain, k)) and way_news(chain_run, k, way)
     start_s = kn.TRIP_START_WINDOW_S if chain.steps[k].call.tool in kn.CHAIN_PLAN_HOLD_TOOLS else 0.0
     fill = pauses.fill(news, still, start_s)
     if fill == chain_company.NEWS:
@@ -3498,8 +3500,16 @@ def pause_words(engine: "TurnEngine", chain_run: ChainRun, chain: action_chain.C
         chain_run.fresh, chain_run.named = (), k
         return text, fill
     if fill == chain_company.STILL:
-        return action_chain.step_still(chain, k, engine._pick, trip_left(engine._ports)), fill
+        chain_run.told_way = chain_run.told_way if way is None else (k, way)
+        return action_chain.step_still(chain, k, engine._pick, left), fill
     return "", fill
+
+
+def way_news(chain_run: ChainRun, k: int, way: Optional[int]) -> bool:
+    """Есть ли что сказать о дороге на шаге ``k``: остаток пути ``way`` ещё не называли или он заметно изменился
+    (:func:`action_chain.way_changed`). Навигация молчит - «ещё еду» говорить можно всегда."""
+    told = chain_run.told_way
+    return way is None or told is None or told[0] != k or action_chain.way_changed(told[1], way)
 
 
 def no_pause(engine: "TurnEngine", chain_run: ChainRun) -> bool:
