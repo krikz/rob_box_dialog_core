@@ -89,7 +89,7 @@ def test_after_the_meeting_the_request_goes_on_and_the_tour_is_planned():
     ])
     run_turns(ports, (HEARD, VOICE))
     assert went(ports) == ["холл", "столовая", "аудитория 101", "холл"]
-    assert notes(ports) == [kn.REQUEST_NOTE.format(summary=kn.TASK_NOTE_DONE, request=HEARD)], \
+    assert notes(ports) == [kn.REQUEST_NOTE.format(summary=kn.TASK_NOTE_DONE, request=HEARD, left="")], \
         "продолжение одно: вереница самого продолжения своего не даёт"
     assert said(ports)[-1] == GOODBYE and not ports.answers
 
@@ -151,6 +151,29 @@ def test_a_route_without_errands_gives_no_continuation():
     assert went(ports) == ["кухня", "холл"] and len(ports.asked) == 1
 
 
+@pytest.mark.parametrize("heard, first, asked, then", [
+    ("Робот, поезжай в холл, встреть гостей и проводи их в столовую", "холл", 2, ["холл", "столовая"]),  # только встреча
+    ("Робот, съезди в холл", "холл", 1, ["холл"]), ("Робот, съезди на склад", "холл", 1, ["холл"]),  # место одно
+])
+def test_a_place_left_out_of_the_route_goes_on(heard, first, asked, then):
+    """Сухой стенд 27.12.2026: «встреть гостей в холле и проводи их в столовую» - 2 команды из 24 с одной поездкой в холл,
+    без поручения: просьба на этом кончалась."""
+    ports = Ports([route(trip(first)), route(trip("столовая"))])
+    ports.waypoints = lambda: ("столовая", "аудитория 101", "холл")
+    run_turns(ports, (heard, VOICE))
+    assert went(ports) == then and len(ports.asked) == asked
+    assert all(kn.GOAL_MORE_FRESH.format(places="столовая") in note for note in notes(ports))
+
+
+def test_a_turn_to_people_that_did_not_work_out_does_not_end_the_request():
+    """Доехал, а повернуться к людям не вышло (тесно) - просьба на этом не кончается."""
+    ports = Ports([route(trip("холл"), {"tool": kn.FACE_GROUP_TOOL, "args": {}}), route(trip("столовая"))],
+                  outcome={kn.FACE_GROUP_TOOL: ("rejected", "blocked")})
+    ports.waypoints = lambda: ("столовая", "холл")
+    run_turns(ports, ("Робот, поезжай в холл, встреть гостей и проводи их в столовую", VOICE))
+    assert went(ports) == ["холл", kn.FACE_GROUP_TOOL, "столовая"]
+
+
 def test_a_failed_route_gives_no_continuation():
     """Не доехал - итог сказал почему; повторять провал продолжению незачем."""
     ports = Ports([route(trip("холл", MEET), trip("столовая", TELL))], outcome={"холл": ("rejected", "aborted")})
@@ -166,7 +189,7 @@ def test_after_yes_to_an_offered_trip_the_continuation_sees_the_request():
     ports = Ports([Answer(offered, "stub"), words("Здесь не курят, потушите, пожалуйста.")])
     run_turns(ports, (NO_VERB, VOICE), ("да", PERFORM_ANSWER))
     assert went(ports) == ["санузел"]
-    assert notes(ports) == [kn.REQUEST_NOTE.format(summary=kn.TASK_NOTE_DONE,
+    assert notes(ports) == [kn.REQUEST_NOTE.format(summary=kn.TASK_NOTE_DONE, left="",
                                                    request=f"{NO_VERB}{kn.REQUEST_WORDS_JOIN}да")]
 
 

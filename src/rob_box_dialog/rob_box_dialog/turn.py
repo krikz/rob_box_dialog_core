@@ -1761,6 +1761,20 @@ def trip_question_judged(engine: "TurnEngine", turn: "_Turn") -> bool:
     return mode == ALWAYS or bool(named_places(slice_text(turn), known_waypoints(engine._ports) or ()))
 
 
+def places_note(engine: "TurnEngine", turn: "_Turn") -> str:
+    """Пометка кода к просьбе ехать: точки карты (``knowledge.MAP_PLACES_NOTE``) - код знает их по порту ``waypoints``. Без
+    неё модель сперва спрашивала их тулом: лишний вызов, полторы секунды до «Еду» (сухой стенд 27.12.2026: «поезжай в холл»
+    - 8 раз из 24, объезд трёх мест - 15 из 24). Глагола езды может и не быть: «покажи гостям столовую и холл». Карта большая -
+    только те точки, что назвал человек; ехать не велели и мест не назвали, точек не знаем - ``""``. На остановке места
+    говорит пометка маршрута, в ходе «куда ещё» - своя (:func:`more_note`)."""
+    known, text = known_waypoints(engine._ports) or (), slice_text(turn)
+    if turn.source in (*kn.STOP_SOURCES, kn.GOAL_SOURCE) or not known:
+        return ""
+    named = named_places(text, known)
+    shown = known if len(known) <= kn.MAP_PLACES_MAX else named
+    return kn.MAP_PLACES_NOTE.format(places=", ".join(shown)) if shown and (named or trip_told(engine, turn)) else ""
+
+
 def confirm_note(engine: "TurnEngine", turn: "_Turn") -> str:
     """Пометка кода к словам о поездке: «всегда спрашивай», а просят ехать - спросит код, а не модель
     (``knowledge.TRIP_ASKED_BY_CODE_NOTE``); о режиме спросили или сказали по-своему («а как сделать, чтобы ты не
@@ -3989,9 +4003,9 @@ async def run_chain(engine: "TurnEngine", chain_run: ChainRun, chain: action_cha
                     snap: SessionSnapshot) -> None:
     """Шаги вереницы по одному в порядке модели (ADR-0165 §3, §6, §10): следующий уходит только после исхода
     предыдущего; вереница погашена (:func:`_halted`) или срок вышел (:func:`_chain_overdue`) - новых шагов нет,
-    остаток ``skipped``; провал поездки гасит остаток. Идущий шаг доживает. Шаг, что шёл при стопе, засчитан по
-    исходу владельца (``action_chain.step_status``, ``StepOutcome.cut``). Шаги уходят в эпохе вереницы: после
-    «замолчи» - в новой (:func:`steer_chains`). Сделанный шаг говорит свою реплику остановки
+    остаток ``skipped``; провал поездки гасит остаток (``action_chain.stops_rest``: поворота и подъезда - нет). Идущий шаг
+    доживает. Шаг, что шёл при стопе, засчитан по исходу владельца (``action_chain.step_status``, ``StepOutcome.cut``).
+    Шаги уходят в эпохе вереницы: после «замолчи» - в новой (:func:`steer_chains`). Сделанный шаг говорит свою реплику остановки
     (:func:`say_at_stop`) и исполняет поручение по приезде ходом модели (:func:`brief_at_stop`), следующий ждёт
     конца их слов и разговора, что начался со слов хода остановки или с вопроса в готовой реплике
     (:func:`talk_at_stop`, :func:`asked_at_stop`). Места плана кончились, а цель маршрута не выполнена, - ход «куда
@@ -4020,7 +4034,7 @@ async def run_chain(engine: "TurnEngine", chain_run: ChainRun, chain: action_cha
             pass_step(engine, chain_run, chain, k, past)
             continue
         outcomes.append(outcome)
-        gone = outcome.status not in ("done", "pending") and kn.CHAIN_CLASSES[step.cls].stops_rest
+        gone = action_chain.stops_rest(outcome)
     if more_at == len(chain.steps) and await more_goal(engine, chain_run, chain, outcomes, None):
         return
     summary = close_chain(engine, chain_run, outcomes, timed_out=timed_out)
@@ -4603,14 +4617,25 @@ def request_goes_on(engine: "TurnEngine", chain_run: ChainRun, chain: "action_ch
                     outcomes: Sequence["action_chain.StepOutcome"]) -> bool:
     """Давать ли ход продолжения просьбы (:func:`continue_request`): вереница хода по реплике человека или самого
     продолжения (``knowledge.REQUEST_FROM_SOURCES``) с поручением по приезде хоть у одного шага (маршрут с делами на
-    местах - встреча, рассказ, доклад; голая поездка «съезди на кухню» хода не даёт) прошла вся - каждый шаг сделан
-    (не доехал - итог сказал, почему; повторять провал продолжению незачем), без цели (у цели свой ход «куда ещё»),
-    её не гасили (стоп Tier-1, новая сессия), не тишина, продолжений ещё меньше ``knowledge.REQUEST_ROUNDS_MAX``."""
+    местах - встреча, рассказ, доклад; голая поездка «съезди на кухню» хода не даёт) или не всюду, куда просили
+    (:func:`left_out`), прошла вся - каждый шаг сделан, кроме разворота и подъезда к людям (не доехал - итог сказал,
+    почему; повторять провал продолжению незачем), без цели (у цели свой ход «куда ещё»), её не гасили (стоп Tier-1,
+    новая сессия), не тишина, продолжений ещё меньше ``knowledge.REQUEST_ROUNDS_MAX``."""
     parent = chain_run.turn
     return (parent.source in kn.REQUEST_FROM_SOURCES and chain_run.goal is None
-            and any(step.call.then for step in chain.steps) and all(o.status == "done" for o in outcomes)
+            and (any(step.call.then for step in chain.steps) or bool(left_out(engine, chain_run, chain)))
+            and all(o.status == "done" or action_chain.near_miss(o) for o in outcomes)
             and chain_run.stop_epoch is None and not _halted(engine, chain_run)
             and engine.session.snapshot.top("Silence") is None and parent.request_round < kn.REQUEST_ROUNDS_MAX)
+
+
+def left_out(engine: "TurnEngine", chain_run: ChainRun, chain: "action_chain.Chain") -> Tuple[str, ...]:
+    """Места, которые просьба назвала, а маршрут объехал не все. «Встреть гостей в холле и проводи их в столовую» - 2 команды
+    из 24 только со встречей, без поручения по приезде: просьба на этом и кончалась (сухой стенд 27.12.2026). Место одно
+    или его просили пропустить - ``()``."""
+    named = named_places(slice_text(chain_run.turn), known_waypoints(engine._ports) or ())
+    been = {*action_chain.places(chain.steps), *chain_run.skipped, *chain_run.visited}
+    return tuple(place for place in named if place not in been) if len(named) > 1 else ()
 
 
 async def continue_request(engine: "TurnEngine", chain_run: ChainRun, chain: "action_chain.Chain",
@@ -4627,7 +4652,9 @@ async def continue_request(engine: "TurnEngine", chain_run: ChainRun, chain: "ac
     parent = chain_run.turn
     request = slice_text(parent)
     shown = kn.REQUEST_WORDS_JOIN.join(line.strip() for line in request.splitlines() if line.strip())
-    note = kn.REQUEST_NOTE.format(summary=summary or kn.TASK_NOTE_DONE, request=shown)
+    left = left_out(engine, chain_run, chain)
+    note = kn.REQUEST_NOTE.format(summary=summary or kn.TASK_NOTE_DONE, request=shown,
+                                  left=kn.GOAL_MORE_FRESH.format(places=", ".join(left)) if left else "")
     turn = _Turn(engine._new_id(), parent.epoch, note, kn.REQUEST_SOURCE,
                  TurnDeadline(engine._deadline_s, clock=engine._clock), speaker=parent.speaker,
                  wake_words=parent.wake_words, task_text=request, request_round=parent.request_round + 1,
@@ -5331,7 +5358,7 @@ class TurnEngine:
         context = build_context(told)
         messages: List[Any] = [{"role": "system", "content": self._system}] if self._system else []
         messages += [{"role": e.role, "content": e.for_llm()} for e in history]
-        words = f"{user_text(turn, self._voices())}{route_note(self, turn)}{confirm_note(self, turn)}"
+        words = f"{user_text(turn, self._voices())}{places_note(self, turn)}{route_note(self, turn)}{confirm_note(self, turn)}"
         messages.append({"role": "user", "content": f"{context}\n\n{words}"})
         return messages
 
