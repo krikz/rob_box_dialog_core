@@ -1,4 +1,4 @@
-"""Дело на потом (``later``, ADR-0182): что это такое, часы робота и файл списка."""
+"""Дело на потом (``later``, ADR-0182): что это такое, часы робота и где лежит список."""
 
 from __future__ import annotations
 
@@ -103,4 +103,53 @@ def write_deeds(path: str, deeds: Sequence[Deed], log: Log) -> None:
         log(f"⚠️ [later] список дел не записан ({problem}): держится до перезапуска")
 
 
-__all__ = ["ACT", "Deed", "LocalClock", "Log", "REMIND", "TIMER", "listed", "read_deeds", "unlisted", "write_deeds"]
+class Shelf:
+    """Где лежат дела: в файле ``path`` и у диалога (``tell``). Дела проверок на роботе (e2e, стенд) - отдельно от боевых
+    (:meth:`trial`)."""
+
+    def __init__(self, path: str, log: Log, tell: Callable[[str], None]) -> None:
+        self._path, self._log, self._tell = path, log, tell
+        self.items: List[Deed] = read_deeds(path, log) if path else []
+        self._aside: Optional[List[Deed]] = None  # боевые, пока идут проверки
+        tell(listed(self.items))
+
+    def keep(self, items: Sequence[Deed]) -> None:
+        self.items = list(items)
+        write_deeds(self._path, self._lasting(), self._log)
+        self._tell(listed(self.items))
+
+    def trial(self, on: bool) -> None:
+        """Проверки начались или кончились. Их дела кончаются вместе с ними: «через пять минут поезжай в столовую» со стенда робот
+        исполнил бы уже в бою. Боевые ждут, а напоминания в чат - общие: они никуда не едут и не звучат."""
+        if on == (self._aside is not None):
+            return
+        lasting = self._lasting()
+        self._aside = [deed for deed in lasting if not _to_chat(deed)] if on else None
+        self.keep([deed for deed in lasting if _to_chat(deed)] if on else lasting)
+        self._log(f"⏰ [later] проверки {'начались' if on else 'кончились'}, боевых дел {len(lasting)}")
+
+    def shift(self, jump: float) -> None:
+        """Часы прыгнули на ``jump`` - «через пять минут» остаётся через пять минут."""
+        if not any(deed.due for deed in (*self.items, *(self._aside or ()))):
+            return
+        self._log(f"⏰ [later] часы прыгнули на {jump:.0f} с")
+        if self._aside is not None:
+            self._aside = [_shifted(deed, jump) for deed in self._aside]
+        self.keep([_shifted(deed, jump) for deed in self.items])
+
+    def _lasting(self) -> List[Deed]:
+        """Дела, что переживут проверки и перезапуск."""
+        return self.items if self._aside is None else [*self._aside, *(deed for deed in self.items if _to_chat(deed))]
+
+
+def _to_chat(deed: Deed) -> bool:
+    """Напоминание в чат: робот при нём не едет и не говорит."""
+    return bool(deed.chat) and deed.kind != ACT
+
+
+def _shifted(deed: Deed, jump: float) -> Deed:
+    """Срок «через» прыгает вместе с часами, названный час остаётся."""
+    return deed._replace(due=deed.due + jump, until=deed.until + jump if deed.until else 0.0) if deed.due else deed
+
+
+__all__ = ["ACT", "Deed", "LocalClock", "Log", "REMIND", "Shelf", "TIMER", "listed", "read_deeds", "unlisted", "write_deeds"]

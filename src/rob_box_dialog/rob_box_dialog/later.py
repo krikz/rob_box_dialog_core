@@ -8,7 +8,8 @@
 поставлено (``later_words``, ADR-0148). Список лежит в файле (``later_deed``): перезапуск его не теряет.
 
 Дело в срок - ход диалога (:func:`due_turn`): напоминание говорит код, просьбу исполняет модель теми же тулами, что и сразу, -
-«через пять минут поезжай в столовую» через пять минут станет «поезжай в столовую». Что запланировано, ход видит всегда
+«через пять минут поезжай в столовую» через пять минут станет «поезжай в столовую». Стоит робот на проводе зарядки - сам он не
+тронется и скажет почему (:meth:`Later._held`). Что запланировано, ход видит всегда
 (:func:`planned`): иначе на «хватит, больше не объезжай, отмени» робот останавливал поездку, а через десять минут ехал снова.
 Чистый модуль: часы, файл и пояс даёт хост.
 """
@@ -26,7 +27,8 @@ from rob_box_dialog import later_words, phrases
 from rob_box_dialog.address import Addressed
 from rob_box_dialog.command import ToolCall
 from rob_box_dialog.later_ask import CANCEL, EVERY_MIN_S, LIST, MOVE, Order, meant, order_of
-from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed, LocalClock, Log, listed, read_deeds, write_deeds
+from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed, LocalClock, Log, Shelf
+from rob_box_dialog.tools_view import rides
 from rob_box_dialog.waypoint_names import same_word, tokens
 from rob_box_dialog.when import DAY, MINUTE, Moment, spelled
 
@@ -141,16 +143,20 @@ def before_trip(actions: Sequence[ToolCall]) -> Tuple[ToolCall, ...]:
 
 class Later:
     """Что запланировано. ``path`` пуст - без файла; ``zone`` - пояс робота, ``steady`` - часы без скачков; ``tell`` - кому
-    отдать список (``later_deed.listed``), как только он сменился, и сразу при запуске."""
+    отдать список (``later_deed.listed``), как только он сменился, и сразу при запуске; ``charging`` - на проводе ли робот."""
 
     def __init__(self, path: str = "", clock: Callable[[], float] = time.time, zone: Optional[tzinfo] = None,
                  log: Log = lambda line: None, steady: Callable[[], float] = time.monotonic,
-                 tell: Callable[[str], None] = lambda deeds: None) -> None:
-        self._path, self._log, self._tell = path, log, tell
+                 tell: Callable[[str], None] = lambda deeds: None, charging: Callable[[], bool] = lambda: False) -> None:
+        self._log, self._charging = log, charging
         self._time = LocalClock(clock, zone, steady)
         self._lock = threading.RLock()  # тул и часы - в разных потоках узла
-        self.items: List[Deed] = read_deeds(path, log) if path else []
-        tell(listed(self.items))
+        self._shelf = Shelf(path, log, tell)
+        self._keep = self._shelf.keep
+
+    @property
+    def items(self) -> List[Deed]:
+        return self._shelf.items
 
     def call(self, args: Mapping[str, Any], chat: str = "", who: str = "", heard: str = "") -> Reply:
         """Вызов тула: поставить, перечислить, перенести, снять. Напоминание видит тот, кто его просил, дела самого робота - все.
@@ -163,6 +169,11 @@ class Later:
                 return self._told(chat)
             return self._change(order, chat) if order.do in (CANCEL, MOVE) else self._put(order, chat, who)
 
+    def trial(self, on: bool) -> None:
+        """Проверки на роботе (e2e, стенд) начались или кончились: их дела в бой не переходят (``later_deed.Shelf.trial``)."""
+        with self._lock:
+            self._shelf.trial(on)
+
     # -- поставить, перечислить, перенести, снять --
 
     def _put(self, order: Order, chat: str, who: str) -> Reply:
@@ -173,7 +184,8 @@ class Later:
         self._keep([*others, deed])
         at = self._time.local(self._time.due(deed))
         self._log(f"⏰ [later] {deed.kind} {at:%d.%m %H:%M:%S} повтор={deed.days or deed.every or '-'} {deed.chat or 'голос'}")
-        return Reply(True, later_words.promise(order, self._time.now()))
+        told = later_words.promise(order, self._time.now())
+        return Reply(True, f"{told} {phrases.text('later.unplug')}" if self._held(deed) else told)
 
     def _told(self, chat: str) -> Reply:
         deeds = seen(self.items, self._time, chat)
@@ -225,11 +237,18 @@ class Later:
             return tuple(told)
 
     def _due(self, deed: Deed, now: float) -> Optional[Due]:
-        missed = self._missed(deed, now)
-        if missed and (deed.every or deed.days):  # следующий раз скоро - о пропущенном повторе не говорим
+        missed, again = self._missed(deed, now), bool(deed.every or deed.days)
+        if missed and again:  # следующий раз скоро - о пропущенном повторе не говорим
             return None
-        say = later_words.line(deed, "later.missed" if missed else "later.now") if missed or deed.kind != ACT else ""
+        key = "later.missed" if missed else "" if deed.kind == ACT else "later.now"
+        if not key and self._held(deed):
+            key = "later.charging_again" if again else "later.charging"
+        say = later_words.line(deed, key) if key else ""
         return Due(deed.kind, deed.text, say, deed.chat, f"{self._time.local(deed.asked):%H:%M}")
+
+    def _held(self, deed: Deed) -> bool:
+        """Поездка, а робот на проводе зарядки: просили давно, рядом может никого не быть, и провод он потянет за собой."""
+        return deed.kind == ACT and rides(deed.text) and self._charging()
 
     def _missed(self, deed: Deed, now: float) -> bool:
         return now - self._time.due(deed) > LATE_S.get(deed.kind, 0.0)
@@ -239,18 +258,9 @@ class Later:
         return self._missed(deed, now) and not deed.chat and not AWAKE[0] <= self._time.local(now).hour < AWAKE[1]
 
     def _follow(self) -> None:
-        """Часы прыгнули - «через пять минут» остаётся через пять минут."""
         jump = self._time.jumped()
-        if abs(jump) <= JUMP_S or not any(deed.due for deed in self.items):
-            return
-        self._log(f"⏰ [later] часы прыгнули на {jump:.0f} с")
-        self._keep([deed._replace(due=deed.due + jump, until=deed.until + jump if deed.until else 0.0) if deed.due else deed
-                    for deed in self.items])
-
-    def _keep(self, items: Sequence[Deed]) -> None:
-        self.items = list(items)
-        write_deeds(self._path, self.items, self._log)
-        self._tell(listed(self.items))
+        if abs(jump) > JUMP_S:
+            self._shelf.shift(jump)
 
 
 def _deed(order: Order, clock: LocalClock, chat: str, who: str) -> Deed:
