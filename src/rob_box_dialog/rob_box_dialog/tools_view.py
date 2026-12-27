@@ -588,14 +588,14 @@ def map_item_tools(text: str, nicknames: Sequence[str] = (), moving: bool = Fals
     если о них тоже говорят («подъедь к дивану и назови его Барсиком»). Без движения - перечень, снимок и кличка:
     названа кличка («как там Барсик?»), предмету дают имя (``knowledge.MAP_ITEM_NAMING_STEMS``), о нём спрашивают
     (``MAP_ITEM_ASK_STEMS``: «где диван?») или просят его снимок (``MAP_ITEM_SHOW_STEMS``: «пришли фото дивана»).
-    Голое слово класса («сижу на диване») не открывает ничего: стол и стул называют в любом разговоре. Группа
-    ``knowledge.MAP_ITEMS_GROUP`` открывается этими тулами как группа открытого вопроса (``asked`` у
-    :func:`available_tools`), место в срезе ставит :func:`item_slice`; снимок видит только чат - голосу его
-    каталог не даёт."""
+    Голое слово класса («сижу на диване») не открывает ничего: стол и стул называют в любом разговоре. Прочитанную
+    надпись открывают слова о ней (:func:`_sign_tools`). Группа ``knowledge.MAP_ITEMS_GROUP`` открывается этими тулами
+    как группа открытого вопроса (``asked`` у :func:`available_tools`), место в срезе ставит :func:`item_slice`; снимок
+    видит только чат - голосу его каталог не даёт."""
     words = waypoint_names.tokens(text or "")
     by_nickname = _item_nickname_named(words, nicknames)
     if not by_nickname and not any(map(_item_word, words)):
-        return ()
+        return _sign_tools(text or "", words, moving)
     naming, asking = has_word(text, kn.MAP_ITEM_NAMING_STEMS), has_word(text, kn.MAP_ITEM_ASK_STEMS)
     showing = has_word(text, kn.MAP_ITEM_SHOW_STEMS)
     if _drive(text, moving):
@@ -604,6 +604,28 @@ def map_item_tools(text: str, nicknames: Sequence[str] = (), moving: bool = Fals
     if by_nickname or naming or asking or showing:
         return (kn.MAP_ITEMS_TOOL, kn.MAP_ITEM_PHOTO_TOOL, kn.MAP_ITEM_NAME_TOOL)
     return ()
+
+
+def _sign_tools(text: str, words: Sequence[str], moving: bool) -> Tuple[str, ...]:
+    """Тулы карты о надписи, которую робот прочёл (rob_box_project#7302). Едут к ней самой - «подъедь к синей табличке»,
+    «поезжай туда, где написано «Склад»» - поездка; спрашивают, где она, - перечень. «Поезжай к двери и прочитай
+    табличку» - ни то ни другое: едут к двери, а надпись ещё не прочитана."""
+    if not has_word(text, kn.READ_STEMS):
+        return ()
+    if _drive(text, moving):
+        return (kn.MAP_ITEM_TRIP_TOOL,) if _to_a_sign(words) else ()
+    return (kn.MAP_ITEMS_TOOL,) if has_word(text, kn.SIGN_WHERE_STEMS) else ()
+
+
+def _to_a_sign(words: Sequence[str]) -> bool:
+    """Названа ли надпись местом поездки: «к табличке» (между ними - не больше слова), «где написано»."""
+    for index, word in enumerate(words):
+        after = words[index + 1:index + 3]
+        if word in kn.SIGN_TO_WORDS and any(one.startswith(kn.SIGN_STEMS) for one in after):
+            return True
+        if word == "где" and any(one.startswith("написан") for one in after):
+            return True
+    return False
 
 
 def item_slice(offered: Sequence[ToolCatalogEntry], items: Sequence[str], snapshot: SessionSnapshot,
