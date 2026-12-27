@@ -19,7 +19,12 @@ TIMEZONE_ENV = "ROBOT_TIMEZONE"
 
 def now_section() -> Dict[str, str]:
     """Раздел ``now``. Пояс не задан или такого нет — часы как есть: ход из-за этого не падает."""
-    return {"now": moment_told(datetime.now(_zone(os.environ.get(TIMEZONE_ENV) or "")))}
+    return {"now": moment_told(datetime.now(robot_zone()))}
+
+
+def robot_zone() -> Optional[ZoneInfo]:
+    """Пояс робота; не задан или такого нет — ``None``, часы как есть. По нему же дела на потом: «завтра в семь утра»."""
+    return _zone(os.environ.get(TIMEZONE_ENV) or "")
 
 
 def _zone(name: str) -> Optional[ZoneInfo]:
@@ -29,4 +34,4 @@ def _zone(name: str) -> Optional[ZoneInfo]:
         return None
 
 
-__all__ = ["TIMEZONE_ENV", "now_section"]
+__all__ = ["TIMEZONE_ENV", "now_section", "robot_zone"]

@@ -898,7 +898,7 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
         "search_web", "show_metrics", "topic_echo", "topic_stats", "vesc_telemetry",
     )},
     **{t: "action.local" for t in (
-        "add_music_material", "clear_waypoints", "delete_map", "delete_waypoint", "find_similar", "memory_forget",
+        "add_music_material", "clear_waypoints", "delete_map", "delete_waypoint", "find_similar", "later", "memory_forget",
         "memory_save",
         "merge_people", "name_person", "personality_task", "rename_map_item", "topic_publish",
         "play_animation", "save_waypoint", "set_music_volume", "set_pitch", "set_speed", "set_tts_provider", "set_voice",
@@ -927,6 +927,31 @@ CHIMERA_TOOL = "chimera_perform"
 GENERATE_TOOL = "generate_music"
 #: Тул правки ИГРАЮЩЕЙ музыки: темп, тембр, бас своего синт-трека на такте или честный отказ кодом.
 EDIT_TOOL = "edit_music"
+#: Дела на потом (``later``, ADR-0182): таймер, напоминание, «через пять минут поезжай в столовую». Тул открывают слова
+#: :data:`LATER_STEMS` и срок в реплике (``tools_view.later_named``).
+LATER_TOOL = "later"
+LATER_GROUP = "later"
+LATER_STEMS: Tuple[str, ...] = ("напомн", "напомин", "таймер", "будильник", "разбуд", "засек", "запланир", "отлож")
+#: ...и просьбы ждать события: делать этого робот не умеет, и сказать об этом велит описание тула. Без него модель обещала:
+#: «Как только Маша появится, я с ней поздороваюсь» - 8 ответов из 12 (сухой стенд 27.12.2026).
+LATER_EVENT_STEMS: Tuple[str, ...] = (
+    "когда прид", "когда приед", "когда верн", "когда появ", "когда войд", "когда зайд", "когда увид", "когда пройд", "если кто",
+    "как только", "следи за", "последи за", "карауль", "покарауль")
+#: Слова об отмене запланированного (``later_plans``). Действуют, только пока что-то запланировано.
+LATER_CANCEL_STEMS: Tuple[str, ...] = (
+    "отмен", "отбой", "больше не", "не надо", "перестан", "прекрат", "прекращ", "передум", "сними", "убери")
+#: Просьбы, которым без тула не сбыться: срок в них назван, а :data:`LATER_TOOL` в команде нет - модели повтор
+#: (``turn.later_reason``). «Съезди в холл, а через час напомни мне про врача» - «Еду в холл.», и напоминания нет: 2 ответа из 12
+#: (сухой стенд 27.12.2026).
+LATER_MUST_STEMS: Tuple[str, ...] = ("напомн", "разбуд", "таймер", "будильник")
+VIOLATION_LATER_FORGOTTEN = "later_forgotten"
+LATER_FORGOTTEN_HINT = ("пришли ту же команду целиком и добавь later с этим сроком: без него ничего не сработает; если человек только "
+                        "спрашивает, а не просит, пришли прежний ответ")
+#: Ходы дел, чей срок подошёл (``later.due_turn``): просьба, что дали раньше, - слова человека с пометкой :data:`LATER_NOTE`;
+#: напоминание говорит код.
+LATER_SOURCE = "later"
+LATER_SAY_SOURCE = "later_say"
+LATER_NOTE = " [эту просьбу дали раньше, в {asked}, на сейчас: пора, выполни её; снова не откладывай]"
 #: Название трека в слоте ``{name}`` фраз библиотеки, когда в данных результата его нет (удаление отдаёт без названия).
 LIBRARY_UNNAMED = "этот трек"
 #: Класс ВЫЗОВА, когда он зависит от аргумента (ADR-0148: фразу об исходе строит код по результату, а не по тулу):
@@ -1023,13 +1048,15 @@ CONTEXT_BUDGET_TOKENS: Mapping[str, int] = MappingProxyType({
 #: за предметом - слово предмета из вызова, rob_box_project#6074). ``meters_left`` — сколько метров пути осталось,
 #: если навигация сказала («далеко ещё?», ADR-0165 §9.5).
 #: Есть, только пока тул поездки этого агента не ответил (``turn.trip_view``); робот стоит — раздела нет.
+#: ``planned`` — что робот сделает потом (ADR-0182, ``later_plans``): таймеры, напоминания и отложенные просьбы так, как их
+#: называют вслух: «каждые десять минут буду объезжать этаж», «таймер на пять минут — ещё две минуты».
 #: ``robot_tasks`` — что делает Личность робота сейчас, для ТАРС (rob_box_project#5895, слово владельца 15.12.2026:
 #: «вывести текущие задачи»): маршрут (тип, точки, сколько шагов сделано, какая следующая) и действия в работе (тул,
 #: класс, сколько секунд идёт); ``idle`` — задач нет. Данные собирает хост ТАРС по ленте Личности (доска задач,
 #: ``/dialog/tasks``); данных нет (лента молчит) — раздела нет.
 CONTEXT_SECTIONS: Tuple[str, ...] = (
     "now", "user_profile", "speaker", "speaker_memory", "tts_context", "speech_gender", "position", "trip", "robot_tasks",
-    "providers",
+    "planned", "providers",
     "music_state",
     "performance", "recent_unaddressed", "background_since_reply", "background_summary", "backlog_pickup",
     "recent_actions", "shift_log", "operator_journal",
@@ -1773,6 +1800,9 @@ AGENT_SCOPED_GROUPS: Tuple[str, ...] = (FACES_GROUP, "ros_graph", "vesc", "publi
 #: Группы по приоритету: при пересечении групп срез режется по этому порядку (``TOOLS_VISIBLE_MAX``). Голос —
 #: только по явной голосовой просьбе (LLM сама меняла голос посреди сказки, а голос персистентный, PR-4).
 TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
+    # дела на потом - первыми: на «через полчаса включи музыку» шесть схем музыки вытеснили бы тул из среза, и робот включал
+    # бы сразу; рядом со сроком группу открывает ``tools_view.later_named``
+    LATER_GROUP: ToolGroup(LATER_STEMS + LATER_EVENT_STEMS, (LATER_TOOL,), verbs=("сколько",), objects=("остал",)),
     "music": ToolGroup(
         # «сет» основой цепляет «сеть» (#4297: «как сеть» открывало музыку, она вытесняла тулы сети) - только формами
         tuple(s for s in MUSIC_STEMS if s != "сет") + MUSIC_GROUP_EXTRA_STEMS,
@@ -2633,6 +2663,8 @@ MOTION_BLOCKED = ByData(("blocked", "direction"), {
     (True, "налево"): "motion.blocked_turn", (True, "направо"): "motion.blocked_turn",
     (True, "вперёд"): "motion.blocked_ahead", (True, "назад"): "motion.blocked_behind",
 })
+#: Фраза тула дел на потом (``summary``); её нет - тул не ответил, ключ класса.
+LATER_SAID = ByData(("summary",), {(True,): "later.said"}, present=("summary",))
 #: Ключи фраз, особые для тула (поверх ключа класса): «Запомнил: …» строится по событию saved владельца памяти.
 TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     **MAP_TOOL_PHRASES,
@@ -2689,6 +2721,8 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     "topic_publish": MappingProxyType({"done": "publish.done"}),
     # задание личности от ТАРС (rob_box_project#5917): «Отправил личности задание (N знаков).» строит код тула (``summary``)
     "personality_task": MappingProxyType({"done": "task.sent"}),
+    # дела на потом: на когда поставлено и что стоит, говорит код тула (``summary``, ``later.Later``)
+    LATER_TOOL: MappingProxyType({"done": LATER_SAID, "rejected": LATER_SAID}),
     "set_voice": MappingProxyType({"done": VOICE_DONE, "rejected": VOICE_FAILED, "timeout": "voice.timeout"}),
     "set_tts_provider": MappingProxyType({"done": VOICE_DONE, "rejected": VOICE_FAILED, "timeout": "voice.timeout"}),
     # звук - не музыка: класс action.media, но фраза о SoundEvent, а не «Включаю музыку»
@@ -5175,6 +5209,8 @@ CHAIN_VERBS: Mapping[str, ChainVerb] = MappingProxyType({
     # озвучка на точках маршрута из чата (rob_box_project#3868): «Скажу вслух: Купите слона!», а не «Делаю: …»
     ALOUD_TOOL: _chain_verb("aloud"),
     "say": _chain_verb("aloud"),
+    # «постой в холле десять минут и вернись» (ADR-0182): план - «Еду: холл. Потом — вернусь на точку старта.»
+    LATER_TOOL: ChainVerb("chain.plan.later", CHAIN_VERB_DEFAULT.did, CHAIN_VERB_DEFAULT.missed),
 })
 #: Итог вереницы (§7): начало фразы по исходу, дальше - сделанные и не сделанные шаги фразами :data:`CHAIN_VERBS`.
 CHAIN_DONE_PHRASE = "chain.done"
@@ -5182,6 +5218,8 @@ CHAIN_STOPPED_PHRASE = "chain.stopped"
 CHAIN_TIMEOUT_PHRASE = "chain.timeout"
 #: Шаги, что не начинались (``skipped``): после стопа или срока - общая фраза, после несостоявшейся поездки - своя.
 CHAIN_SKIPPED_PHRASE = "chain.skipped"
+#: ...а дело на потом (:data:`LATER_TOOL`) после них и не поставлено.
+CHAIN_LATER_SKIPPED_PHRASE = "chain.skipped.later"
 CHAIN_MOTION_FAILED_PHRASE = "chain.motion_failed"
 #: Вереница вышла за лимит своего типа (:data:`CHAIN_TASKS`) и не начинается.
 CHAIN_TOO_LONG_PHRASE = "chain.too_long"
@@ -5200,7 +5238,7 @@ ROUTE_HOLD_S = 90.0
 CHAIN_ITEM_PHRASES: Tuple[str, ...] = tuple(dict.fromkeys((
     *(key for verb in (CHAIN_VERB_DEFAULT, *CHAIN_VERBS.values())
       for key in (verb.plan, verb.did, verb.missed, verb.next, verb.still) if key),
-    CHAIN_SKIPPED_PHRASE, CHAIN_MOTION_FAILED_PHRASE, CHAIN_NEAR_PHRASE, CHAIN_GO_ON_PHRASE,
+    CHAIN_SKIPPED_PHRASE, CHAIN_LATER_SKIPPED_PHRASE, CHAIN_MOTION_FAILED_PHRASE, CHAIN_NEAR_PHRASE, CHAIN_GO_ON_PHRASE,
 )))
 #: ...с именем и остатком пути (слоты ``{items}`` и ``{meters}``); остальные фразы вереницы слотов не имеют.
 CHAIN_LEFT_PHRASES: Tuple[str, ...] = tuple(dict.fromkeys(verb.left for verb in CHAIN_VERBS.values() if verb.left))
@@ -5239,7 +5277,7 @@ CHAIN_LABEL_CODE_ARGS: Tuple[str, ...] = ("about",)
 #: Тул, чей шаг называет один определённый аргумент, а не первый строковый: рядом с предметом карты стоит ``near`` -
 #: возле чего он («к дивану у окна»), и модель вправе написать его первым. Шаг-кличка зовётся новым именем.
 CHAIN_LABEL_ARG: Mapping[str, str] = MappingProxyType({
-    MAP_ITEM_TRIP_TOOL: MAP_ITEM_ARG, MAP_ITEM_NAME_TOOL: "new_name",
+    MAP_ITEM_TRIP_TOOL: MAP_ITEM_ARG, MAP_ITEM_NAME_TOOL: "new_name", LATER_TOOL: "promise",
 })
 #: Шаг без имени (``clear_waypoints``, громкость, поездка по координатам) фразы называют словом его класса.
 CHAIN_CLASS_NOUNS: Mapping[str, str] = MappingProxyType({
@@ -5292,7 +5330,7 @@ REQUEST_SOURCE = "request"
 #: бэклога - тест сверяет) и само продолжение (до :data:`REQUEST_ROUNDS_MAX`). Задание оператора и цель маршрута
 #: продолжаются своими ходами, чат - не здесь.
 REQUEST_FROM_SOURCES: Tuple[str, ...] = ("voice", "ask_reply", "perform_answer", "greeting_reply", "alone_phrase",
-                                         "backlog_pickup", REQUEST_SOURCE)
+                                         "backlog_pickup", LATER_SOURCE, REQUEST_SOURCE)
 #: Продолжений на одну просьбу - не больше стольких.
 REQUEST_ROUNDS_MAX = 1
 REQUEST_NOTE = ("[маршрут по просьбе кончился: {summary} Просьба была: «{request}».{left} Если чего-то из неё маршрут не "
@@ -5323,6 +5361,7 @@ CHAIN_TOOL_NOUNS: Mapping[str, str] = MappingProxyType({
     MEMORY_SAVE_TOOL: "факт",
     # у поиска дублей лица аргумент - только код лица (CHAIN_LABEL_CODE_SUFFIX)
     "find_similar": "поиск дублей",
+    LATER_TOOL: "дело на потом",
 })
 #: Статус шага вереницы, который не начинался (стоп, срок, несостоявшаяся поездка). Только внутри вереницы: исполнитель
 #: его не отдаёт, в :data:`ACTION_STATUSES` его нет (ADR-0165 §7).

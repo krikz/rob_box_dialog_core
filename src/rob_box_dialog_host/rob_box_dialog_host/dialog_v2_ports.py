@@ -182,7 +182,8 @@ class V2Ports:
                  people: Callable[[], Optional[Sequence[str]]] = lambda: None,
                  map_items: Callable[[], Optional[Sequence[str]]] = lambda: None,
                  trip_left: Callable[[], Optional[float]] = lambda: None, trip_starts: Callable[[], int] = lambda: 0,
-                 trip_confirm: Any = None, way_back: Any = None) -> None:
+                 trip_confirm: Any = None, way_back: Any = None,
+                 planned: Callable[[], Sequence[Any]] = tuple) -> None:
         self._node = node
         #: Имена точек активной карты (хост: тема ``/navigation/waypoints``, ``waypoint_registry``);
         #: ``None`` - не знает.
@@ -203,6 +204,8 @@ class V2Ports:
         #: Откуда робот уехал в последний раз (``rob_box_dialog.way_back.WayBack``, одно на робота): «вернись сюда»,
         #: «обратно». ``None`` - хост позы не знает, и места «точка старта» у хода нет.
         self.way_back = way_back
+        #: Что запланировано на потом (хост: тема ``/dialog/later/list``, ``later_registry``); пусто - ничего или не знает.
+        self._planned = planned
         #: Таймер очереди лица (#4083): ``later(через_с, fire) -> handle.cancel()``; тест подменяет его своим.
         self._later = later
         #: Итог вызова цепочки LLM (провайдер, ok, задержка) - хост ставит метрики (#4328); ядро без prometheus.
@@ -270,6 +273,10 @@ class V2Ports:
         """Клички предметов карты для среза хода (``turn.known_map_items``, rob_box_project#4369) или ``None`` -
         хост не знает: ход тогда узнаёт предмет только по слову класса («диван»)."""
         return self._map_items()
+
+    def planned(self) -> Sequence[Any]:
+        """Дела на потом (``rob_box_dialog.later.Planned``) для снимка и среза хода (``turn.known_plans``, ADR-0182)."""
+        return self._planned()
 
     def trips_in_flight(self) -> Sequence[ActionRequest]:
         """Поездки этого агента в пути (``Executor.trips``): по ним ход открывает стоп поездки при любых словах и

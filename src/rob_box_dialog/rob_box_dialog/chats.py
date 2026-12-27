@@ -230,6 +230,10 @@ class ChatPorts:
         просьбе ехать модель видит их сразу (``turn.places_note``). Хост их не дал - ``None``: ответит тул."""
         return self._names("waypoints")
 
+    def planned(self) -> Sequence[Any]:
+        """Что запланировано на потом - глазами этого чата (порт хоста, ``turn.known_plans``, ADR-0182)."""
+        return self._names("planned") or ()
+
     def _names(self, port: str) -> Optional[Sequence[str]]:
         ask = getattr(self._base, port, None)
         return ask() if callable(ask) else None

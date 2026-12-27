@@ -2146,6 +2146,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_SOUND_ANSWER: "на вопрос звук не отвечает",
     kn.VIOLATION_REPLY_UNSAID: f"человек на остановке ответил тебе и ждёт слов, а {kn.MEMORY_SAVE_TOOL} не слышно:"
                                f" запись оставь в actions, ответ положи рядом в speech",
+    kn.VIOLATION_LATER_FORGOTTEN: f"просят напомнить или разбудить в срок, а {kn.LATER_TOOL} в команде нет",
     "too_many_actions": f"действий не больше {kn.ACTIONS_ACCEPT_MAX}",
     "bad_args": "аргументы действия не по схеме тула",
     "tool_not_available": "этого тула в этом ходе нет: возьми из перечня (тулы хода того же класса действия, "

@@ -13,11 +13,13 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 import yaml
 
+from rob_box_dialog.owners import TOOL_OWNERS
 from rob_box_dialog.profile import load_profile
 
 REPO = Path(__file__).resolve().parents[3]
@@ -33,15 +35,23 @@ def test_fixture_wake_table_is_the_robot_wake_table():
     assert fixture == robot
 
 
+def awaited(owners, tools):
+    """Владельцы, чьих тулов у робота ещё нет: в ядре они появляются раньше, и робот впишет их в профиль вместе с тулом, с
+    новым пином. Вписать заранее нельзя - прежнее ядро такого владельца не знает и профиль не загрузит."""
+    return {owner for owner in owners if not set(TOOL_OWNERS[owner]) & tools}
+
+
 def test_fixture_profile_is_the_robot_profile():
     robot, fixture = load_profile(ROBOT), load_profile(FIXTURE)
+    catalog = json.loads((ROBOT / "tool_catalog.json").read_text(encoding="utf-8"))
+    early = awaited(set(fixture.owners) - set(robot.owners), {tool["name"] for tool in catalog["tools"]})
     assert (
         fixture.name,
         fixture.wake_personality,
         fixture.wake_operator,
         fixture.persona,
         fixture.operator_persona,
-        fixture.owners,
+        tuple(owner for owner in fixture.owners if owner not in early),
     ) == (
         robot.name,
         robot.wake_personality,
@@ -50,3 +60,8 @@ def test_fixture_profile_is_the_robot_profile():
         robot.operator_persona,
         robot.owners,
     )
+
+
+def test_an_owner_waits_only_until_the_robot_gets_its_tool():
+    assert awaited({"later", "clock"}, {"get_current_time"}) == {"later"}
+    assert awaited({"later"}, {"later"}) == set(), "тул есть, а в профиле его владельца нет - модель тула не увидит"

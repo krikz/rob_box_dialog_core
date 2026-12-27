@@ -43,6 +43,8 @@ TOOL_OWNERS: Mapping[str, Tuple[str, ...]] = MappingProxyType(
         # память о людях и фактах (БД памяти голоса)
         "memory": ("memory_save", "memory_search", "memory_context", "memory_forget"),
         "clock": ("get_current_time",),
+        # дела на потом (ADR-0182): таймер, напоминание, отложенная просьба - список ведёт mcp_server
+        "later": ("later",),
         "web": ("search_web",),
         # музыка - PlayerOwner в mcp_server (Renardo, кэш Suno, библиотека мелодий)
         "music": (
