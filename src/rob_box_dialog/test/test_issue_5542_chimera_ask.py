@@ -5,15 +5,18 @@
 """
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import SOURCE_TELEGRAM, VOICE, Addressed
+from rob_box_dialog.cast import Role
 from rob_box_dialog.chimera_ask import chimera_order, chimera_voice
 from rob_box_dialog.choir_ask import choir_asked, choir_name, choir_new
 from rob_box_dialog.command import Command, Performance
 from rob_box_dialog.owners import OWNERS
+from rob_box_dialog.plan.perform import PerformBlock
 from rob_box_dialog.session import Session
 from rob_box_dialog.tools_view import available_tools
 from rob_box_dialog.turn import Answer, TurnEngine, _Turn, asked_voice, says_as_chimera, user_text
@@ -140,3 +143,53 @@ def test_a_poem_by_chimera_is_read_by_her_and_the_roles_of_a_tale_stay():
     tale = Performance(kind="tale", segments=("Жил кот.",), backing="none", voice_per_segment=("alena",))
     roles = Command(perform=tale)
     assert asked_voice(roles, "расскажи сказку химерой", ROBOT_VOICES) == roles
+
+
+#: Тот же реестр со всеми её телами, как на роботе.
+ALL_BODIES = (*ROBOT_VOICES, (f"chimera:{FEMALE}", "Химера женская"), (f"chimera:{CHILD}", "Химера детская"))
+#: Сказка живого робота 27.12.2026, 14:41 UTC: рассказчик, енот и сова; голоса ролям код дал из каталога MiniMax.
+RACCOON = Performance(
+    kind="tale", segments=("Жил в лесу енот Тимоша.", "Ух ты, радио!", "Угу, оно говорит.", "Так и слушали."),
+    cast=(Role("Енот", "male"), Role("Сова", "female")), role_per_segment=("", "Енот", "Сова", ""),
+    voice_per_segment=("", "Russian_ReliableMan", "Russian_BrightHeroine", ""), backing="none")
+
+
+@pytest.mark.parametrize("text, voices", [
+    ("Робот, расскажи химерой сказку про енота", (MALE, CHILD, FEMALE, MALE)),
+    ("Робот, расскажи голосом детской химеры сказку", (CHILD, MALE, FEMALE, CHILD)),
+    ("Робот, расскажи химерой женской сказку", (FEMALE, MALE, CHILD, FEMALE)),
+])
+def test_a_tale_by_chimera_is_told_in_her_own_voices(text, voices):
+    """Рассказывает она, героям — другие её тела: на роботе рассказчиком оставался обычный голос."""
+    assert asked_voice(Command(perform=RACCOON), text, ALL_BODIES).perform.voice_per_segment == voices
+    assert asked_voice(Command(perform=RACCOON), "Робот, расскажи сказку", ALL_BODIES).perform is RACCOON
+
+
+def test_heroes_beyond_her_bodies_speak_in_the_voice_of_the_teller():
+    crowd = replace(RACCOON, segments=("Раз.", "Два.", "Три.", "Четыре."),
+                    cast=tuple(Role(name, "male") for name in ("Енот", "Волк", "Лис")),
+                    role_per_segment=("", "Енот", "Волк", "Лис"), voice_per_segment=("", "a", "b", "c"))
+    told = asked_voice(Command(perform=crowd), "расскажи химерой сказку", ALL_BODIES).perform.voice_per_segment
+    assert told[0] == told[3] == MALE and set(told[1:3]) == {CHILD, FEMALE}
+
+
+def test_an_edit_of_the_tale_keeps_the_heroes_and_the_teller():
+    """Правка идущей сказки героев не перекрашивает; просьбу о Химере в ней не повторяют, а рассказчик остаётся."""
+    edit = replace(RACCOON, voice_per_segment=("", CHILD, FEMALE, ""))
+    asked = asked_voice(Command(perform=edit, edit_pending=True), "химерой женской расскажи", ALL_BODIES).perform
+    assert asked.voice_per_segment == (FEMALE, CHILD, FEMALE, FEMALE)
+    block = PerformBlock(asked_voice(Command(perform=RACCOON), "расскажи химерой сказку", ALL_BODIES).perform, "b",
+                         log=lambda _: None)
+    block.start(0.0)
+    block.edit(replace(RACCOON, from_segment=3, segments=("Пришёл волк.", "Беги!"), role_per_segment=("", "Енот"),
+                       voice_per_segment=("", CHILD)), 0.0)
+    assert [line.voice for line in block.lines.lines if line.no and line.state == "pending"][-2:] == [MALE, CHILD]
+
+
+def test_a_song_in_the_asked_voice_is_edited_in_the_same_voice():
+    """«Спой голосом Алисы» — и правка куплета её же голосом, а не голосом робота."""
+    song = Performance(kind="song", segments=("Раз.", "Два.", "Три."), backing="none", voice_per_segment=("alice",) * 3)
+    block = PerformBlock(song, "b", log=lambda _: None)
+    block.start(0.0)
+    block.edit(Performance(kind="song", segments=("Иначе.",), backing="none", from_segment=3), 0.0)
+    assert [line.voice for line in block.lines.lines if line.text == "Иначе."] == ["alice"]

@@ -54,7 +54,7 @@ provider.subject.stt: ["{provider} (распознавание речи)"]
 provider.subject.tts: ["{provider} (озвучка)"]
 provider.subject.music_gen: ["{provider} (генерация музыки)"]
 # Смена голоса (knowledge.VOICE_DONE / VOICE_FAILED): слоты строит тул из каталога голосов - название вслух, не id
-voice.applied: ["Говорю голосом {voice_name}."]
+voice.applied: ["Говорю голосом {voice_of}."]
 voice.applied_default: ["Говорю своим обычным голосом."]
 voice.unavailable: ["Голос {requested_name} недоступен, остаюсь на {voice_name}."]
 voice.unavailable_default: ["Голос {requested_name} недоступен, остаюсь на обычном."]

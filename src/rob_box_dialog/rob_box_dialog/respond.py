@@ -181,8 +181,11 @@ def _identity_name_missing(result: ActionResult, key: Optional[str]) -> bool:
 
 def _slots(result: ActionResult) -> Mapping[str, Any]:
     """Слоты фразы: данные события; у фраз библиотеки ``{name}`` - название трека из результата (``title``) в кавычках,
-    как у ``media_phrases.library_*_text`` (тексты - один каталог ``ru.yaml``)."""
+    как у ``media_phrases.library_*_text`` (тексты - один каталог ``ru.yaml``); название голоса - ещё и в родительном
+    (``voice_of``, ``knowledge.VOICE_NAME_OF``)."""
     slots = dict(result.data)
+    if "voice_name" in slots:
+        slots["voice_of"] = kn.VOICE_NAME_OF.get(slots["voice_name"], slots["voice_name"])
     if result.tool == kn.LIBRARY_TOOL:
         title = str(slots.get("title") or "").strip()
         slots["name"] = f"«{title}»" if title else kn.LIBRARY_UNNAMED

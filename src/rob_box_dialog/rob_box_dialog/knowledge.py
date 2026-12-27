@@ -2289,6 +2289,10 @@ VOICE_FAILED = ByData(("status", "voice_default"), {
     ("fallback", True): "voice.unavailable_default", ("fallback", False): "voice.unavailable",
     ("fallback", None): "voice.rejected", ("timeout", None): "voice.timeout",
 })
+#: Название голоса в «Говорю голосом …» (слот ``voice_of``): «голосом Химеры», а не «голосом Химера» (живой робот
+#: 27.12.2026, 14:44 UTC). Остальные названия каталога стоят как есть: «голосом Весельчак» - имя голоса, а не человека.
+VOICE_NAME_OF: Mapping[str, str] = MappingProxyType({
+    "Химера": "Химеры", "Химера женская": "женской Химеры", "Химера детская": "детской Химеры"})
 #: Итог поездки к точке (``navigate_to_waypoint``/``navigate_to_coordinates``, #4344): фразу строит код по данным
 #: исхода, которые тул кладёт по ответу Nav2 (``rob_box_mcp_tools.core.action_outcome.nav_data``), а не общее
 #: «Приехал.» класса. Живой 04.11 11:22: робот уже стоял на точке «а», Nav2 ответил Goal succeeded за 60 мс - в чат

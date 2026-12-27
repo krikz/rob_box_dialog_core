@@ -117,6 +117,20 @@ def voiced(roles: Optional[Sequence[str]], voices: Optional[Sequence[str]]) -> D
     return {role_key(name): voice for name, voice in zip(roles or (), voices or ()) if role_key(name) and voice}
 
 
+def told_by(narrator: str, voices: Sequence[str]) -> Tuple[str, ...]:
+    """Голоса сегментов, где вместо голоса робота (``""``: рассказчик и герои, которым голоса не хватило) —
+    ``narrator``."""
+    return tuple(voice or narrator for voice in voices)
+
+
+def narrator_voice(roles: Optional[Sequence[str]], voices: Optional[Sequence[str]]) -> str:
+    """Голос сегментов без героя, если он назван и у всех один («расскажи химерой», «спой голосом Алисы»); голос
+    робота — ``""``."""
+    voices = voices or ()
+    own = {voice for voice, name in zip(voices, roles or ("",) * len(voices)) if not role_key(name)}
+    return own.pop() if len(own) == 1 else ""
+
+
 def free_voices(pool: Pool, fixed: Optional[Mapping[str, str]] = None) -> List[str]:
     """Голоса каталога ролей, не занятые героями идущего выступления (``fixed``: ключ роли → голос): по ним код даёт
     голоса новым героям (:func:`assign`) и по ним же валидатор считает, хватит ли голосов (:func:`problem`)."""
@@ -167,5 +181,5 @@ def _too_many(names: Tuple[str, ...], roles: Sequence[str], pool: Pool,
     return None
 
 
-__all__ = ["BAD_CAST", "Pool", "Problem", "Role", "TALE_WITHOUT_CAST", "assign", "free_voices", "has_roles", "problem",
-           "role_key", "segment_voices", "speaking", "voiced"]
+__all__ = ["BAD_CAST", "Pool", "Problem", "Role", "TALE_WITHOUT_CAST", "assign", "free_voices", "has_roles",
+           "narrator_voice", "problem", "role_key", "segment_voices", "speaking", "told_by", "voiced"]

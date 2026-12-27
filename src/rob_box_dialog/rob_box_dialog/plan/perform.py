@@ -41,12 +41,12 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
-from rob_box_dialog.cast import voiced
+from rob_box_dialog.cast import narrator_voice, told_by, voiced
 from rob_box_dialog.command import Performance
 from rob_box_dialog.plan.backing import Backing, BackingTrack, MusicStop
 from rob_box_dialog.plan.estimate import SpeechRate
@@ -533,6 +533,8 @@ class PerformBlock:
         self._spoke_at = 0.0
         #: Роли выступления и их голоса (``ключ роли → голос``): правка не перекрашивает их — это ``Busy.cast``.
         self.cast: Dict[str, str] = voiced(perf.role_per_segment, perf.voice_per_segment)
+        #: Голос, которым просили читать («расскажи химерой», «спой голосом Алисы»); ``""`` — голос робота.
+        self.narrator = narrator_voice(perf.role_per_segment, perf.voice_per_segment)
 
     # -- что видят хост, валидатор и LLM ----------------------------------------------------------------------------
 
@@ -643,8 +645,12 @@ class PerformBlock:
         return self.music.add(backing, now)
 
     def edit(self, perf: Performance, now: float) -> List[Effect]:
-        """MERGE в PENDING (``edit_pending``, X3): сегменты с ``perf.from_segment`` заменяются ``perf.segments``.
+        """MERGE в PENDING (``edit_pending``, X3): сегменты с ``perf.from_segment`` заменяются ``perf.segments`` и
+        читаются тем же голосом, каким просили начать (``narrator``): в самой правке его не повторяют.
         Опоздала (сегмент уже звучит) — отказ с фразой ``perform.edit_rejected``; выступления нет — отказ молча."""
+        if self.narrator:
+            own = perf.voice_per_segment or ("",) * len(perf.segments)
+            perf = replace(perf, voice_per_segment=told_by(self.narrator, own))
         out, reason = self.speech.edit(perf) if self.phase in ("starting", "running") else ([], "not_running")
         if not reason:
             self.cast.update(voiced(perf.role_per_segment, perf.voice_per_segment))

@@ -56,10 +56,18 @@ def test_other_phrases_do_not_change_the_voice(active, text):
     assert command is None or command.kind != "set_voice", (text, command)
 
 
-def test_speak_normally_is_still_the_prosody_reset():
-    """«Говори нормально» — темп и тон (``prosody_normal``), а не голос: слова «кем» в реплике нет."""
-    command = match("говори нормально", IDLE, _voices("chimera"))
-    assert command is not None and command.kind == kn.PROSODY_NORMAL_KIND
+@pytest.mark.parametrize("text", ["говори нормально", "робот, говори как обычно", "разговаривай нормально, пожалуйста"])
+def test_speak_normally_drops_the_pace_and_the_pitch_or_the_chimera(text):
+    """«Говори нормально» — темп и тон (``prosody_normal``). У Химеры их нет, и просят вернуть обычный голос: живой робот
+    27.12.2026, 14:45 UTC, ответил ею же «У этого голоса скорость не регулируется — речь не изменилась»."""
+    assert match(text, IDLE, _voices("minimax")).kind == kn.PROSODY_NORMAL_KIND
+    assert match(text, IDLE, _voices("chimera")) == DEFAULT
+
+
+@pytest.mark.parametrize("text", ["говори с нормальной скоростью", "говори обычным тоном", "верни обычный темп речи"])
+def test_the_named_pace_or_pitch_is_not_the_voice(text):
+    """Назвали скорость или тон — речь о них, какой бы голос ни звучал."""
+    assert {match(text, IDLE, _voices(active)).kind for active in ("minimax", "chimera")} == {kn.PROSODY_NORMAL_KIND}
 
 
 def test_the_voice_word_path_is_unchanged():

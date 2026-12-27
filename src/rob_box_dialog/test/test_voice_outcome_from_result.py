@@ -12,6 +12,7 @@ import pytest
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases, respond
 from rob_box_dialog.respond import ActionResult
+from rob_box_dialog_host import tts_voice_registry as registry
 
 NAMES = {"voice_name": "Весельчак", "requested_name": "Мудрый учёный", "provider_label": "Яндекс"}
 
@@ -41,6 +42,16 @@ def _result(tool, status, data, reason=None):
 def test_voice_phrase_is_built_from_the_data_of_the_result(tool, status, data, reason, expected):
     utterance = respond.phrase_from_result(_result(tool, status, {**NAMES, **data}, reason))
     assert utterance is not None and utterance.text == expected
+
+
+@pytest.mark.parametrize("voice, expected", [
+    ("chimera_male", "Говорю голосом Химеры."), ("chimera_female", "Говорю голосом женской Химеры."),
+    ("chimera_child", "Говорю голосом детской Химеры."),
+])
+def test_the_chimera_is_named_in_the_right_case(voice, expected):
+    """Живой робот 27.12.2026, 14:44 UTC: «Говорю голосом Химера.»"""
+    named = {"status": "applied", "voice_default": False, "voice_name": registry.voice_display_name("chimera", voice)}
+    assert respond.phrase_from_result(_result("set_voice", "done", named)).text == expected
 
 
 def test_result_without_owner_data_gets_the_honest_class_phrase_not_silence():

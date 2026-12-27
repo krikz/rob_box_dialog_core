@@ -3,7 +3,7 @@
 Химера — движок голоса, и люди зовут её исполнителем: «спой химерой калинку», «скажи голосом детской химеры привет»,
 «химера, спой катюшу». Поёт ею хор, поэтому просьба спеть — его (:func:`rob_box_dialog.choir_ask.choir_asked`).
 Остальное — рэп, слова, стих — она говорит сама: голос этой реплики ставит код (:func:`chimera_voice`), а голос робота
-не меняется. «Спой про химеру» — тема, а не голос.
+не меняется. Сказку она рассказывает на все свои голоса (:func:`chimera_tale`). «Спой про химеру» — тема, а не голос.
 
 До 27.12.2026 форма хода требовала для таких просьб пения и речи от ``chimera_perform``. В поставке их нет, и робот
 отвечал «Это Химера сейчас не умеет», хотя сам пел ею хором.
@@ -14,8 +14,9 @@
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
+from rob_box_dialog import cast
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.words import name_tokens
 
@@ -45,6 +46,10 @@ WISHED: Mapping[str, str] = MappingProxyType({
     "споет": "спой", "скажет": "скажи", "расскажет": "расскажи", "прочитает": "прочитай", "прочтет": "прочитай",
     "зачитает": "зачитай", "ответит": "ответь", "поздравит": "поздравь", "сыграет": "сыграй"})
 
+#: Её тела героям сказки: голос каталога и его пол; детский тембр подходит герою любого пола.
+ROLE_BODIES: Tuple[Tuple[str, str], ...] = tuple(
+    (voice, kn.ROLE_VOICE_ANY_GENDER if body == "child" else body) for body, voice in kn.CHIMERA_VOICES.items())
+
 Span = Tuple[int, int]
 
 
@@ -64,6 +69,16 @@ def chimera_voice(text: str) -> str:
     said = tokens[spot[0]:spot[1]]
     named = (body for body, stems in BODY_STEMS.items() if any(token.startswith(stems) for token in said))
     return kn.CHIMERA_VOICES[next(named, "male")]
+
+
+def chimera_tale(perform: Any, narrator: str, editing: bool = False) -> Tuple[str, ...]:
+    """Голоса сегментов сказки, которую просят рассказать Химерой: рассказывает она (``narrator``), герои — другие её
+    тела, лишние — её же голосом. Живой робот 27.12.2026, 14:41 UTC, «расскажи химерой длинную сказку про енота»:
+    рассказчиком был обычный голос, Химерой заговорил один енот. Правка идущей сказки (``editing``) героев не
+    перекрашивает: их голоса уже решены."""
+    pool = tuple(body for body in ROLE_BODIES if body[0] != narrator)
+    heroes = None if editing else cast.segment_voices(perform.kind, perform.cast, perform.role_per_segment, pool)
+    return cast.told_by(narrator, heroes or perform.voice_per_segment)
 
 
 def without_chimera(text: str) -> str:
@@ -137,4 +152,4 @@ _BODIES: Tuple[str, ...] = tuple(stem for stems in BODY_STEMS.values() for stem 
 _NOT_A_VOICE: FrozenSet[str] = frozenset((*kn.CREATURE_NOT_ASKED_AFTER, *kn.CREATURE_PREDICATE_VERBS))
 _STOPS: FrozenSet[str] = frozenset(("хватит", "довольно", "достаточно", "прекрати", "перестань"))
 
-__all__: List[str] = ["chimera_order", "chimera_spot", "chimera_voice", "without_chimera"]
+__all__: List[str] = ["chimera_order", "chimera_spot", "chimera_tale", "chimera_voice", "without_chimera"]
