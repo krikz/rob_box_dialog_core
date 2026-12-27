@@ -300,6 +300,100 @@ def test_the_hour_is_local():
     assert len(deeds.tick()) == 1
 
 
+# -- робот на проводе зарядки -----------------------------------------------------------------------------------------
+
+
+JOKE = {"do": "act", "when": "через 5 минут", "what": "расскажи анекдот", "promise": "расскажу анекдот"}
+
+
+def wired(clock, on):
+    return lt.Later("", clock, steady=clock.steady, charging=lambda: on[0])
+
+
+def test_the_robot_on_the_wire_does_not_ride_by_itself():
+    """Просили давно, рядом может никого не быть, и провод он потянет за собой."""
+    clock, on = Clock(), [True]
+    deeds = wired(clock, on)
+    assert said(deeds.call(TRIP)) == "Через пять минут поеду в столовую. Только отключи провод: я на зарядке."
+    assert said(deeds.call(JOKE)) == "Через пять минут расскажу анекдот."
+    clock.go(minutes=5)
+    assert [due.say for due in deeds.tick()] == ["Мне пора ехать, а я на зарядке. Отключи провод и скажи ещё раз.", ""]
+    deeds.call(TRIP)
+    on[0] = False
+    clock.go(minutes=5)
+    assert [due.say for due in deeds.tick()] == [""], "провод отключили - едет"
+
+
+@pytest.mark.parametrize("what, held", [
+    ("вернись на точку старта", True), ("объезжай этаж", True), ("найди Машу", True), ("иди за мной", True), ("проводи гостей в холл", True),
+    ("найди трек Кино", False), ("поищи в интернете рецепт", False), ("включи музыку", False), ("скажи всем, что пора домой", False),
+])
+def test_what_is_a_ride(what, held):
+    deeds = wired(Clock(), [True])
+    assert ("отключи провод" in said(deeds.call({**TRIP, "what": what}))) is held
+
+
+def test_the_round_waits_for_the_next_time():
+    clock, on = Clock(), [True]
+    deeds = wired(clock, on)
+    deeds.call(ROUND)
+    clock.go(minutes=10)
+    [due] = deeds.tick()
+    assert due.say.startswith("Мне пора ехать, а я на зарядке. Отключи провод — поеду в следующий раз.") and len(deeds.items) == 1
+    on[0] = False
+    clock.go(minutes=10)
+    assert [due.say for due in deeds.tick()] == [""]
+
+
+# -- проверки на роботе: e2e и стенд ----------------------------------------------------------------------------------
+
+
+def test_what_was_asked_in_the_checks_ends_with_them(tmp_path):
+    """«Каждые десять минут объезжай этаж» со стенда не поедет в бою, а боевые дела ждут конца проверок."""
+    path, clock, told = tmp_path / "later.json", Clock(), []
+    deeds = lt.Later(str(path), clock, steady=clock.steady, tell=lambda line: told.append(len(json.loads(line))))
+    deeds.call(KETTLE)
+    deeds.trial(True)
+    deeds.trial(True)
+    assert (deeds.items, told[-1]) == ([], 0) and "ничего не запланировано" in said(deeds.call({"do": "list"}))
+    deeds.call(ROUND)
+    assert [deed["kind"] for deed in json.loads(path.read_text(encoding="utf-8"))] == ["remind"], "перезапуск посреди проверок"
+    clock.go(minutes=10)
+    assert [due.kind for due in deeds.tick()] == ["act"], "напоминание ждёт"
+    deeds.trial(False)
+    assert ([deed.kind for deed in deeds.items], told[-1]) == (["remind"], 1)
+    assert [due.say for due in deeds.tick()] == ["Напоминаю: выключить чайник."]
+
+
+def test_a_reminder_to_a_chat_is_common(tmp_path):
+    """Проверки идут на роботе, а в Telegram живой человек: его напоминание никуда не едет и вслух не звучит."""
+    path = tmp_path / "later.json"
+    deeds, clock = book(path=path)
+    deeds.call(KETTLE, chat="telegram:7")
+    deeds.trial(True)
+    deeds.call({**KETTLE, "what": "про врача"}, chat="telegram:7")
+    deeds.call(TRIP, chat="telegram:7")
+    assert len(json.loads(path.read_text(encoding="utf-8"))) == 2
+    deeds.trial(False)
+    assert [deed.text for deed in deeds.items] == ["выключить чайник", "про врача"]
+    clock.go(minutes=10)
+    assert [due.chat for due in deeds.tick()] == ["telegram:7"] * 2
+
+
+def test_the_clock_jumps_for_the_waiting_too():
+    deeds, clock = book()
+    deeds.call(KETTLE)
+    deeds.trial(True)
+    deeds.call({"do": "timer", "when": "5 минут"})
+    deeds.tick()
+    clock.jump = 5000.0
+    assert deeds.tick() == ()
+    deeds.trial(False)
+    assert deeds.tick() == ()
+    clock.go(minutes=10)
+    assert [due.kind for due in deeds.tick()] == ["remind"]
+
+
 # -- событие и ход ----------------------------------------------------------------------------------------------------
 
 

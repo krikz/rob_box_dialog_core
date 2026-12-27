@@ -111,6 +111,28 @@ def test_the_same_request_waits_only_once():
     assert len(host.go(TRIP, TRIP)) == 1 and "пропускаю" in host.log[0]
 
 
+def test_why_the_robot_did_not_go_is_said_once():
+    held = Due("act", "поезжай в столовую", "Мне пора ехать, а я на зарядке.")
+    assert Host(free_at=20.0).go(held) == [(20.0, kn.LATER_SAY_SOURCE, "Мне пора ехать, а я на зарядке.")]
+
+
+@pytest.mark.parametrize("due, before", [(TRIP, 0), (KETTLE, 0), (KETTLE, 1)])
+def test_the_checks_end_and_their_deeds_are_not_done(due, before):
+    """Со стенда просили поехать, робот был занят, а стенд выключили: в бою он с места не трогается."""
+    host = Host(free_at=0.0 if before else 50.0)
+
+    async def main():
+        work = asyncio.ensure_future(host.later.work(due))
+        while len(host.turns) < before or host.now < 5.0:
+            await asyncio.sleep(0)
+        host.later.forget()
+        await work
+
+    asyncio.run(main())
+    assert len(host.turns) == before and "в другом режиме" in host.log[-1]
+    assert len(host.go(due)) > before, "новое дело - уже в новом режиме"
+
+
 def test_what_was_asked_in_the_chat_comes_to_the_chat():
     host = Host()
     said = host.go(Due("remind", "чай", "Напоминаю: чай.", "telegram:7"), Due("act", "включи музыку", "", "telegram:7", "19:40"))

@@ -21,7 +21,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import later_plans, phrases
 from rob_box_dialog.address import Addressed
 from rob_box_dialog.chats import chat_of
-from rob_box_dialog.later import Due, due_turn
+from rob_box_dialog.later import ACT, Due, due_turn
 from rob_box_dialog.turn import robot_sounds, routes, trips_in_flight
 from rob_box_dialog.words import has_word, name_tokens
 
@@ -61,6 +61,7 @@ class LaterTurns:
         self._heard_at = -math.inf
         self._waiting: Set[str] = set()
         self._order: Any = None  # просьбы - по одной: вторая ждёт, пока робот доедет по первой
+        self._era = 0  # начались или кончились проверки (:meth:`forget`)
 
     def heard(self) -> None:
         """Человек обратился к роботу: напоминание услышано, а своё робот пока не начинает."""
@@ -71,23 +72,30 @@ class LaterTurns:
         if len(name_tokens(text)) <= _GOT_IT_WORDS and has_word(text, _GOT_IT):
             self.heard()
 
+    def forget(self) -> None:
+        """Начались или кончились проверки (e2e, стенд): что ещё ждёт свободного робота, просили в другом режиме - не делаем."""
+        self._era += 1
+
     def work(self, due: Due) -> Awaitable[None]:
         """Дело, чей срок подошёл (``later.heard`` из темы), - работа для цикла ходов."""
         return self._say(due) if due.say else self._act(due)
 
     async def _say(self, due: Due) -> None:
+        era = self._era
         if due.chat:
-            await self._turn(due)
+            await self._turn(due, era)
             return
-        await self._free(self._clock() + SAY_WAIT_S, self._talking)
+        await self._free(self._clock() + SAY_WAIT_S, self._talking, era)
         said_at = self._clock()
-        await self._turn(due)
+        await self._turn(due, era)
+        if due.kind == ACT:  # почему не поехал - говорит один раз: сделать тут нечего
+            return
         await self._sleep(AGAIN_S)
         if self._heard_at < said_at:
-            await self._turn(due)
+            await self._turn(due, era)
 
     async def _act(self, due: Due) -> None:
-        same = f"{due.chat} {due.text}"
+        same, era = f"{due.chat} {due.text}", self._era
         if same in self._waiting:
             self._log("⏰ [later] прошлый раз ещё ждёт - этот пропускаю")
             return
@@ -97,7 +105,7 @@ class LaterTurns:
         self._waiting.add(same)
         try:
             async with self._order:
-                await self._turn(due) if await self._free(until, self._busy) else await self._give_up(due)
+                await self._turn(due, era) if await self._free(until, self._busy, era) else await self._give_up(due)
         finally:
             self._waiting.discard(same)
 
@@ -107,16 +115,19 @@ class LaterTurns:
         engine = self._engine()
         again = any(plan.again and plan.text == due.text for plan in later_plans.known(engine._ports))
         if not again and engine.session.snapshot.top("Silence") is None:
-            await self._turn(due._replace(say=phrases.text("later.busy", what=due.text)))
+            await self._turn(due._replace(say=phrases.text("later.busy", what=due.text)), self._era)
 
-    async def _turn(self, due: Due) -> None:
+    async def _turn(self, due: Due, era: int) -> None:
+        if era != self._era:
+            self._log(f"⏰ [later] просили в другом режиме - не делаю: {due.kind}")
+            return
         addressed = due_turn(due)
         chat = chat_of(due.chat) if due.chat else None
         await (self._run(addressed) if chat is None else self._chats.run(chat, addressed))
 
-    async def _free(self, until: float, busy: Callable[[], bool]) -> bool:
-        """Дождаться, пока робот освободится; ``False`` - не дождались."""
-        while busy():
+    async def _free(self, until: float, busy: Callable[[], bool], era: int) -> bool:
+        """Дождаться, пока робот освободится; ``False`` - не дождались. Сменился режим - ждать нечего."""
+        while busy() and era == self._era:
             if self._clock() >= until:
                 return False
             await self._sleep(POLL_S)

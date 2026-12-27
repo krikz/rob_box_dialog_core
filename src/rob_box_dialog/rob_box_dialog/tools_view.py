@@ -370,6 +370,12 @@ def find_named(text: str) -> bool:
     return has_form(text or "", kn.FIND_FORMS)
 
 
+def rides(text: str) -> bool:
+    """Поедет ли робот по этим словам: глагол движения или поиск человека («найди Машу»; «найди трек» - музыка). По ним отложенная
+    просьба ждёт, пока отключат провод зарядки (``later.Later``, ADR-0182)."""
+    return motion_named(text) or (find_named(text) and not _named(text, "stems"))
+
+
 def trip_amended(text: str) -> bool:
     """Поправляет ли реплика идущую поездку без глагола движения (rob_box_project#6052): слово замены или дополнения
     (``knowledge.TRIP_AMEND_WORDS``: «лучше в 208», «и там ещё спроси …») или оборот «не …, а …»
