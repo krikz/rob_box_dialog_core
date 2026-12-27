@@ -63,7 +63,7 @@ def test_package_ships_core_and_bridge():
         assert must in names, must
     # Ш3 (ADR-0167): адаптеры речи и тул поиска в ядре (старый rob_box_voice.* не воскрешаем).
     for must in ("rob_box_llm.stt_providers.minimax_provider",
-                 "rob_box_mcp_tools.tools.web_search",
+                 "rob_box_core.web_search",
                  "rob_box_dialog.prompts"):  # основа промпта - importlib.resources (Ш1б)
         assert must in names, must
     assert not [n for n in names if n.startswith("rob_box_voice")], "rob_box_voice в ядре не ставится (Ш1г-2)"
