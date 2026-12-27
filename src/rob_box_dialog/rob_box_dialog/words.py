@@ -62,6 +62,7 @@ from rob_box_dialog.knowledge import (
     REQUEST_LEADS,
     SEARCH_PROMISES,
     SELF_MEMORY_ASK,
+    SILENCE_EXACT_FORMS,
     SILENCE_NOUN_FILLER,
     SILENCE_NOUN_FORMS,
     SILENCE_WORDS,
@@ -797,7 +798,8 @@ class StopCall:
     ``word``/``rest``/``words``/``scope`` заполнены только у ясного вердикта; у спорного ``word`` — первое стоп-слово
     фразы. ``words`` — все стоп-слова ведущей серии («всё, хватит, замолчи» → «хватит», «замолчи»): вид команды решает
     самое сильное из них (тишина — только по слову из ``SILENCE_WORDS``). ``scope`` — что названо после стопа
-    (:func:`stop_scope`), ``rest`` — только непокрытая им часть (новая просьба).
+    (:func:`stop_scope`), ``rest`` — только непокрытая им часть (новая просьба). ``whole`` — у спорного: стоп-слово не
+    первое, но кроме стопа в команде ничего и нет («выключи музыку, на сегодня хватит»).
     """
 
     verdict: str
@@ -805,6 +807,7 @@ class StopCall:
     rest: str = ""
     words: Tuple[str, ...] = ()
     scope: StopScope = NO_SCOPE
+    whole: bool = False
 
 
 Span = Tuple[str, int, int]  # слово (нижний регистр, ё → е), начало, конец
@@ -907,11 +910,12 @@ def music_stop_unwoken(text: str) -> Optional[str]:
 
 def same_stop_rest(rest: str) -> bool:
     """Остаток после стопа музыки - тот же стоп (``knowledge.STOP_REST_VERBS``, М11 n608): «диджей выключай»,
-    «музыку стоп», «выключай» - слова стопа, объекты музыки и служебные, хоть одно слово стопа; «ещё песню»,
-    «не выключай», «спой» - нет (их решает модель)."""
+    «музыку стоп», «выключай», «хватит играть» - слова стопа, объекты музыки и служебные, хоть одно слово стопа; «ещё
+    песню», «не выключай», «спой» - нет (их решает модель)."""
     tokens = name_tokens(rest)
     return any(t in STOP_REST_VERBS for t in tokens) and all(
-        t in STOP_REST_VERBS or t in MUSIC_OFF_FILLER or t in STOP_SCOPE.filler or _music_object(t) for t in tokens)
+        t in STOP_REST_VERBS or t in MUSIC_OFF_FILLER or t in STOP_SCOPE.filler or _music_object(t)
+        or _stop_object(t)[0] == "music" for t in tokens)
 
 
 def music_stop_claimed(text: str) -> bool:
@@ -1037,7 +1041,14 @@ def stop_command(text: str, wake_words: Optional[Sequence[str]] = None) -> StopC
         scope, rest = stop_scope(_rest(part, spans, lead, skip))
         return StopCall(STOP_CLEAR, tokens[lead], rest, _stop_run(tokens, lead, skip), scope)
     first = next((t for t in tokens if _is_stop(t)), "")
-    return StopCall(STOP_DISPUTED, first, words=(first,)) if first else StopCall(STOP_NONE)
+    if not first:
+        return StopCall(STOP_NONE)
+    return StopCall(STOP_DISPUTED, first, words=(first,), whole=same_stop_rest(part) and not _hushes(tokens))
+
+
+def _hushes(tokens: Sequence[str]) -> bool:
+    """Среди слов есть просьба о тишине («помолчи», «молчи»): она включает режим, а не только гасит звук."""
+    return any(token in SILENCE_EXACT_FORMS or token.startswith(SILENCE_WORDS) for token in tokens)
 
 
 def policy_word(text: str, wake_words: Optional[Sequence[str]] = None) -> Optional[str]:
