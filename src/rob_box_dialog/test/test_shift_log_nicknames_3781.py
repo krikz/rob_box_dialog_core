@@ -148,6 +148,37 @@ def test_the_shared_nickname_of_a_face_and_a_voice_is_one_person():
     assert _names(log.view()) == (["Саша"], []), "назвался голосом - приход лица тоже его"
 
 
+def _forgotten(ref, me=True, status="done"):
+    data = {kn.PERSON_ARG: ref, "me": me, "forgot": ["имя", "голос"]}
+    return ActionResult("t9/0", 1, "personality", kn.MEMORY_FORGET_TOOL, "action.local", status, None, data)
+
+
+def test_who_asked_to_be_forgotten_is_nobody_in_the_journal():
+    """«Забудь меня» (rob_box_project ADR-0123 §11): Саша приходил дважды, один раз ещё под кличкой, - на «кто
+    приходил?» остаются приходы без имени; Борис и чужая кличка на месте."""
+    clock, log, session = _journal()
+    session.set_speaker(_voice("v1", BEARD))
+    clock.skip(GAP_MIN + 1)
+    session.set_speaker(_voice("v2", name="Борис"))
+    session.set_speaker(_voice("v3", WAGNER))
+    session.set_speaker(_voice("v1", BEARD, name="Саша"))
+    log.seen("Саша", FACE, ref="f7")
+    log.outcome(_forgotten("v1"))
+    view = log.view()
+    assert _names(view) == (["Борис"], [WAGNER]) and view["unnamed"] == {"voice": 1, "voice,face": 1}
+    assert "Саша" not in str(view) and BEARD not in str(view)
+
+
+@pytest.mark.parametrize("outcome", [_forgotten("v1", me=False), _forgotten("v1", status="rejected"),
+                                     _forgotten("v2"), _forgotten("")],
+                         ids=["records-only", "asked-first", "another", "nobody"])
+def test_the_journal_forgets_only_the_one_who_was_erased(outcome):
+    _clock, log, session = _journal()
+    session.set_speaker(_voice("v1", name="Саша"))
+    log.outcome(outcome)
+    assert _names(log.view()) == (["Саша"], [])
+
+
 def test_a_crowd_of_nicknames_is_cut_and_counted():
     clock, log, _session = _journal()
     extra = 3

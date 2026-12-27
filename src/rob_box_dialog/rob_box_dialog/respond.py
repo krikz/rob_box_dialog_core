@@ -59,6 +59,11 @@ def failed(result: ActionResult) -> bool:
     return result.status in _FAILED and not asks(result) and not still_working(result)
 
 
+def person_forgotten(result: ActionResult) -> bool:
+    """«Забудь меня» исполнено (rob_box_project ADR-0123 §11): владельцы стёрли самого человека, а не его записи."""
+    return result.tool == kn.MEMORY_FORGET_TOOL and result.status == "done" and bool((result.data or {}).get("me"))
+
+
 def still_working(result: ActionResult) -> bool:
     """Срок класса вышел, а владелец ещё не сказал исход (``LATE_SPOKEN_CLASSES``, #5006): ``timeout`` здесь «ещё
     собираю», не отказ. Своя фраза тула (``play_sound`` → ``sound.timeout``) - честный «не знаю», её не подменяем."""

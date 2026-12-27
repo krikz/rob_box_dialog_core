@@ -1959,16 +1959,22 @@ FORGET_GROUP = "forget"
 #: Отказы этого тула (фразы ``memory.forget.<причина>``): всё сразу - сначала спросить (:data:`TOOL_QUESTIONS`); такой
 #: записи нет; о человеке не записано ничего.
 FORGET_CONFIRM_REASON = "needs_forget_confirmation"
+#: «Забудь меня» (rob_box_project ADR-0123 §11): имя, голос и лицо вместе с записями - свой вопрос, это не «все записи».
+FORGET_ME_CONFIRM_REASON = "needs_forget_me_confirmation"
 NOTHING_TO_FORGET_REASON = "nothing_to_forget"
 NOTHING_RECORDED_REASON = "nothing_recorded"
 #: Вид утверждения «стёр» (:data:`DONE_CLAIMS`): после недавнего стирания записей - правда и без тула (``Form.forgot``).
 ERASED_CLAIM = "delete"
+#: Сколько ждать тул, которому отвечают несколько владельцев, с: «забудь меня» стирает голос, лицо (камера на другой
+#: плате), встречи и записи - срок класса на одного владельца тут мал (``execute.wait_s``).
+OWNERS_WAIT_S: Mapping[str, float] = MappingProxyType({MEMORY_FORGET_TOOL: 10.0})
 #: Слова просьбы забыть (``forget_ask``): приказ, «не забудь» (просьба запомнить), сам человек, факт о нём и слова о
 #: разговоре («забудь, что я сказал» - не о памяти).
 FORGET_ORDER_STEMS: Tuple[str, ...] = ("забудь", "сотри", "стери", "удали", "вычеркни")
 FORGET_REMEMBER_FORMS: Tuple[str, ...] = ("не забудь", "не забудьте", "не удаляй", "не стирай")
 FORGET_SELF_FORMS: Tuple[str, ...] = (
-    "обо мне", "про меня", "забудь меня", "забудьте меня", "что знаешь", "что ты знаешь", "что помнишь",
+    "обо мне", "про меня", "забудь меня", "забудьте меня", "мое имя", "мой голос", "мое лицо", "мои снимки",
+    "что знаешь", "что ты знаешь", "что помнишь",
     "что ты помнишь", "что я рассказывал", "что я рассказывала", "что я рассказал", "что я рассказала",
     "что я тебе рассказывал", "что я тебе рассказывала", "что я тебе рассказал", "что я тебе рассказала")
 FORGET_FACT_STEMS: Tuple[str, ...] = ("забудь",)
@@ -2665,6 +2671,13 @@ MOTION_BLOCKED = ByData(("blocked", "direction"), {
 })
 #: Фраза тула дел на потом (``summary``); её нет - тул не ответил, ключ класса.
 LATER_SAID = ByData(("summary",), {(True,): "later.said"}, present=("summary",))
+#: Что стёр ``memory_forget``: одну запись, все записи или самого человека (``me``); ``partly`` - кто-то из владельцев
+#: (камера, биометрия) не ответил, и фраза называет, что осталось.
+FORGET_DONE = ByData(("me", "partly", "everything"), {
+    **{(me, None, True): "memory.forgot_all" for me in (None, False)},
+    **{(True, None, everything): "memory.forgot_me" for everything in (None, False, True)},
+    **{(True, True, everything): "memory.forgot_me_partly" for everything in (None, False, True)},
+}, "memory.forgot")
 #: Ключи фраз, особые для тула (поверх ключа класса): «Запомнил: …» строится по событию saved владельца памяти.
 TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     **MAP_TOOL_PHRASES,
@@ -2705,8 +2718,7 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     "memory_save": MappingProxyType({"done": "memory.saved"}),
     # стёртое называет код по списку владельца памяти; отказ - ключ ``memory.forget.<причина>``: чужая запись и своя -
     # другие слова, чем «не запомню» класса
-    "memory_forget": MappingProxyType({"done": ByData(("everything",), {(True,): "memory.forgot_all"}, "memory.forgot"),
-                                       "rejected": "memory.forget"}),
+    "memory_forget": MappingProxyType({"done": FORGET_DONE, "rejected": "memory.forget"}),
     # имя лицу (#4469): «Готово: лицо fff371fe теперь Кирилл.» - шаблон по данным владельца лиц (``id``, ``stored_name`` -
     # имя, прочитанное из базы после записи, ``previous_name``), а не слова модели
     "name_person": MappingProxyType({"done": ByData(("previous_name",), {(None,): "people.named"}, "people.renamed")}),
@@ -2820,9 +2832,10 @@ TASK_SEND_NOW_PHRASES: Tuple[str, ...] = (
 #: четыре…» без вызова тула, треки остались - подтверждение больше не идёт через LLM.
 TOOL_QUESTIONS: Mapping[Tuple[str, str], ToolQuestion] = MappingProxyType({
     # стереть все записи о человеке (rob_box_project#7152): «Стереть всё, что я записал о тебе? …», «да, забудь» - код
-    (MEMORY_FORGET_TOOL, FORGET_CONFIRM_REASON): ToolQuestion(
+    **{(MEMORY_FORGET_TOOL, reason): ToolQuestion(
         {"confirm": True}, ("забуд", "забыв", "стир", "сотр", "удал"),
-        ("запис", "памят", "меня", "мне", "обо", "про", "все", "всё"), "memory.kept"),
+        ("запис", "памят", "меня", "мне", "обо", "про", "все", "всё", "имя", "голос", "лиц", "мое", "моё", "мой"),
+        "memory.kept") for reason in (FORGET_CONFIRM_REASON, FORGET_ME_CONFIRM_REASON)},
     (LIBRARY_TOOL, "needs_confirmation"): ToolQuestion(
         {"confirm": True}, ("удал", "сотр", "стир"), ("песн", "трек", "композиц", "библиотек"),
         "music.library_delete_kept"),
