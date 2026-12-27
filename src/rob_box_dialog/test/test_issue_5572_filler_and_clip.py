@@ -151,7 +151,8 @@ def test_other_actions_leave_the_filler_alone():
     engine = _engine(ports)
     asyncio.run(engine.run(Addressed("робот включи джаз", VOICE)))
     assert "cancel" not in _kinds(ports) and ports.cancelled == []
-    assert _moment(ports, "execute") - _moment(ports, "answer") < 0.1  # и не ждёт
+    # и не ждёт фразу (``FILLER_WAIT_S`` - 3 с). Срок с запасом: на 0,1 с CI дважды подряд падал из-за паузы процесса
+    assert _moment(ports, "execute") - _moment(ports, "answer") < kn.FILLER_WAIT_S / 3
 
 
 def test_a_turn_without_a_filler_goes_straight_to_the_clip(monkeypatch):
