@@ -10,7 +10,8 @@
   человек в пределах ``knowledge.SHIFT_VISIT_GAP_S`` — продолжение прихода (``until`` — когда видели последний раз).
   Человек без имени записан под кличкой профиля (ADR-0164 §4.1): другим робот рассказывает о нём по ней, самому ему —
   нет (:func:`_own_unnamed`). Назвался или кличка сменилась — прежние записи профиля (``refs``) переходят на новое
-  имя. Все голоса без имени и клички одного канала — одно «появление» (ключ ``?voice``), а не число людей;
+  имя; попросил забыть его — остаются без имени и клички (:func:`_forget_person`). Все голоса без имени и клички
+  одного канала — одно «появление» (ключ ``?voice``), а не число людей;
 * музыка (:data:`TRACK`) — снимок владельца плеера (``/voice/music/state``): название, источник, как кончилось — по
   правилу ``music_state.MusicStateMemory`` (``last_ended``: доиграл / остановлен / сменён), второго правила нет.
   Название и источник уточняет повторный снимок того же трека (имя мелодии сета приходит после старта);
@@ -45,7 +46,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.about_only import about_only, nickname_of
 from rob_box_dialog.music_state import UNNAMED_TRACK
-from rob_box_dialog.respond import ActionResult, asks, failed
+from rob_box_dialog.respond import ActionResult, asks, failed, person_forgotten
 from rob_box_dialog.session import SpeakerRef
 from rob_box_dialog.speaker_adapter import speaker_block
 from rob_box_dialog.turn_log import PERFORM_TOOL
@@ -185,6 +186,7 @@ class ShiftLog:
         kind = PERFORM if perform else ACTION
         what = str((result.data or {}).get("kind") or "") if perform else result.tool
         with self._lock:
+            _forget_person(self._events, result)
             now = self._clock()
             fresh = ShiftEvent(kind, now, now, result.turn_id, what=what, status=result.status,
                                detail=str(result.reason or ""), verdict="" if perform else verdict(result))
@@ -488,6 +490,18 @@ def _updates(old: ShiftEvent, fresh: ShiftEvent) -> bool:
     if fresh.kind == PERFORM:
         return True
     return old.what == fresh.what and old.status in kn.SHIFT_LATE_REPLACES
+
+
+def _forget_person(events: Deque[ShiftEvent], result: ActionResult) -> None:
+    """«Забудь меня» исполнено (rob_box_project ADR-0123 §11): приходы стёртого голоса остаются в журнале, но уже
+    ничьими — на «кто приходил?» робот забытого не назовёт. Другой исход журнал приходов не трогает."""
+    if not person_forgotten(result):
+        return
+    own = _profile(VOICE, str(result.data.get(kn.PERSON_ARG) or ""))
+    gone = {e.key for e in events if own in e.refs}
+    for slot, old in enumerate(tuple(events)):
+        if old.key in gone:
+            events[slot] = replace(old, key=_visit_key("", "", VOICE), who="", nickname="", refs=())
 
 
 def _visit_key(who: str, nickname: str, via: str) -> str:

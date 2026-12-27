@@ -146,7 +146,7 @@ from rob_box_dialog.interrupt import Interrupt, interrupt_for, music_calls, stop
 from rob_box_dialog.music_state import after_stop
 from rob_box_dialog.rap_ask import chimera_rap
 from rob_box_dialog.respond import (ActionResult, asks, audible, chooses, classed, failed, join, outcome_emotion,
-                                    phrase_from_result, reconcile_stops)
+                                    person_forgotten, phrase_from_result, reconcile_stops)
 from rob_box_dialog.second_ask import cry_and_rest, only_words, song_and_words
 from rob_box_dialog.session import Session, SessionSnapshot, SpeakerRef
 from rob_box_dialog.speaker_adapter import asks_recognized, known_voice_registers, recognition_reply, speaker_block
@@ -5018,7 +5018,7 @@ def forget_the_talk(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionR
     """«Забудь меня» исполнено (``memory_forget`` с ``me``): вместе с человеком забыт и разговор с ним, как в новой
     сессии, а собеседник - снова незнакомец. Иначе короткая следующая фраза осталась бы за прежним профилем
     (``speaker_adapter.speaker_ref``: биометрия её не оценила - собеседник прежний), а его уже нет."""
-    if not any(r.tool == kn.MEMORY_FORGET_TOOL and r.status == "done" and (r.data or {}).get("me") for r in results):
+    if not any(map(person_forgotten, results)):
         return
     engine.session.reset(speaker_memory_visible=True)
     engine.session.set_speaker(None)

@@ -19,10 +19,12 @@ from rob_box_dialog.address import (ALONE_PHRASE, ASK_REPLY, BACKLOG_PICKUP, BAR
                                     Addressed, NotAddressed, decide_in_session)
 from rob_box_dialog.backlog import Backlog, Heard
 from rob_box_dialog.command import Ask, Command, Expression, ToolCall
-from rob_box_dialog.respond import ActionResult, asks, failed, outcome_emotion, phrase_from_result, phrase_key
+from rob_box_dialog.respond import (ActionResult, asks, failed, outcome_emotion, person_forgotten,
+                                    phrase_from_result, phrase_key)
 from rob_box_dialog.session import Session, SpeakerRef
 from rob_box_dialog.tools_view import available_tools
 from rob_box_dialog.turn import Answer, TurnEngine, command_face, forgot_before
+from rob_box_dialog.turn_log import TurnLog
 
 QUESTION = "Удалить «Кот и ёж»? Скажи «да, удаляй»."  # литерал, а не сборка из каталога: ловит дрейф ru.yaml
 DELETED = "Удалил «Кот и ёж» из библиотеки."
@@ -326,24 +328,28 @@ def test_only_the_one_who_was_asked_lets_the_robot_forget(answered, erased):
 
 def test_forget_me_forgets_the_talk_and_who_is_speaking():
     """«Забудь меня» (rob_box_project ADR-0123 §11): профиля больше нет. Собеседник снова незнакомец - иначе короткая
-    следующая фраза осталась бы за стёртым профилем, - а слова прошлого разговора модель не видит."""
+    следующая фраза осталась бы за стёртым профилем, - а слова прошлого разговора модель не видит. Журнал смены узнаёт
+    о стирании из журнала ходов."""
     def memory(args):
         if args.get("confirm"):
-            return "done", None, {"forgot": ["имя", "голос"], "me": True, "erased": "имя и голос"}
+            return "done", None, {"forgot": ["имя", "голос"], "me": True, "erased": "имя и голос",
+                                  kn.PERSON_ARG: "spk_sasha"}
         return "rejected", kn.FORGET_ME_CONFIRM_REASON, {}
 
     ports = Ports(memory, [Answer(Command(speech="Понял."), "deepseek"),
                            Answer(Command(actions=(ToolCall(kn.MEMORY_FORGET_TOOL, {"me": True}),)), "deepseek")])
-    engine = _engine(ports)
+    engine, outcomes = _engine(ports), []
+    engine.log = TurnLog(on_outcome=outcomes.append)
     engine.session.set_speaker(SpeakerRef(person_ref="spk_sasha", name_state="confirmed"))
     _run(engine, "Робот, я люблю чай")
     _run(engine, "Робот, забудь меня")
-    assert "люблю чай" in str(engine.log.window())
+    assert "люблю чай" in str(engine.log.window()) and not any(map(person_forgotten, outcomes))
     epoch = engine.session.snapshot.epoch
     _run(engine, "да, забудь", ASK_REPLY)
     assert ports.said[-1][0] == "Забыл тебя: стёр имя и голос. Встретимся — познакомимся заново."
     assert engine.session.snapshot.speaker is None and engine.session.snapshot.epoch == epoch + 1
     assert "люблю чай" not in str(engine.log.window()) and "забудь меня" not in str(engine.log.window())
+    assert [r.data[kn.PERSON_ARG] for r in outcomes if person_forgotten(r)] == ["spk_sasha"]
 
 
 def test_models_new_question_takes_the_yes_away_from_the_tool():
