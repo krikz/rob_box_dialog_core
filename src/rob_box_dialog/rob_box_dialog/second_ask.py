@@ -254,6 +254,11 @@ def _plain_cut(keys: Sequence[str], start: int, at: int, song_first: bool) -> bo
     return keys[at] in CHOIR_SING_VERBS and bool(set(keys[:start]) & GREET_VERBS)
 
 
+def only_words(text: str) -> bool:
+    """Реплика просит только сказать (:func:`_only_words`): «поздравь Машу», «расскажи анекдот»."""
+    return _only_words([word.key for word in _words(text)])
+
+
 def _only_words(keys: Sequence[str]) -> bool:
     """Часть просит только сказать: песни в ней нет, выступление не длинное, а «скажи» знает, что."""
     long_words = any(key.startswith(LONG_WORDS) and lead not in WHEN_WORDS for lead, key in zip(["", *keys], keys))
@@ -277,4 +282,4 @@ def _conditional(part: Sequence[_Word]) -> bool:
 
 
 __all__ = ["GREET_VERBS", "SONG_VERBS", "TELL_VERBS", "CryAndRest", "SongAndWords", "asks_beside", "cry_and_rest",
-           "song_and_words"]
+           "only_words", "song_and_words"]

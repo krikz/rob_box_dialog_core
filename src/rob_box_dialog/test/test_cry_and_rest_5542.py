@@ -5,17 +5,20 @@
 """
 
 import asyncio
+from dataclasses import replace
 
 import pytest
-from test_issue_5542_words_beside_song import _Ports, _run  # порты с лентой событий
+from test_issue_5542_words_beside_song import SAID, _Ports, _run, _until  # порты с лентой событий
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import VOICE, Addressed
 from rob_box_dialog.command import Command, ToolCall
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.second_ask import CryAndRest, cry_and_rest
-from rob_box_dialog.session import Session
-from rob_box_dialog.turn import Answer, TurnEngine
+from rob_box_dialog.session import Session, SessionSnapshot
+from rob_box_dialog.speaker_adapter import recognition_reply
+from rob_box_dialog.turn import Answer, TurnEngine, _Turn, command_form
+from rob_box_dialog.turn_log import action_ended
 
 JOKE = "Заходит слон в бар."
 CRY = "изобрази слона"
@@ -77,8 +80,26 @@ def test_the_cry_sounds_first_and_the_joke_follows():
     done = _run(ports, f"{CRY} и расскажи анекдот")
     assert ports.order(kn.CHIMERA_TOOL, "ask") == [kn.CHIMERA_TOOL, "ask"]
     assert ports.executed == [CRY_ORDER] and JOKE in ports.said
-    assert ports.asked[0].endswith("расскажи анекдот"), "модель видит только свою часть"
     assert (done.stage, done.status, done.llm_calls) == ("done", "finished", 1)
+
+
+@pytest.mark.parametrize("text, part", [
+    (f"{CRY} и расскажи о нём", "расскажи о нём"),
+    (f"поздравь Машу и {CRY}", "поздравь Машу"),
+])
+def test_the_model_does_its_part_and_knows_the_whole(text, part):
+    """«О нём» - о ком, видно из всей реплики; крик модель не повторяет."""
+    ports = _Ports(_says())
+    _run(ports, text)
+    assert ports.asked[0].endswith(part + kn.CRY_NOTE.format(text=text))
+
+
+@pytest.mark.parametrize("part, words", [("поздравь Машу", True), ("включи клубняк", False)])
+def test_only_words_beside_the_cry_need_speech(part, words):
+    """«Поздравь Машу» одной мигалкой не закрыть; к музыке слов не требуется."""
+    turn = _Turn("t1", 0, part, VOICE, deadline=None, part_note=kn.CRY_NOTE.format(text=f"{CRY} и {part}"))
+    snap = SessionSnapshot(agent="personality", session_id="t", epoch=0, started_at=0.0, owners=OWNERS)
+    assert command_form(turn, snap).needs_speech is words
 
 
 def test_words_asked_before_the_cry_are_said_before_it():
@@ -110,3 +131,70 @@ def test_without_the_cry_tool_the_phrase_stays_whole():
     ports.engine = TurnEngine(Session("personality", owners=silent), ports, system_prompt="Ты робот.")
     asyncio.run(ports.engine.run(Addressed(f"{CRY} и расскажи анекдот", VOICE)))
     assert ports.said == [JOKE] and ports.asked[0].endswith(f"{CRY} и расскажи анекдот")
+
+
+# --- слова не поверх крика ------------------------------------------------------------------------------------------
+
+
+class _Sounding(_Ports):
+    """Крик зазвучал и звучит: исход ``pending``, о конце говорит событие владельца звука (:meth:`cry_ends`)."""
+
+    async def execute(self, actions, snapshot, turn_id):
+        results = await super().execute(actions, snapshot, turn_id)
+        said = {kn.CHIMERA_TOOL: {"status": "pending", "reason": "started", "data": {"request_id": "r1"}},
+                "get_current_time": {"data": {"formatted_time": "семнадцать пять"}}}
+        return [replace(result, **said.get(result.tool, {})) for result in results]
+
+    def cry_ends(self):
+        self.tape.append("cry ended")
+        assert action_ended(self.engine.log, "r1", "done")
+
+
+def _while_it_cries(ports, text, meanwhile):
+    """Ход, посреди крика которого случается ``meanwhile(engine)``."""
+    ports.engine = TurnEngine(Session("personality", owners=OWNERS), ports, system_prompt="Ты робот.",
+                              sing=lambda *_: "")
+
+    async def scenario():
+        turn = asyncio.ensure_future(ports.engine.run(Addressed(text, VOICE)))
+        await _until(turn, lambda: kn.CHIMERA_TOOL in ports.tape)
+        await asyncio.sleep(0.3)
+        await meanwhile(ports.engine)
+        return await asyncio.wait_for(turn, kn.CLIP_WAIT_S - 1)  # раньше срока потерянного события
+
+    return asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("rest, order, said", [
+    ("расскажи анекдот", ["ask", "cry ended", "say"], [JOKE]),
+    ("скажи который час", ["get_current_time", "cry ended", "say"], ["Сейчас семнадцать пять."]),
+    ("скажи ты меня узнал", ["cry ended", "say"], [recognition_reply(None, None, now=0.0)[1]]),
+    ("спой хором калинку", ["cry ended", "request_music"], [SAID]),
+])
+def test_what_follows_waits_for_the_end_of_the_cry(rest, order, said, monkeypatch):
+    """Клип играет мимо очереди речи: слова легли бы поверх него. Модель думает, пока крик звучит."""
+    monkeypatch.setattr(kn, "RECOGNIZED_VOICE_WAIT_S", 0.01)
+    ports = _Sounding(_says())
+
+    async def ends(_engine):
+        ports.cry_ends()
+
+    _while_it_cries(ports, f"{CRY} и {rest}", ends)
+    assert ports.order(*order) == order and ports.said == said
+
+
+def test_a_lost_end_of_the_cry_does_not_hold_the_joke(monkeypatch):
+    monkeypatch.setattr(kn, "CLIP_WAIT_S", 0.1)
+    ports = _Sounding(_says())
+    _run(ports, f"{CRY} и расскажи анекдот")
+    assert ports.said == [JOKE] and "cry ended" not in ports.tape
+
+
+def test_a_stop_during_the_cry_cancels_the_joke():
+    ports = _Sounding(_says())
+
+    async def enough(engine):
+        await engine.run(Addressed("хватит", VOICE))
+
+    done = _while_it_cries(ports, f"{CRY} и расскажи анекдот", enough)
+    assert JOKE not in ports.said and (done.status, done.reason) == ("cancelled", "stale_epoch")
