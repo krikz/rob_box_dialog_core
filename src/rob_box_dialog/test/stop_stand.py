@@ -141,6 +141,44 @@ class Checked(Ports):
         return Answer(checked if isinstance(checked, Command) else Command(speech="Не понял."), "stub")
 
 
+class Road(Ports):
+    """Поездка идёт, пока её не отпустят (``arrive``) или не снимет стоп: тогда она отвечает раньше самого стопа, как
+    Nav2. ``halt`` - исход тула стопа."""
+
+    def __init__(self, answers, halt=("done", None), **kwargs):
+        super().__init__(answers, **kwargs)
+        self.halt, self.going = halt, None
+
+    def trips_in_flight(self):
+        return () if self.going is None else (type("Trip", (), {"tool": TRIP, "args": {"waypoint": "в пути"}})(),)
+
+    async def execute(self, actions, snapshot, turn_id):
+        [call] = actions if len(actions) == 1 else [None]
+        if call is not None and call.tool == TRIP:
+            self.log.append(("go", call.args["waypoint"]))
+            mine = self.going = asyncio.get_running_loop().create_future()
+            status, reason = await mine
+            self.going = None if self.going is mine else self.going  # вытеснили - едет уже другая
+            return [self.result(call, snapshot, turn_id, status, reason, {**call.args, kn.NAV_TARGET_FIELD: call.args["waypoint"]})]
+        if call is not None and call.tool == kn.STOP_TOOL:
+            self.log.append(("halt", ""))
+            moving = self.going is not None
+            if moving and self.halt[0] == "done":
+                self.going.set_result(("rejected", kn.NAV_CANCELED))
+                await asyncio.sleep(0.02)
+            outcome = kn.STOP_CONFIRMED if moving else kn.STOP_IDLE
+            return [self.result(call, snapshot, turn_id, *self.halt, {kn.NAV_OUTCOME_FIELD: outcome})]
+        return await super().execute(actions, snapshot, turn_id)
+
+    @staticmethod
+    def result(call, snapshot, turn_id, status, reason, data):
+        return ActionResult(f"{turn_id}/0", snapshot.epoch, snapshot.agent, call.tool, kn.TOOL_CLASSES[call.tool], status,
+                            reason, data)
+
+    def arrive(self):
+        self.going.set_result(("done", None))
+
+
 def engine_for(ports, session=None, events=None):
     ids = iter(f"t{n}" for n in range(1, 100))
     engine = TurnEngine(session or Session("personality"), ports, system_prompt="Ты робот.", new_id=lambda: next(ids),

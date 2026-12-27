@@ -103,7 +103,7 @@ from rob_box_dialog import memory
 from rob_box_dialog import pickup_parties
 from rob_box_dialog import siren_ask
 from rob_box_dialog import speech_show
-from rob_box_dialog.route_words import says_it_stays, told_not_to_go
+from rob_box_dialog.route_words import says_it_skips, says_it_stays, told_not_to_go, told_to_skip
 from rob_box_dialog.voice_warmth import no_warm_voices
 from rob_box_dialog import state_claim
 from rob_box_dialog import stop_move
@@ -360,6 +360,7 @@ class _Turn:
     music_stopped: bool = False  # ход уже выключил музыку (стоп-тул ``done``): второй стоп не «ничего не играет»
     stop_said: bool = False  # Tier-1 уже сказал о стопе музыки (:func:`music_stop_phrase`): второй стоп хода молчит
     route_stopped: bool = False  # стоп модели погасил вереницу (:func:`stop_route`): ответ человеку - её итог
+    skipped: Tuple[str, ...] = ()  # места маршрута, что код убрал по словам хода (:func:`skip_by_words`)
     unvoiced: Tuple[ActionResult, ...] = ()  # исходы действий хода, о которых код ещё не сказал (Tier-1 стоп молчит)
     seen: Tuple[Mapping[str, Any], ...] = ()  # ``recent_actions`` снимка хода: данные, что модель видела до хода
     nicknames: Tuple[str, ...] = ()  # клички людей из снимка хода: ими не обращаются (:func:`foreign_nicknames`)
@@ -1214,13 +1215,15 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     """Ход к LLM (``TurnEngine._understand``), если его не проглотила тишина (:func:`hold_silence`) и на него не ответил
     код (:func:`answer_listen_only`, :func:`answer_recognized`), — в форме команды хода (:func:`command_form`):
     схема и валидатор моста видят её на время вызовов LLM этого хода. Заказ, который форма собирает сама, исполняет код
-    (:func:`order_by_code`); рядом с ним просят и сказать своё - сначала слова (:func:`words_then_song`)."""
+    (:func:`order_by_code`); рядом с ним просят и сказать своё - сначала слова (:func:`words_then_song`). Идущий маршрут
+    слушает человека до модели (:func:`skip_by_words`, :func:`halt_by_words`)."""
     if hold_silence(engine, turn) or answer_listen_only(engine, turn) or await answer_recognized(engine, turn, snap):
         return
+    await skip_by_words(engine, turn, snap)
     if await halt_by_words(engine, turn, snap) or await words_then_song(engine, turn, snap):
         return
     form = command_form(turn, snap, engine._voices(), await sing_route(engine, turn, snap),
-                        known_waypoints(engine._ports), known_people(engine._ports), goal_running(engine))
+                        trip_places(engine, turn), known_people(engine._ports), goal_running(engine))
     over = " поверх играющего" if form.sing_over else ""
     kinds = "" if form.backing else " подложка=песня,рэп"  # сказка, анекдот, стих - без бита, музыку не просили
     tools = list(form.closed_tools()) or "-"
@@ -1251,14 +1254,43 @@ async def order_by_code(engine: "TurnEngine", turn: "_Turn", form: Form, snap: S
     return True
 
 
+async def skip_by_words(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> None:
+    """Человек просит пропустить место маршрута («сто первую пропусти, там закрыто», ``route_words.told_to_skip``): место
+    убирает код, отвечает модель - что убрано, ей говорит пометка (:func:`route_note`). Сухой стенд 27.12.2026: модель
+    говорила «сто первую пропускаю», команды не присылала, и робот туда ехал; с командой маршрут начинался заново. С
+    места, куда робот едет сейчас, его снимает стоп навигации, и вереница едет к следующему; ехать больше некуда - это
+    уже стоп (:func:`halt_by_words`). Хода продолжения просьбы у такого маршрута нет, как у :func:`drop_routes`."""
+    if turn.chain is not None or len(turn.heard) > 1:
+        return
+    for chain_run in routes(engine):
+        place = "".join(told_to_skip(request_of(turn), (*chain_run.heading, *chain_run.ahead)))
+        driving = place in chain_run.heading
+        if not place or (driving and not (chain_run.ahead and kn.STOP_TOOL in own_tools(snap))):
+            continue
+        skip_place(engine, turn, chain_run, place, "просили пропустить")
+        if driving:
+            chain_run.heading = ()
+            await engine._execute(turn, (ToolCall(kn.STOP_TOOL),), snap, ref=f"{turn.turn_id}/skip")
+
+
+def skip_place(engine: "TurnEngine", turn: "_Turn", chain_run: "ChainRun", place: str, why: str) -> None:
+    """Место ``place`` - из маршрута вон (:func:`skips`): туда вереница не едет, а продолжение просьбы не зовёт."""
+    turn.skipped, chain_run.skipped = (*turn.skipped, place), (*chain_run.skipped, place)
+    chain_run.ahead = tuple(other for other in chain_run.ahead if other != place)
+    chain_run.turn.request_round = kn.REQUEST_ROUNDS_MAX
+    engine._log.info(f"{LOG_MARK} вереница: {why} «{place}», дальше {list(chain_run.ahead)} turn={turn.turn_id} "
+                     f"вереница={chain_run.turn.turn_id}")
+
+
 async def halt_by_words(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
     """Робот едет или стоит на остановке маршрута, а человек просит дальше не ехать («не надо туда ехать, там никого
     нет», ``route_words.told_not_to_go``): стоп зовёт код, 0 вызовов LLM. ``False`` - ехать робот не собирался, просят
-    не об этом, стопа у агента нет или это ход самого маршрута (``_Turn.chain``): ход идёт как обычно."""
+    не об этом (в том числе пропустить одно место, :func:`skip_by_words`), стопа у агента нет или это ход самого маршрута
+    (``_Turn.chain``): ход идёт как обычно."""
     going = bool(trips_in_flight(engine._ports)) or route_waits(engine)
-    if not going or turn.chain is not None or len(turn.heard) > 1 or not told_not_to_go(turn.text):
+    if not going or turn.skipped or turn.chain is not None or len(turn.heard) > 1 or not told_not_to_go(turn.text):
         return False
-    if kn.STOP_TOOL not in tools_for(agent_spec(snap.agent), snap.owners):
+    if kn.STOP_TOOL not in own_tools(snap):
         return False
     turn.reason = HALT_BY_WORDS
     engine._log.info(f"{LOG_MARK} дальше не ехать {turn.text[:80]!r} → стоп кодом, LLM не зовётся turn={turn.turn_id}")
@@ -1386,7 +1418,8 @@ def offered_tools(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, ca
     offered = available_tools(snap, None, snap.agent, text, carry=carry,
                               asked=(*tool_ask.asked_tools(engine.session), *items), moving=moving)
     offered = item_slice(offered, items, snap, snap.agent, moving)
-    return proposed_trips(turn, stop_tools(turn, offered, snap), snap, about_item=bool(items))
+    offered = stop_tools(turn, offered, snap, amends_route(engine, turn))
+    return proposed_trips(turn, offered, snap, about_item=bool(items))
 
 
 def proposed_trips(turn: "_Turn", offered: Sequence[Any], snap: SessionSnapshot,
@@ -3003,7 +3036,7 @@ def start_chain(engine: "TurnEngine", turn: _Turn, cmd: Command, actions: Sequen
                      f"план {source} {action_chain.describe(chain)}"
                      f"{f', реплик остановок {stops}' if stops else ''}"
                      f"{f', поручений по приезде {briefs}' if briefs else ''} turn={turn.turn_id}")
-    chain_run = goal_run(turn, cmd)
+    chain_run = goal_run(engine, turn, cmd, chain)
     chain_run.moves = any(step.call.tool in kn.MOTION_TOOLS for step in chain.steps)
     if action_chain.places(chain.steps):
         drop_routes(engine, turn)
@@ -3127,12 +3160,30 @@ def count_goal(engine: "TurnEngine", chain_run: "ChainRun", turn: "_Turn") -> No
     chain_event(engine, chain_run.turn, "goal", **goal_data(goal, chain_run.done))
 
 
-def passes_by(chain_run: "ChainRun", chain: "action_chain.Chain", k: int) -> bool:
-    """Шаг ``k`` вереницы - мимо: цель выполнена, а это остановка со словами или поручением по приезде (там снова
-    предлагали бы). Последний шаг едет всегда - это дорога обратно или последняя точка плана."""
+def passes_by(chain_run: "ChainRun", chain: "action_chain.Chain", k: int) -> str:
+    """Едет ли вереница мимо шага ``k`` и почему - статусом для ленты мостика; ``""`` - не мимо. Место просили пропустить
+    (:func:`skips`) или цель выполнена, а это остановка со словами или поручением по приезде (там снова предлагали бы):
+    последний шаг цели едет всегда - это дорога обратно или последняя точка плана."""
     goal, step = chain_run.goal, chain.steps[k]
     met = goal is not None and chain_run.done >= goal.target
-    return met and bool(step.call.then or step.call.say) and k < len(chain.steps) - 1
+    if skips(chain_run, chain, k):
+        return kn.CHAIN_STEP_SKIPPED
+    return kn.GOAL_MET_STEP if met and (step.call.then or step.call.say) and k < len(chain.steps) - 1 else ""
+
+
+def skips(chain_run: "ChainRun", chain: "action_chain.Chain", k: int) -> bool:
+    """Просили ли пропустить место шага ``k`` (:func:`skip_by_words`) - вместе со всем, что робот делал бы там."""
+    return action_chain.place_of(chain, k) in chain_run.skipped
+
+
+def pass_step(engine: "TurnEngine", chain_run: "ChainRun", chain: "action_chain.Chain", k: int, status: str) -> None:
+    """Вереница едет мимо шага ``k`` (:func:`passes_by`): строка журнала, событие ``step`` и место в итогах ленты."""
+    step, turn = chain.steps[k], chain_run.turn
+    why = "просили пропустить" if status == kn.CHAIN_STEP_SKIPPED else f"цель маршрута выполнена ({goal_count(chain_run)})"
+    engine._log.info(f"{LOG_MARK} {why}: остановка {action_chain.step_label(step.call) or step.call.tool} - мимо "
+                     f"turn={turn.turn_id}")
+    chain_event(engine, turn, "step", n=k + 1, tool=step.call.tool, place=action_chain.step_label(step.call), status=status)
+    chain_run.passed += ((k, status),)
 
 
 def goal_result(chain_run: "ChainRun") -> str:
@@ -3153,15 +3204,40 @@ def goal_data(goal: Optional[Goal], done: Optional[int] = None) -> Dict[str, Any
     return {"goal": data}
 
 
-def goal_run(turn: _Turn, cmd: Command) -> "ChainRun":
+def goal_run(engine: "TurnEngine", turn: _Turn, cmd: Command, chain: "action_chain.Chain") -> "ChainRun":
     """Идущая вереница хода (:func:`start_chain`). У хода «куда ещё» (``_Turn.goal_from``, :func:`more_goal`) - с
     целью, счётом и местами вереницы, которую он продолжает (поле ``goal`` его команды не в счёт: цель уже идёт), и
-    та отмечена отдавшей цель (``ChainRun.handed``); у остальных - с целью команды."""
+    та отмечена отдавшей цель (``ChainRun.handed``); у правки маршрута - со счётом и местами прежнего
+    (:func:`amended_goal`); у остальных - с целью команды."""
     prev = turn.goal_from
+    if prev is not None:
+        prev.handed = True
+        return ChainRun(turn, goal=prev.goal, done=prev.done, visited=prev.visited, goal_round=prev.goal_round + 1,
+                        skipped=dropped_places(chain, prev.skipped))
+    prev = amended_goal(engine, turn, cmd, chain)
     if prev is None:
         return ChainRun(turn, goal=cmd.goal)
-    prev.handed = True
-    return ChainRun(turn, goal=prev.goal, done=prev.done, visited=prev.visited, goal_round=prev.goal_round + 1)
+    here = tuple(place for place in (prev.notes.place,) if place and place not in prev.visited)
+    return ChainRun(turn, goal=cmd.goal or prev.goal, done=prev.done + turn.goal_done, visited=prev.visited + here,
+                    goal_round=prev.goal_round, skipped=dropped_places(chain, (*prev.skipped, *prev.heading, *prev.ahead)))
+
+
+def dropped_places(chain: "action_chain.Chain", before: Sequence[str]) -> Tuple[str, ...]:
+    """Места прежнего маршрута ``before``, которых в новой веренице нет: их убрал человек, и ход «куда ещё» туда не
+    зовёт (сухой стенд 27.12.2026: «сто первую пропусти, там закрыто» - и робот приехал туда продавать)."""
+    kept = action_chain.places(chain.steps)
+    return tuple(place for place in dict.fromkeys(before) if place not in kept)
+
+
+def amended_goal(engine: "TurnEngine", turn: _Turn, cmd: Command,
+                 chain: "action_chain.Chain") -> Optional["ChainRun"]:
+    """Маршрут с целью, который правит команда хода («сто первую пропусти» посреди «продай три газеты»): счёт идёт
+    дальше. Сухой стенд 27.12.2026: газету купили, маршрут поправили - и в конце «Продано 0 из 3.» Цель кончена
+    (``None``), если на местах больше ничего не делают («хватит продавать, поезжай в холл») или цель названа другая."""
+    works = action_chain.places(chain.steps) and any(step.call.then or step.call.say for step in chain.steps)
+    return next((chain_run for chain_run in routes(engine)
+                 if works and chain_run.goal is not None and chain_run is not turn.chain
+                 and (cmd.goal is None or cmd.goal.kind == chain_run.goal.kind)), None)
 
 
 def visit(chain_run: "ChainRun", step: "action_chain.Step", arrived: bool, place: Optional[str] = None) -> None:
@@ -3206,11 +3282,11 @@ def goal_goes_on(engine: "TurnEngine", chain_run: "ChainRun", chain: "action_cha
 
 def more_note(chain_run: "ChainRun", chain: "action_chain.Chain", known: Optional[Sequence[str]] = None) -> str:
     """Реплика хода «куда ещё» - пометка кода ``knowledge.GOAL_MORE_NOTE``: цель, сколько сделано, где уже был, где
-    ещё не был (точки карты ``known`` без посещённых и без дороги обратно, :func:`fresh_places`) и куда обратно (имя
-    точки дороги обратно из плана, :func:`goal_turn_at`)."""
+    ещё не был (точки карты ``known`` без посещённых, без тех, что просили пропустить, и без дороги обратно,
+    :func:`fresh_places`) и куда обратно (имя точки дороги обратно из плана, :func:`goal_turn_at`)."""
     goal = chain_run.goal
     back = action_chain.step_label(chain.steps[-1].call) if goal_turn_at(chain) < len(chain.steps) else ""
-    fresh = fresh_places(known, chain_run.visited, back)
+    fresh = fresh_places(known, (*chain_run.visited, *chain_run.skipped), back)
     return kn.GOAL_MORE_NOTE.format(verb=kn.GOAL_VERBS[goal.kind], target=goal.target,
                                     item=f" ({goal.item})" if goal.item else "", done=chain_run.done,
                                     places=", ".join(chain_run.visited) or kn.GOAL_MORE_NOWHERE,
@@ -3272,13 +3348,12 @@ def hand_goal(engine: "TurnEngine", chain_run: "ChainRun", chain: "action_chain.
 
 
 def end_statuses(chain_run: "ChainRun", outcomes: Sequence["action_chain.StepOutcome"]) -> List[str]:
-    """Статусы шагов для события ``end`` в порядке плана: остановки, что вереница проехала мимо (цель выполнена,
-    ``ChainRun.met``), - ``knowledge.GOAL_MET_STEP`` на своих местах, а не выпадают: номера итогов в ленте мостика
-    не съезжают на следующий шаг (rob_box_project#6270, vector4 19.12.2026 09:41Z). Исходы шагов - в порядке плана
-    без проеханных мимо, пропущенные (``skipped``) в них есть."""
-    rest = iter([o.status for o in outcomes])
-    total = len(outcomes) + len(chain_run.met)
-    return [kn.GOAL_MET_STEP if k in chain_run.met else next(rest) for k in range(total)]
+    """Статусы шагов для события ``end`` в порядке плана: остановки, что вереница проехала мимо (``ChainRun.passed``:
+    цель выполнена - ``knowledge.GOAL_MET_STEP``, место просили пропустить - ``CHAIN_STEP_SKIPPED``), - на своих местах, а
+    не выпадают: номера итогов в ленте мостика не съезжают на следующий шаг (rob_box_project#6270, vector4 19.12.2026
+    09:41Z). Исходы шагов - в порядке плана без проеханных мимо, не начатые (``skipped``) в них есть."""
+    rest, passed = iter([o.status for o in outcomes]), dict(chain_run.passed)
+    return [passed[k] if k in passed else next(rest) for k in range(len(outcomes) + len(passed))]
 
 
 @dataclass(frozen=True)
@@ -3322,9 +3397,11 @@ class ChainRun:
     goal_round: int = 0
     #: Вереница отдала цель веренице хода «куда ещё» (:func:`goal_run`): сама кончается молча (:func:`hand_goal`).
     handed: bool = False
-    #: Номера шагов, что вереница проехала мимо - цель уже выполнена (:func:`passes_by`): в исходы шагов они не входят,
-    #: а в ``statuses`` события ``end`` встают на свои места (:func:`end_statuses`).
-    met: Tuple[int, ...] = ()
+    #: Места, что человек просил пропустить (:func:`skip_by_words`) или убрал правкой маршрута (:func:`goal_run`).
+    skipped: Tuple[str, ...] = ()
+    #: Шаги, что вереница проехала мимо, и почему - ``(номер, статус)`` (:func:`passes_by`): в исходы шагов они не
+    #: входят, а в ``statuses`` события ``end`` встают на свои места (:func:`end_statuses`).
+    passed: Tuple[Tuple[int, str], ...] = ()
     #: Остановка, на которой вереница стоит, и слова людей там, которых нет в записной книжке маршрута
     #: (:func:`keep_words`): при отъезде их записывает код (:func:`note_stop`). В дороге - пустая.
     notes: stop_notes.StopNotes = stop_notes.StopNotes()
@@ -3386,10 +3463,33 @@ def cut_chains(engine: "TurnEngine", why: str, everything: bool = False) -> int:
     return cut
 
 
+def routes(engine: "TurnEngine") -> List[ChainRun]:
+    """Вереницы, что ещё идут: не погашены."""
+    return [chain_run for chain_run in tuple(engine.chains.values()) if not _halted(engine, chain_run)]
+
+
 def route_waits(engine: "TurnEngine") -> bool:
     """Стоит ли робот на остановке маршрута, с которой поедет дальше: слова человека там останавливают его так же, как
     в пути («дальше не надо», :func:`stop_route`), и «поеду дальше» - правда."""
-    return any(chain_run.ahead and not _halted(engine, chain_run) for chain_run in tuple(engine.chains.values()))
+    return any(chain_run.ahead for chain_run in routes(engine))
+
+
+def amends_route(engine: "TurnEngine", turn: _Turn) -> bool:
+    """Может ли ход править маршрут новой поездкой: реплика с обращением - да, ответ на остановке без имени робота - когда
+    маршруту есть куда ехать, а в словах правка или глагол движения («давайте сначала в холл»). Место, что просили
+    пропустить, уже убрал код (:func:`skip_by_words`) - править больше нечего."""
+    if turn.skipped or turn.source not in kn.STOP_SOURCES:
+        return not turn.skipped
+    return (turn.source == kn.STOP_REPLY_SOURCE and route_waits(engine)
+            and kn.TRIP_OFFER_TOOL in asked_trip_tools(turn.text, moving=True))
+
+
+def trip_places(engine: "TurnEngine", turn: _Turn) -> Optional[Tuple[str, ...]]:
+    """Куда ход может поехать (``Form.waypoints``): точки карты, а ответ на остановке без имени робота - только места,
+    что у маршрута впереди: фраза могла быть и не роботу, новое место называют, позвав его."""
+    if turn.source != kn.STOP_REPLY_SOURCE:
+        return known_waypoints(engine._ports)
+    return tuple(place for chain_run in routes(engine) for place in chain_run.ahead)
 
 
 def stop_route(engine: "TurnEngine", turn: _Turn, actions: Sequence[ToolCall], ref: Optional[str]) -> None:
@@ -3409,11 +3509,13 @@ def drop_routes(engine: "TurnEngine", turn: _Turn) -> None:
     """Человек послал робота в другое место: маршрут, что стоит на остановке, дальше не едет, иначе через минуту он увёз
     бы робота от новой цели (сухой стенд 27.12.2026: «поезжай лучше в холл» - поехал и на полпути повернул к прежней
     точке). Итога у него нет: о том, куда робот едет, говорит новая поездка. Маршрут самого хода (``_Turn.chain``) -
-    не прежний."""
-    for chain_run in tuple(engine.chains.values()):
-        if chain_run is turn.chain or not chain_run.moves or _halted(engine, chain_run):
+    не прежний. Хода продолжения просьбы у нового маршрута нет (:func:`request_goes_on`): маршрут правит человек, а
+    модель в таком ходе ехала туда, что он пропустил, или в место, о котором не просил (сухой стенд 27.12.2026)."""
+    for chain_run in routes(engine):
+        if chain_run is turn.chain or not chain_run.moves:
             continue
         hush_route(engine, chain_run, "робот едет по новому слову")
+        turn.request_round = kn.REQUEST_ROUNDS_MAX
 
 
 def hush_route(engine: "TurnEngine", chain_run: ChainRun, why: str) -> None:
@@ -3423,10 +3525,17 @@ def hush_route(engine: "TurnEngine", chain_run: ChainRun, why: str) -> None:
 
 
 def keep_promise(engine: "TurnEngine", chain_run: ChainRun, turn: _Turn) -> None:
-    """На остановке робот сказал «Понял, не поеду.», а стоп маршрута не позвал (``route_words.says_it_stays``): слово
-    держит код - дальше вереница не едет."""
-    said = [engine.log.speech(ref) for ref in turn.said]
-    if chain_run.ahead and not _halted(engine, chain_run) and any(said_it and says_it_stays(said_it[1]) for said_it in said):
+    """Слово робота о маршруте держит код. На остановке он сказал «Понял, не поеду.», а стопа не позвал
+    (``route_words.says_it_stays``) - дальше вереница не едет; сказал «сто первую пропускаю», а команды не прислал
+    (``route_words.says_it_skips``) - не едет туда. Место уже убрано по словам человека (:func:`skip_by_words`) -
+    обещание о нём и было."""
+    if not chain_run.ahead or turn.skipped or _halted(engine, chain_run):
+        return
+    said = " ".join(told[1] for told in map(engine.log.speech, turn.said) if told)
+    left = says_it_skips(said, chain_run.ahead)
+    if left:
+        skip_place(engine, turn, chain_run, left[0], "робот обещал пропустить")
+    elif chain_run.notes.place and says_it_stays(said):
         hush_route(engine, chain_run, "робот обещал остаться")
 
 
@@ -3438,12 +3547,18 @@ def note_trip(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionResult]
 
 
 def route_note(engine: "TurnEngine", turn: _Turn) -> str:
-    """Пометка кода к словам человека, пока идёт маршрут (``knowledge.ROUTE_AHEAD_NOTE``): куда робот поедет дальше сам.
-    Маршрута нет или ехать больше некуда - ``""``; ходу самого маршрута (``_Turn.chain``) о нём говорит правило."""
-    places = [place for chain_run in tuple(engine.chains.values()) if turn.chain is None and not _halted(engine, chain_run)
-              for place in (*chain_run.heading, *chain_run.ahead)]
-    amend = "" if turn.source in kn.STOP_SOURCES else kn.ROUTE_AMEND_NOTE
-    return " " + kn.ROUTE_AHEAD_NOTE.format(places=", ".join(places), amend=amend) if places else ""
+    """Пометка кода к словам человека, пока идёт маршрут (``knowledge.ROUTE_AHEAD_NOTE``): где робот стоит и куда поедет
+    дальше сам; место, что просили пропустить, уже убрано (:func:`skip_by_words`). Маршрута нет или ехать больше
+    некуда - ``""``; ходу самого маршрута (``_Turn.chain``) о нём говорит правило."""
+    going = routes(engine) if turn.chain is None else []
+    places = [place for chain_run in going for place in (*chain_run.heading, *chain_run.ahead)]
+    skipped = kn.ROUTE_SKIPPED_NOTE.format(places=", ".join(turn.skipped)) if turn.skipped else ""
+    if not places:
+        return skipped
+    here = "".join(kn.ROUTE_HERE_NOTE.format(place=chain_run.notes.place) for chain_run in going if chain_run.notes.place)
+    amend = kn.ROUTE_AMEND_HERE_NOTE if turn.source in kn.STOP_SOURCES else kn.ROUTE_AMEND_NOTE
+    return skipped + " " + kn.ROUTE_AHEAD_NOTE.format(here=here, places=", ".join(places),
+                                                      amend=amend if amends_route(engine, turn) else "")
 
 
 def _outdated(turn: _Turn, now: int) -> bool:
@@ -3484,14 +3599,13 @@ async def run_chain(engine: "TurnEngine", chain_run: ChainRun, chain: action_cha
             timed_out = timed_out or overdue
             outcomes.append(action_chain.StepOutcome(step, kn.CHAIN_STEP_SKIPPED))
             continue
-        if passes_by(chain_run, chain, k):
-            engine._log.info(f"{LOG_MARK} цель маршрута выполнена ({goal_count(chain_run)}): остановка "
-                             f"{action_chain.step_label(step.call) or step.call.tool} - мимо turn={turn.turn_id}")
-            chain_event(engine, turn, "step", n=k + 1, tool=step.call.tool,
-                        place=action_chain.step_label(step.call), status=kn.GOAL_MET_STEP)
-            chain_run.met += (k,)
+        past = passes_by(chain_run, chain, k)
+        if not past:
+            outcome = await chain_step(engine, chain_run, chain, k, snap)
+            past = kn.CHAIN_STEP_SKIPPED if skips(chain_run, chain, k) else ""  # место сняли, пока робот туда ехал
+        if past:
+            pass_step(engine, chain_run, chain, k, past)
             continue
-        outcome = await chain_step(engine, chain_run, chain, k, snap)
         outcomes.append(outcome)
         gone = outcome.status not in ("done", "pending") and kn.CHAIN_CLASSES[step.cls].stops_rest
     if more_at == len(chain.steps) and await more_goal(engine, chain_run, chain, outcomes, None):
@@ -3509,9 +3623,12 @@ async def chain_step(engine: "TurnEngine", chain_run: ChainRun, chain: action_ch
     записную книжку маршрута (:func:`note_stop`); место, где робот что-то делал, - в места вереницы
     (:func:`visit`); событие ``step``."""
     turn, step = chain_run.turn, chain.steps[k]
-    chain_run.step, chain_run.heading, chain_run.ahead = k, action_chain.places((step,)), action_chain.places(chain.steps[k + 1:])
+    chain_run.step, chain_run.heading = k, action_chain.places((step,))
+    chain_run.ahead = tuple(place for place in action_chain.places(chain.steps[k + 1:]) if place not in chain_run.skipped)
     outcome = await _run_step(engine, chain_run, chain, step, replace(snap, epoch=turn.epoch), f"{turn.turn_id}/c{k}")
     chain_run.step, chain_run.heading = None, ()
+    if skips(chain_run, chain, k):
+        return outcome
     cut = _halted(engine, chain_run)
     arrived = outcome.status == "done" and not cut
     chain_run.quiet |= outcome.preempted
@@ -3682,12 +3799,12 @@ async def speech_out(engine: "TurnEngine", halted: Callable[[], bool], speech_id
     return waited, sounded
 
 
-def stop_tools(turn: _Turn, offered: Sequence[Any], snap: SessionSnapshot) -> Sequence[Any]:
+def stop_tools(turn: _Turn, offered: Sequence[Any], snap: SessionSnapshot, amend: bool = False) -> Sequence[Any]:
     """Срез тулов хода: у ходов на остановке маршрута (``knowledge.STOP_SOURCES``: по приезде и ответ человеку
-    там) - ``tools_view.stop_slice`` поверх обычного среза, у остальных - как есть."""
+    там) - ``tools_view.stop_slice`` поверх обычного среза (``amend`` - :func:`amends_route`), у остальных - как есть."""
     if turn.source not in kn.STOP_SOURCES:
         return offered
-    return stop_slice(offered, snap, snap.agent, reply=turn.source == kn.STOP_REPLY_SOURCE)
+    return stop_slice(offered, snap, snap.agent, reply=turn.source == kn.STOP_REPLY_SOURCE, amend=amend)
 
 
 #: Владелец памяти ходов на остановке маршрута - записная книжка робота (``knowledge.ROUTE_NOTES_PERSON``).
@@ -3888,7 +4005,7 @@ async def heard_by_chains(engine: "TurnEngine", turn: _Turn, work: Awaitable[Non
             count_goal(engine, chain_run, turn)  # «давайте две» на остановке - +2 к цели (#6270)
             if chain_run in at_stop:
                 keep_words(engine, chain_run, turn)
-                keep_promise(engine, chain_run, turn)
+            keep_promise(engine, chain_run, turn)
 
 
 def stop_speech_over(state: str, waited_s: float, sounded_s: float, chars: int) -> bool:

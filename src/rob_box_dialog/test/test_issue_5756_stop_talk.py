@@ -58,9 +58,11 @@ def route(*names):
     return Answer(parse({"actions": [trip(name, BRIEF) for name in names]}), "stub")
 
 
-def note(text, ahead="кабинет 102"):
-    """Последняя строка запроса хода-ответа: пометка кода, слова человека и куда маршрут поедет дальше (``ahead``)."""
-    return f"{kn.STOP_REPLY_NOTE.format(text=text)} {kn.ROUTE_AHEAD_NOTE.format(places=ahead, amend='')}"
+def note(text, ahead="кабинет 102", amend=""):
+    """Последняя строка запроса хода-ответа: пометка кода, слова человека, где робот и куда маршрут поедет дальше
+    (``ahead``); ``amend`` - чем этот ход может маршрут править."""
+    here = kn.ROUTE_HERE_NOTE.format(place="кабинет 101")
+    return f"{kn.STOP_REPLY_NOTE.format(text=text)} {kn.ROUTE_AHEAD_NOTE.format(here=here, places=ahead, amend=amend)}"
 
 
 def frame_of(engine):
@@ -244,17 +246,17 @@ def test_reply_turn_sees_the_camera_and_cannot_drive_and_the_history_keeps_plain
         ports = Ports([route("кабинет 101", "кабинет 102"), words(PITCH), words(PRICE), words(PITCH)])
         engine = await arrived(ports)
         set_windows(monkeypatch, 0.0, 0.0)
-        await engine.run(hear(engine, "Поезжай отсюда в деканат и возвращайся"))
+        await engine.run(hear(engine, "А сами вы откуда будете"))
         await settled(engine)
         return ports
 
     ports = asyncio.run(main())
     messages, tools = ports.asked[2]
-    assert messages[-1]["content"].endswith(note("Поезжай отсюда в деканат и возвращайся"))
+    assert messages[-1]["content"].endswith(note("А сами вы откуда будете"))
     wheels = set(kn.MOTION_TOOLS) - set(kn.STOP_MOTION_TOOLS)  # подъезд к человеку - свой (rob_box_project#6035)
     assert LOOK in tools and SPEAK in tools and not set(tools) & wheels, "дальше везёт маршрут"
     later = [(m["role"], m["content"]) for m in ports.asked[3][0][1:-1]]
-    [kept] = [content for role, content in later if role == "user" and content.endswith("в деканат и возвращайся")]
+    [kept] = [content for role, content in later if role == "user" and content.endswith("вы откуда будете")]
     assert kn.STOP_REPLY_NOTE.split("{")[0].strip() not in kept, "в окне - слова человека, без пометки кода"
     assert ("assistant", PRICE) in later
 
@@ -695,8 +697,9 @@ def test_silence_is_a_valid_reply_at_a_stop(monkeypatch):
 
 
 def test_trip_from_a_reply_at_a_stop_is_refused(monkeypatch):
+    """Последняя остановка: везти некуда, тула поездки в ходе нет, а новое место без имени робота не называют."""
     verdict = reply_verdict(Answer(parse({"actions": [trip("деканат")]}), "stub"), monkeypatch, "Езжай в деканат")
-    assert verdict == ["tool_not_available"]
+    assert verdict == ["tool_not_available", kn.VIOLATION_OFF_ROUTE]
 
 
 def test_say_in_a_reply_asks_for_words_as_in_any_turn(monkeypatch):

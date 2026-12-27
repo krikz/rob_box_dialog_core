@@ -439,6 +439,12 @@ def places(steps: Sequence[Step]) -> Tuple[str, ...]:
                  if step.call.tool in kn.LATE_SPOKEN_TOOLS)
 
 
+def place_of(chain: Chain, k: int) -> str:
+    """Место, к которому относится шаг ``k``: его поездка или ближайшая перед ним - разворот и слова на точке пропускают
+    вместе с ней. До первой поездки - ``""``."""
+    return "".join(places(chain.steps[:k + 1])[-1:])
+
+
 def step_way(chain: Chain, k: int, left: Optional[float]) -> Optional[int]:
     """Остаток пути шага, каким его назовут (:func:`rough_meters`); навигация молчит или одного пути до места у шага
     нет - ``None``."""
@@ -477,6 +483,7 @@ __all__ = [
     "mixed",
     "over_limit",
     "past_term",
+    "place_of",
     "places",
     "plan",
     "plan_claims",

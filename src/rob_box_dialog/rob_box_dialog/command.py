@@ -271,7 +271,8 @@ class Form:
     trip_offer: bool = False
     #: Имена точек активной карты (порт хода ``waypoints``: тема ``/navigation/waypoints``, rob_box_project#6159):
     #: поездка к точке не из них - нарушение ``VIOLATION_UNKNOWN_WAYPOINT`` (:func:`_check_waypoints`). ``None`` -
-    #: реестр неизвестен (вне хода, хост без темы, карты нет): точки не сверяются. Не в ``FORM_FIELDS``.
+    #: реестр неизвестен (вне хода, хост без темы, карты нет): точки не сверяются. В ответе на остановке без имени
+    #: робота - места, что у маршрута впереди (``turn.trip_places``). Не в ``FORM_FIELDS``.
     waypoints: Optional[Tuple[str, ...]] = None
     #: Имена и клички знакомых лиц (порт хода ``people``: тема ``/perception/people/names``, rob_box_project#6159):
     #: поиск или подъезд по имени не из них - нарушение ``VIOLATION_UNKNOWN_PERSON`` (:func:`_check_people`). ``None`` -
@@ -1583,10 +1584,11 @@ def _check_stop_trip(cmd: Command, form: Form) -> None:
     rob_box_project#6035) - единственное действие команды, без речи рядом, слов и поручения после него. Вереница из
     хода остановки живёт после его закрытия: маршрут поехал бы к следующей точке, пока робот подъезжает, - вторая цель
     Nav2 вытеснила бы первую. Слова человеку - следующим ответом, когда исход подъезда вернётся модели (``stop_move``).
-    Иначе - нарушение ``VIOLATION_STOP_TRIP``."""
+    Иначе - нарушение ``VIOLATION_STOP_TRIP``. Поездка к точке - не подъезд, а правка маршрута: новая вереница заменяет
+    прежнюю (``turn.amends_route``)."""
     if not form.on_route:
         return
-    moves = [i for i, call in enumerate(cmd.actions) if call.tool in kn.CHAIN_TRIP_TOOLS]
+    moves = [i for i, call in enumerate(cmd.actions) if call.tool in kn.STOP_MOTION_TOOLS]
     if moves and (len(cmd.actions) > 1 or cmd.speech or any(call.say or call.then for call in cmd.actions)):
         raise _Bad(kn.VIOLATION_STOP_TRIP, f"actions[{moves[0]}]")
 
@@ -1612,7 +1614,8 @@ def _check_waypoints(cmd: Command, form: Form) -> None:
     точками реестра в перечне (rob_box_project#6159, стенд HIL 18.12.2026 00:22Z: «кабинет начальника»). Падежи и
     порядок слов - как у тула (``waypoint_names.resolve``: «в столовую» - «столовая»); две подошедшие точки - тоже
     нарушение, тул бы отказал. Точка, которую та же команда сохраняет раньше (``save_waypoint``), известна. Реестр
-    неизвестен - не сверяет."""
+    неизвестен - не сверяет. В ответе на остановке без имени робота (``Form.on_route``) перечень - места маршрута, а
+    нарушение - ``VIOLATION_OFF_ROUTE``."""
     if form.waypoints is None:
         return
     known = list(form.waypoints)
@@ -1620,7 +1623,8 @@ def _check_waypoints(cmd: Command, form: Form) -> None:
         if call.tool == kn.WAYPOINT_SAVE_TOOL:
             known.append(str(call.args.get(kn.WAYPOINT_SAVE_ARG) or ""))
         elif call.tool == kn.TRIP_OFFER_TOOL and not _known(call.args.get(kn.WAYPOINT_ARG), known):
-            raise _Bad(kn.VIOLATION_UNKNOWN_WAYPOINT, f"actions[{i}].args.{kn.WAYPOINT_ARG}", tuple(form.waypoints))
+            reason = kn.VIOLATION_OFF_ROUTE if form.on_route else kn.VIOLATION_UNKNOWN_WAYPOINT
+            raise _Bad(reason, f"actions[{i}].args.{kn.WAYPOINT_ARG}", tuple(form.waypoints))
 
 
 def _check_people(cmd: Command, form: Form) -> None:
@@ -2042,6 +2046,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_STOP_TRIP: kn.STOP_TRIP_HINT,
     kn.VIOLATION_APPROACH_AWAY: kn.APPROACH_AWAY_HINT,
     kn.VIOLATION_UNKNOWN_WAYPOINT: kn.UNKNOWN_WAYPOINT_HINT,
+    kn.VIOLATION_OFF_ROUTE: kn.OFF_ROUTE_HINT,
     kn.VIOLATION_UNKNOWN_PERSON: kn.UNKNOWN_PERSON_HINT,
     kn.VIOLATION_SOUND_ANSWER: "на вопрос звук не отвечает",
     kn.VIOLATION_REPLY_UNSAID: f"человек на остановке ответил тебе и ждёт слов, а {kn.MEMORY_SAVE_TOOL} не слышно:"

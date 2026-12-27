@@ -18,10 +18,9 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.address import STOP_REPLY, VOICE, Addressed
 from rob_box_dialog.command import ToolCall, parse
-from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.route_words import says_it_stays, told_not_to_go
 from rob_box_dialog.turn import Answer, route_waits, settle
-from stop_stand import TRIP, Ports, engine_for, trip, until, words  # noqa: E402 — стенд рядом
+from stop_stand import TRIP, Road, engine_for, trip, until, words  # noqa: E402 — стенд рядом
 
 BRIEF = "Предложи печенье тем, кто в кабинете."
 PITCH = "Здравствуйте! Печенье к чаю не желаете?"
@@ -36,44 +35,6 @@ def route(*names, brief=None):
 
 def stop():
     return Answer(parse({"actions": [{"tool": kn.STOP_TOOL}]}), "stub")
-
-
-class Road(Ports):
-    """Поездка идёт, пока её не отпустят (``arrive``) или не снимет стоп: тогда она отвечает раньше самого стопа, как
-    Nav2. ``halt`` - исход тула стопа."""
-
-    def __init__(self, answers, halt=("done", None), **kwargs):
-        super().__init__(answers, **kwargs)
-        self.halt, self.going = halt, None
-
-    def trips_in_flight(self):
-        return () if self.going is None else (type("Trip", (), {"tool": TRIP, "args": {"waypoint": "в пути"}})(),)
-
-    async def execute(self, actions, snapshot, turn_id):
-        [call] = actions if len(actions) == 1 else [None]
-        if call is not None and call.tool == TRIP:
-            self.log.append(("go", call.args["waypoint"]))
-            mine = self.going = asyncio.get_running_loop().create_future()
-            status, reason = await mine
-            self.going = None if self.going is mine else self.going  # вытеснили - едет уже другая
-            return [self.result(call, snapshot, turn_id, status, reason, {**call.args, kn.NAV_TARGET_FIELD: call.args["waypoint"]})]
-        if call is not None and call.tool == kn.STOP_TOOL:
-            self.log.append(("halt", ""))
-            moving = self.going is not None
-            if moving and self.halt[0] == "done":
-                self.going.set_result(("rejected", kn.NAV_CANCELED))
-                await asyncio.sleep(0.02)
-            outcome = kn.STOP_CONFIRMED if moving else kn.STOP_IDLE
-            return [self.result(call, snapshot, turn_id, *self.halt, {kn.NAV_OUTCOME_FIELD: outcome})]
-        return await super().execute(actions, snapshot, turn_id)
-
-    @staticmethod
-    def result(call, snapshot, turn_id, status, reason, data):
-        return ActionResult(f"{turn_id}/0", snapshot.epoch, snapshot.agent, call.tool, kn.TOOL_CLASSES[call.tool], status,
-                            reason, data)
-
-    def arrive(self):
-        self.going.set_result(("done", None))
 
 
 def said(ports):
@@ -242,7 +203,7 @@ def test_model_knows_where_the_robot_goes_by_itself(quick):
 
     _, arrival, ahead, after = asyncio.run(main())
     assert ahead == "Робот, а дальше ты куда? " + kn.ROUTE_AHEAD_NOTE.format(
-        places="кабинет 102, холл", amend=kn.ROUTE_AMEND_NOTE)
+        here=kn.ROUTE_HERE_NOTE.format(place="кабинет 101"), places="кабинет 102, холл", amend=kn.ROUTE_AMEND_NOTE)
     assert after == "Робот, который час?" and arrival == kn.STOP_NOTE.format(place="кабинет 101", brief=BRIEF)
 
 
@@ -267,34 +228,36 @@ def test_new_trip_at_a_stop_ends_the_old_route(quick):
 
 
 def test_route_is_amended_by_a_new_command_with_all_the_places():
-    """«Сто второй пропусти» в пути: модель видит все места маршрута с нынешним и присылает их заново, без пропущенного;
+    """«Сначала в холл, а потом остальное» в пути: модель видит все места маршрута с нынешним и присылает их заново;
     вопроса «Поехать: …?» нет, хотя глагола езды в просьбе тоже нет."""
     async def main():
-        ports = Road([route("кабинет 101", "кабинет 102", "холл"), route("кабинет 101", "холл")])
+        ports = Road([route("кабинет 101", "кабинет 102", "холл"), route("холл", "кабинет 101", "кабинет 102")])
         engine = await on_the_way(ports)
         old = ports.going
-        await engine.run(Addressed("Робот, кабинет сто два пропусти", VOICE))
+        await engine.run(Addressed("Робот, давай сначала в холл, а потом остальное", VOICE))
         assert await until(lambda: len(gone(ports)) == 2)
         old.set_result(("rejected", kn.NAV_PREEMPTED))
-        ports.arrive()
-        assert await until(lambda: len(gone(ports)) == 3)
+        for count in (3, 4):
+            ports.arrive()
+            assert await until(lambda: len(gone(ports)) == count)
         ports.arrive()
         await asyncio.wait_for(settle(engine), 2.0)
         return ports
 
     ports = asyncio.run(main())
     asked = ports.asked[1][0][-1]["content"].splitlines()[-1]
-    assert asked.endswith(kn.ROUTE_AHEAD_NOTE.format(places="кабинет 101, кабинет 102, холл", amend=kn.ROUTE_AMEND_NOTE))
-    assert gone(ports) == ["кабинет 101", "кабинет 101", "холл"]
-    assert said(ports) == [PLAN, PLAN, "Готово. Доехал: кабинет 101, холл."]
+    assert asked.endswith(kn.ROUTE_AHEAD_NOTE.format(here="", places="кабинет 101, кабинет 102, холл",
+                                                     amend=kn.ROUTE_AMEND_NOTE))
+    assert gone(ports) == ["кабинет 101", "холл", "кабинет 101", "кабинет 102"]
+    assert said(ports) == [PLAN, PLAN, "Готово. Доехал: холл, кабинет 101, кабинет 102."]
 
 
 def test_amend_at_a_stop_drives_without_a_question(quick):
     async def main():
-        rest = Answer(parse({"speech": "Сто второй пропускаю.", "actions": [trip("холл")]}), "stub")
+        rest = Answer(parse({"speech": "Сразу в холл.", "actions": [trip("холл")]}), "stub")
         ports = Road([route("кабинет 101", "кабинет 102", "холл", brief=BRIEF), words(PITCH), rest])
         engine = await at_the_stop(ports)
-        turn = asyncio.ensure_future(engine.run(Addressed("Робот, кабинет сто два пропусти, там закрыто", VOICE)))
+        turn = asyncio.ensure_future(engine.run(Addressed("Робот, давай лучше холл, а остальное не надо", VOICE)))
         assert await until(lambda: gone(ports)[-1] == "холл")
         ports.arrive()
         await turn
