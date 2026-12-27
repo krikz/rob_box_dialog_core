@@ -801,7 +801,7 @@ def test_3995_invalid_command_with_only_animation_salvaged_still_speaks():
     assert ports.said == [(phrases.text(kn.INVALID_COMMAND_PHRASE), None, None)]
     sound = ToolCall("play_sound", {"sound": "robot_alert"})
     quiet = Ports(answers=[Answer(Invalid("bad_enum", "emotion=joy", salvage=(sound,)), "deepseek", calls=2)])
-    _run(_engine(quiet), "какой сегодня день")
+    _run(_engine(quiet), "какой сегодня праздник")
     assert quiet.executed == [[("play_sound", {"sound": "robot_alert"})]] and quiet.said == []
 
 
@@ -810,7 +810,7 @@ def test_query_data_goes_back_to_llm_once_then_answer():
                    follow=lambda data: ({"role": "tool", "content": data},))
     second = Answer(Command(speech="Сейчас пять часов."), "deepseek")
     ports = Ports(answers=[first, second], outcomes={"get_current_time": ("done", {"time": "17:00"})})
-    agg = _run(_engine(ports), "который час")
+    agg = _run(_engine(ports), "который час в токио")
     follow = ports.asked[1][0][-1]
     assert follow["role"] == "tool" and json.loads(follow["content"])["query_results"][0]["data"] == {"time": "17:00"}
     assert ports.said == [("Сейчас пять часов.", None, "neutral")] and agg.llm_calls == 2
@@ -822,7 +822,7 @@ def test_query_beyond_limit_is_not_run_and_code_speaks_instead_of_silence():
     qs = [Command(actions=(ToolCall("memory_search", {"query": f"час {n}"}),))
           for n in range(kn.LLM_QUERY_ITERATIONS_MAX + 1)]
     ports = Ports(answers=[Answer(q, "deepseek") for q in qs])
-    agg = _run(_engine(ports), "который час")
+    agg = _run(_engine(ports), "который час в токио")
     assert len(ports.asked) == kn.LLM_QUERY_ITERATIONS_MAX + 1
     assert len(ports.executed) == kn.LLM_QUERY_ITERATIONS_MAX
     assert (agg.stage, agg.status) == ("done", "done")
@@ -1179,7 +1179,7 @@ def test_invalid_after_query_is_not_silent_code_says_a_phrase_from_the_data():
 def test_invalid_after_query_of_a_tool_without_phrase_says_generic_phrase():
     q = Command(actions=(ToolCall("get_current_time", {}),))
     ports = Ports(answers=[Answer(q, "deepseek"), Answer(Invalid(kn.VIOLATION_SPEECH_TOO_LONG, "speech"), "deepseek")])
-    agg = _run(_engine(ports), "который час")
+    agg = _run(_engine(ports), "который час в токио")
     assert [t for t, _, _ in ports.said] == [phrases.text(kn.QUERY_FALLBACK_GENERIC)] and agg.status == "done"
 
 
