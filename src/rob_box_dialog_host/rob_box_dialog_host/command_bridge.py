@@ -10,6 +10,9 @@
   напоминание в конце последнего сообщения, :func:`_with_tail`) | ``json_mode`` /
   ``structured_output`` | ``json_in_text``; запрос строит ``speech_channel.FieldChannel`` (решение О4: речь — поле
   ``speech``), тула ``speak_text`` модель в этом режиме не видит — слот речи один;
+* **одни слова вместо команды** (:func:`said_plainly`) — это её ``speech``: DeepSeek в подписке MiniMax обязательный тул
+  не исполняет, и половина его ответов — готовая реплика без вызова. Судит её тот же валидатор: обещала и не сделала —
+  повтор;
 * **ответ разбирает один парсер** ``rob_box_dialog.command.parse``; что из команды получает ход — :func:`for_turn`
   (голая реплика — одной речью, ``passed`` — одним исходом);
 * **невалидная команда** (разбор + ``command.validate`` по срезу тулов запроса) возвращается модели в том же запросе:
@@ -40,6 +43,7 @@ from types import SimpleNamespace
 from typing import (Any, AsyncIterator, Awaitable, Callable, Collection, Iterable, List, Mapping, Optional, Sequence,
                     Tuple)
 
+from rob_box_core.tool_call_markup import is_tool_call_markup
 from rob_box_dialog import action_chain
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
@@ -148,7 +152,8 @@ def _tool_name(tool: Mapping[str, Any]) -> str:
 
 def reply_command(content: str, calls: Iterable[ToolCall]) -> Result:
     """Команда из ответа провайдера: вызов ``command`` (+ свои тулы как действия), иначе JSON в тексте (+ свои тулы),
-    иначе одни свои тулы — команда из действий. Ничего из этого — :class:`Invalid` от парсера."""
+    иначе одни свои тулы — команда из действий, иначе одни слова — её речь (:func:`said_plainly`). Ничего из этого —
+    :class:`Invalid` от парсера."""
     native = [{"name": c.name, "arguments": dict(c.arguments)} for c in calls]
     if any(c["name"] == kn.COMMAND_TOOL for c in native):
         return parse(native)
@@ -156,9 +161,19 @@ def reply_command(content: str, calls: Iterable[ToolCall]) -> Result:
     from_text = parse(content or "")
     if isinstance(from_text, Command):
         return replace(from_text, actions=from_text.actions + extras)
-    if extras and from_text.reason == "no_command":
+    if from_text.reason != "no_command":
+        return from_text
+    if extras:
         return Command(actions=extras)
-    return from_text
+    return Command(speech=content.strip()) if said_plainly(content) else from_text
+
+
+def said_plainly(content: str) -> bool:
+    """Ответ модели — одни слова человеку, без команды вокруг. Не слова: обрывок JSON и напечатанный вызов тула. Там, где
+    можно промолчать (``Form.passed``: подхват, остановка маршрута), слова без команды бывают и мыслями вслух — их
+    просят повторить командой."""
+    return bool(content and content.strip()) and not current_form().passed and not (
+        "{" in content or is_tool_call_markup(content))
 
 
 def judge(response: LLMResponse, available: Iterable[str], busy: Busy = Busy(), agent: str = kn.AGENTS[0],
@@ -525,5 +540,5 @@ def wrapper_for(log: Log = _no_log, busy: Callable[[], Busy] = Busy,
 __all__ = [
     "CALL_ID_PREFIX", "COMMAND_LOG_MARK", "COMPACT_LOG_MARK", "CommandModeLLM", "CommandResponse", "EMPTY",
     "for_turn", "judge", "log_line", "mode_note", "model_call", "query_done", "reply_command", "retry_messages",
-    "trip_offer", "unasked_trips", "verdict", "wrapper_for",
+    "said_plainly", "trip_offer", "unasked_trips", "verdict", "wrapper_for",
 ]

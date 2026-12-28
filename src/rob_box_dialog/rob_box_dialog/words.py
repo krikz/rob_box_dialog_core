@@ -53,6 +53,7 @@ from rob_box_dialog.knowledge import (
     NAME_CASE_SURE_TAILS,
     NAME_CASE_TAILS,
     OFFER_WORDS,
+    PROMISE_OFFER_WORDS,
     QUESTION_LEADS,
     REACH_END_OR_NEXT,
     REACH_NEXT,
@@ -428,26 +429,28 @@ def _promises(tokens: Sequence[str], promise: MusicPromise) -> bool:
 def music_promises(text: str) -> Tuple[str, ...]:
     """Виды обещаний действия с музыкой в речи робота (ключи ``knowledge.MUSIC_PROMISES``: ``volume``, ``whisper``,
     ``stop``, ``start``, ``switch``) - по словам, не по подстроке: «сделаю потише», «включу музыку», «выключу трек». Прошедшее («музыку
-    выключил»), инфинитив и вопрос («включить музыку?») не обещание. Решает код по словам фразы (ADR-0148): есть ли
-    тул, что обещание исполняет, судит валидатор команды (``command._check_music_promise``)."""
-    tokens = name_tokens(text)
+    выключил»), инфинитив, вопрос («включить музыку?») и предложение («скажи — и включу музыку»,
+    ``knowledge.PROMISE_OFFER_WORDS``) не обещание. Решает код по словам фразы (ADR-0148): есть ли тул, что обещание
+    исполняет, судит валидатор команды (``command._check_music_promise``)."""
+    tokens = name_tokens(_without_offers(text, PROMISE_OFFER_WORDS))
     return tuple(kind for kind, promise in MUSIC_PROMISES.items() if _promises(tokens, promise))
 
 
 def voice_promises(text: str) -> Tuple[str, ...]:
     """Виды обещаний сменить собственную речь в речи робота (ключи ``knowledge.VOICE_PROMISES``: ``speed``, ``pitch``,
     ``voice``) - по словам, как :func:`music_promises`: «заговорю помедленнее», «переключусь на голос Алёны». Настоящее
-    время («говорю медленнее») и «скажу голосом Алёны» не обещание. Тул, что обещание исполняет, судит валидатор команды
-    (``command._check_voice_promise``)."""
-    tokens = name_tokens(text)
+    время («говорю медленнее»), «скажу голосом Алёны» и предложение не обещание. Тул, что обещание исполняет, судит
+    валидатор команды (``command._check_voice_promise``)."""
+    tokens = name_tokens(_without_offers(text, PROMISE_OFFER_WORDS))
     return tuple(kind for kind, promise in VOICE_PROMISES.items() if _promises(tokens, promise))
 
 
 def search_promises(text: str) -> Tuple[str, ...]:
     """Виды обещаний поискать в речи робота (ключи ``knowledge.SEARCH_PROMISES``: ``search``, ``again``) - по словам,
     как :func:`music_promises`: «поищу ещё раз», «посмотрю в интернете», «найду ещё раз». Прошедшее («поискал»,
-    «нашёл») не обещание. Тул поиска судит валидатор команды (``command._check_search_promise``)."""
-    tokens = name_tokens(text)
+    «нашёл») и предложение («если не то, скажи — поищу иначе») не обещание. Тул поиска судит валидатор команды
+    (``command._check_search_promise``)."""
+    tokens = name_tokens(_without_offers(text, PROMISE_OFFER_WORDS))
     return tuple(kind for kind, promise in SEARCH_PROMISES.items() if _promises(tokens, promise))
 
 
@@ -472,10 +475,10 @@ def _claim_kinds(text: str, table: Mapping) -> Tuple[str, ...]:
     return tuple(found)
 
 
-def _without_offers(text: str) -> str:
-    """Речь без вопросов и предложений (``knowledge.OFFER_WORDS``): «Хочешь, пришлю фото?», «Скажи - и пришлю»."""
+def _without_offers(text: str, offers: Sequence[str] = OFFER_WORDS) -> str:
+    """Речь без вопросов и предложений (``offers``): «Хочешь, пришлю фото?», «Скажи - и пришлю»."""
     return " ".join(sentence for sentence in _CLAIM_SENTENCE.findall(text or "")
-                    if not sentence.rstrip().endswith("?") and not set(name_tokens(sentence)) & set(OFFER_WORDS))
+                    if not sentence.rstrip().endswith("?") and not set(name_tokens(sentence)) & set(offers))
 
 
 def _heads_a_part(text: str, heads: Sequence[str]) -> bool:
