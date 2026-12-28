@@ -47,6 +47,9 @@ provider.exhausted.network: ["У {subject} пропала сеть. {next}"]
 provider.exhausted.timeout: ["{subject} не отвечает. {next}"]
 provider.exhausted.auth: ["{subject} меня не пускает — ключ не подходит. {next}"]
 provider.exhausted.error: ["У {subject} ошибка. {next}"]
+# Облачный голос подвис, пропал или ошибся: договаривает запасной, а имена провайдеров человеку ни к чему
+# (слово Шифу 28.12.2026). Пустой счёт и чужой ключ называются по-прежнему: с ними есть что сделать.
+provider.stalled.tts: ["Голос подвис, договорю запасным."]
 provider.switched: ["Переключаюсь на {provider}."]
 provider.switched.stt: ["Перехожу на {provider} для распознавания речи."]
 # Кто именно сломался: вид называется, чтобы отказ распознавания не звучал как отказ мозга.

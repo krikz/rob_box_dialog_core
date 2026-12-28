@@ -31,6 +31,8 @@ ANNOUNCE_MIN_INTERVAL_S = 600.0
 _EXHAUSTED_REASON: Dict[str, str] = {
     "quota": "quota", "network": "network", "timeout": "timeout", "auth": "auth", "down": "error",
 }
+#: Отказы, которые проходят сами. У вида с фразой ``provider.stalled.{вид}`` о них говорит она одна, без причины.
+_PASSING: Tuple[str, ...] = ("network", "timeout", "down")
 
 
 class Capabilities(Protocol):
@@ -122,7 +124,8 @@ def phrase_on_change(prev: Optional[ProviderState], cur: ProviderState) -> Optio
     reason = _EXHAUSTED_REASON.get(cur.health)
     if reason is None or (prev is not None and prev.health == cur.health):
         return None
-    return f"provider.exhausted.{reason}"
+    stalled = phrases.first_key(f"provider.stalled.{cur.kind}") if cur.health in _PASSING else None
+    return stalled or f"provider.exhausted.{reason}"
 
 
 Priority = Union[Sequence[str], Mapping[str, Sequence[str]]]
@@ -189,6 +192,7 @@ def _compose(phrase_key: str, cur: ProviderState, states: Sequence[ProviderState
         nxt = phrases.text(switched, provider=alt)
     else:
         nxt = phrases.text("provider.no_fallback")
+        phrase_key = f"provider.exhausted.{_EXHAUSTED_REASON[cur.health]}"  # договаривать нечем - причина как есть
     subject = phrases.text(f"provider.subject.{cur.kind}", provider=cur.name)
     return phrases.text(phrase_key, subject=subject, next=nxt)
 
