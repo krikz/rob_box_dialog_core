@@ -5242,15 +5242,29 @@ def progress_due(engine: "TurnEngine", turn: _Turn) -> Optional[str]:
     return engine._pick(kn.PROGRESS_PHRASES.get(turn.waiting, kn.PROGRESS_LLM_PHRASE))
 
 
-async def _progress(engine: "TurnEngine", turn: _Turn) -> None:
+async def _progress(engine: "TurnEngine", turn: _Turn, after_s: Optional[float] = None) -> None:
     import asyncio  # noqa: PLC0415
 
-    await asyncio.sleep(kn.PROGRESS_AFTER_S)
+    await asyncio.sleep(kn.PROGRESS_AFTER_S if after_s is None else after_s)
     text = progress_due(engine, turn)
     if text:
         engine._log.info(f"{LOG_MARK} промежуточная фраза: ждём {turn.waiting} {turn.deadline.elapsed():.1f} с "
                          f"turn={turn.turn_id}")
         engine._say(turn, text, filler=True)  # заглушка: в окне есть, «повтори» её не повторяет (n808)
+
+
+async def _acting(engine: "TurnEngine", turn: _Turn, run: Awaitable[Any]) -> Any:
+    """Исходы действий хода. Тул из ``knowledge.PROGRESS_TOOL_AFTER_S`` отвечает не сразу - его фраза ожидания звучит,
+    пока он работает («Сейчас поищу.»): одна за ход, как и всякая промежуточная (:func:`progress_due`)."""
+    import asyncio  # noqa: PLC0415
+
+    after_s = kn.PROGRESS_TOOL_AFTER_S.get(turn.waiting_tool)
+    hint = None if after_s is None else asyncio.ensure_future(_progress(engine, turn, after_s))
+    try:
+        return await turn.deadline.wait(run, "actions")
+    finally:
+        if hint is not None:
+            hint.cancel()
 
 
 def cancel_filler(ports: Any, epoch: int, speech_id: str) -> bool:
@@ -5624,7 +5638,7 @@ class TurnEngine:
         now = pickup_parties.own_snapshot(self.session.snapshot, turn.speaker)  # подхват: собеседник - автор фразы
         snap, now = notes_side(turn, snap), notes_side(turn, now)  # на остановке память - записная книжка маршрута
         run = execute_for_speaker(self._ports, actions, snap, now, request_ref(turn, ref), self._log)
-        results = pickup_parties.intro_reasons(await turn.deadline.wait(run, "actions"), turn.pickup_view)
+        results = pickup_parties.intro_reasons(await _acting(self, turn, run), turn.pickup_view)
         turn.promising = False
         self._generated.note(actions, results)
         face_group._noted(self, turn, actions, results)  # «их» следующего хода (#4505)
