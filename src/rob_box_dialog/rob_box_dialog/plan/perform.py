@@ -42,18 +42,19 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.cast import narrator_voice, told_by, voiced
 from rob_box_dialog.command import Performance
 from rob_box_dialog.plan.backing import Backing, BackingTrack, MusicStop
+from rob_box_dialog.plan.cries import CRY_KEY, told_with
 from rob_box_dialog.plan.estimate import SpeechRate
 from rob_box_dialog.plan.plan_events import PlanEvent
 from rob_box_dialog.plan.rap_pauses import split_lines
 from rob_box_dialog.plan.repeats import counting_rest, cut_like, drop_said, same_performance
-from rob_box_dialog.plan.segments import FIXED, HEARD, Line, Row, SegmentList, segment_rows
+from rob_box_dialog.plan.segments import FIXED, HEARD, Line, Row, SegmentList, cried, outline, segment_rows
 from rob_box_dialog.plan.sync import BeatGrid, beat_offset_ms, next_bar
 
 _LOG = logging.getLogger(__name__)
@@ -131,6 +132,14 @@ def withdraw(lines: SegmentList, active_boundary: str) -> List[Cancel]:
     return out
 
 
+def hush(lines: SegmentList) -> List[Cancel]:
+    """Все сегменты отданы, за последним ждёт крик зверя: новое выступление его не ждёт — готовый звук выбросить."""
+    waiting = [line for line in lines.lines if line.state == "pending"]
+    for line in waiting:
+        line.state = "dropped"
+    return [Cancel(line.speech_id) for line in waiting if line.speak]
+
+
 def edit_range(lines: SegmentList, first: int) -> Tuple[str, int, int]:
     """Правка с сегмента ``first``: ``(причина отказа или "", сколько сегментов правки пропустить, с какого номера
     заменять)``. Начатый сегмент не правится; отданный на звучание, но не начатый — тоже (граница пройдена, О7):
@@ -162,8 +171,10 @@ def context_block(block: "PerformBlock", now: float) -> Dict[str, Any]:
     """Блок контекста LLM (риск §16): спетое и звучащее — дословно, номер первого не начатого сегмента, сколько
     осталось звучать, подложка. По нему LLM правит «с того места» (``edit_pending``). ``last_said`` — последний сегмент,
     уже отданный на звучание (правка встанет за ним: «досчитано до сюда»), ``pending`` — ещё не отданные дословно
-    (#4207: без них модель переписывала выступление с начала)."""
+    (#4207: без них модель переписывала выступление с начала), ``animal_cries`` — кто из зверей уже кричал: модель
+    крики не ставит, а «кто это выл?» спросят её."""
     segments = block.lines.segments()
+    cries = cried(block.lines.lines, HEARD)
     active = next((line for line in segments if line.state == "active"), None)
     pending = next((line for line in segments if line.state == "pending"), None)
     return {
@@ -178,6 +189,7 @@ def context_block(block: "PerformBlock", now: float) -> Dict[str, Any]:
         "remaining_s": round(max(0.0, block.predicted_end(now) - now), 1),
         "backing": block.backing.state,
         "synced": block.backing.grid is not None,
+        **(cries and {"animal_cries": cries} or {}),
     }
 
 
@@ -215,12 +227,13 @@ class SpeechSide:
         return self.unhold(240.0 / bpm)
 
     def commit(self, now: float) -> List[Effect]:
-        """На границе — следующую реплику на звучание: на ближайшем такте подложки (без неё — сразу за предыдущей)."""
+        """На границе — следующую реплику на звучание: на ближайшем такте подложки (без неё — сразу за предыдущей). Крик
+        зверя такта не ждёт: он — сразу за словами о звере."""
         due = self.lines.due(now)
         if due is None:
             return []
         line, after = due
-        slot = next_bar(self.grid(), now, self._latency_ms, after)
+        slot = next_bar(None if line.key == CRY_KEY else self.grid(), now, self._latency_ms, after)
         line.state, line.at, line.synced = "committed", slot.at, slot.synced
         return [*self.release(), Say(line.speech_id, line.tts_text, True, slot.at, line.voice, line.emotion,
                                      line.key, line.beat_s)]
@@ -521,14 +534,16 @@ class PerformBlock:
     def __init__(self, perf: Performance, block_id: str, *, turn_id: str = "", epoch: int = 0,
                  agent: str = kn.AGENTS[0], output_latency_ms: int = 0, rate: Optional[SpeechRate] = None,
                  new_id: Callable[[], str] = _new_id, log: Callable[[str], None] = _LOG.info,
-                 voice_busy: Callable[[], bool] = lambda: False) -> None:
+                 voice_busy: Callable[[], bool] = lambda: False, cries: Sequence[str] = ()) -> None:
+        """``cries`` — чьи крики умеет хост (``cries.BEASTS``, поле ``sound``): в сказке и стихах звери подают голос."""
         self.block_id = block_id
         #: Голос занят чужой речью (снимок владельцев у хоста): наша реплика ждёт в очереди владельца — это не сбой.
         self._voice_busy = voice_busy
         self.kind = perf.kind
         self._ids: Dict[str, Any] = {"turn_id": turn_id, "epoch": epoch, "agent": agent}
         self._log = log
-        self.lines = SegmentList(segment_rows(perf), new_id, rate if rate is not None else SpeechRate())
+        self.lines = SegmentList(segment_rows(perf), new_id, rate if rate is not None else SpeechRate(),
+                                 told_with(perf.kind, cries))
         self.music = MusicSide(perf.backing, self)
         self.speech = SpeechSide(self.lines, output_latency_ms, new_id, self._event, log, lambda: self.backing.grid)
         self.speech.rap = perf.kind == "rap"
@@ -594,7 +609,7 @@ class PerformBlock:
             out += self.music.alone("нет подложки", bool(playing))
         out += self.speech.feed()
         out += self.music.begin(now, playing)
-        self.log(f"{self.kind}: сегментов {len(self.lines.lines)}, подложка {self.backing.mood or 'нет'}")
+        self.log(f"{self.kind}: {outline(self.lines.lines)}, подложка {self.backing.mood or 'нет'}")
         return out + self.pump(now)
 
     def tick(self, now: float) -> List[Effect]:
@@ -671,7 +686,7 @@ class PerformBlock:
         if self.ended or self.unsaid:
             return []
         self.log("всё отдано на звучание — новая просьба начнёт новое выступление")
-        return self.music.release(now, "bar", "perform_end", _SOUNDING) + self._end("done")
+        return [*hush(self.lines), *self.music.release(now, "bar", "perform_end", _SOUNDING), *self._end("done")]
 
     def restart(self, now: float) -> List[Effect]:
         """Та же просьба целиком (:func:`repeats_whole`), пока есть несказанное (#4320): перезапуск. Звучащий сегмент

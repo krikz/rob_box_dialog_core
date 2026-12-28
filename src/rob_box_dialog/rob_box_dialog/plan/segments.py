@@ -15,6 +15,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import Performance
+from rob_box_dialog.plan.cries import CRY_KEY, cues
 from rob_box_dialog.plan.estimate import SpeechRate
 from rob_box_dialog.plan.rap_pauses import breaks_to_newlines
 from rob_box_dialog.plan.sync import BeatGrid, bar_at_or_after, layout
@@ -104,14 +105,51 @@ class Line:
         return None if self.heard_at is None or not self.duration_s else self.heard_at + self.duration_s
 
 
-class SegmentList:
-    """Реплики выступления по порядку звучания; ``gone`` — не прозвучавшие версии (правка, отказ)."""
+def with_cries(kept: Sequence[Line], new: Sequence[Line], cries: Sequence[str],
+               new_id: Callable[[], str]) -> List[Line]:
+    """Реплики ``kept`` как есть и новые сегменты ``new``, за которыми кричат названные в них звери (:mod:`.cries`)."""
+    if not cries:
+        return [*kept, *new]
+    out: List[Line] = []
+    said: List[str] = []
+    placed: Dict[int, str] = {}
+    for line in kept:
+        out.append(line)
+        if line.no:
+            said.append(line.text)
+        elif line.key == CRY_KEY:
+            placed[len(said) - 1] = line.text
+    calls = cues([*said, *(line.text for line in new)], cries, placed, len(said))
+    for spot, line in enumerate(new, len(said)):
+        out.append(line)
+        if spot in calls:
+            out.append(Line(0, calls[spot].caption, new_id(), calls[spot].voice, key=CRY_KEY))
+    return out
 
-    def __init__(self, rows: Sequence[Row], new_id: Callable[[], str], rate: SpeechRate) -> None:
+
+def cried(lines: Sequence[Line], states: Sequence[str] = LIVE + HEARD) -> List[str]:
+    """Подписи криков в состояниях ``states`` по порядку (по умолчанию — все, что стоят в выступлении)."""
+    return [line.text for line in lines if line.key == CRY_KEY and line.state in states]
+
+
+def outline(lines: Sequence[Line]) -> str:
+    """Что прозвучит, строкой журнала: сколько сегментов и какие звери подадут голос."""
+    beasts = " ".join(cried(lines))
+    return f"сегментов {sum(1 for line in lines if line.no)}" + (f", звери: {beasts}" if beasts else "")
+
+
+class SegmentList:
+    """Реплики выступления по порядку звучания; ``gone`` — не прозвучавшие версии (правка, отказ). ``cries`` — чьи
+    крики умеет хост: зверь, которого называет сегмент, подаёт голос сразу за ним (:mod:`.cries`)."""
+
+    def __init__(self, rows: Sequence[Row], new_id: Callable[[], str], rate: SpeechRate,
+                 cries: Sequence[str] = ()) -> None:
         self._new_id = new_id
         self.rate = rate
-        self.lines: List[Line] = [Line(no, text, new_id(), voice, emotion)
-                                  for no, (text, voice, emotion) in enumerate(rows, 1)]
+        self._cries = tuple(cries)
+        self.lines: List[Line] = with_cries([], [Line(no, text, new_id(), voice, emotion)
+                                                 for no, (text, voice, emotion) in enumerate(rows, 1)],
+                                            self._cries, new_id)
         self.gone: List[Line] = []
 
     # -- кто где -------------------------------------------------------------------------------------------------------
@@ -181,16 +219,18 @@ class SegmentList:
 
     def replace_tail(self, first_no: int, rows: Sequence[Row]) -> Tuple[List[Line], List[int]]:
         """Сегменты с ``first_no`` (все ещё не отданы на звучание) → новые; прежняя готовая версия — запасная на
-        границу, остальные прежние — ``replaced``. ``(новые, номера заменённых и добавленных)``."""
-        old: Dict[int, Line] = {line.no: line for line in self.lines if line.no >= first_no}
+        границу, остальные прежние и крики за ними — ``replaced``. ``(новые, номера заменённых и добавленных)``."""
+        spot = next((spot for spot, line in enumerate(self.lines) if line.no >= first_no), len(self.lines))
+        kept, tail = self.lines[:spot], self.lines[spot:]
+        old: Dict[int, Line] = {line.no: line for line in tail if line.no}
         new = [Line(no, text, self._new_id(), voice, emotion, fallback=_spare(old.get(no)))
                for no, (text, voice, emotion) in enumerate(rows, first_no)]
         spare = {id(line.fallback) for line in new}
-        dropped = [line for line in old.values() if id(line) not in spare]
+        dropped = [line for line in tail if id(line) not in spare]
         for line in dropped:
             line.state = "replaced"
         self.gone += dropped
-        self.lines = [line for line in self.lines if line.no < first_no] + new
+        self.lines = with_cries(kept, new, self._cries, self._new_id)
         return new, sorted(set(old) | {line.no for line in new})
 
     # -- прогноз -------------------------------------------------------------------------------------------------------
