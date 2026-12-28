@@ -881,6 +881,7 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
     cmd = _drop_speech_beside_clip(cmd, form)  # битбокс, хор, голос существа: слова рядом с ними не звучат (#5492)
     cmd = _drop_speech_beside_stop(cmd, agent)  # стоп поездки: исход говорит код, повтора модели нет (#5863)
     cmd = _drop_speech_beside_queries(cmd, agent, form)  # слова до данных запроса не звучат, повтора нет (#3930)
+    cmd = _drop_speech_beside_spoken(cmd, agent, form)  # музыка и дела на потом: исход говорит код, повтора нет
     # подложка: сначала вид без просьбы о музыке теряет её, потом путь пения подгоняет остальное;
     # число лиц по сегментам правит другое поле выступления и идёт последним, порядок с подложкой не важен
     cmd = _fit_sing_backing(_drop_default_backing(cmd, form), form)
@@ -1186,6 +1187,29 @@ def _drop_speech_beside_queries(cmd: Command, agent: str, form: Form) -> Command
     if not cmd.speech or not cmd.actions or cmd.perform is not None or form.speech_required:
         return cmd
     if agent == kn.TEXT_CHANNEL_AGENT or not all(_plain_query(a) for a in cmd.actions):
+        return cmd
+    return replace(cmd, speech=None, dropped=cmd.dropped + ("speech",))
+
+
+def _drop_speech_beside_spoken(cmd: Command, agent: str, form: Form) -> Command:
+    """Слова рядом с одними тулами, об исходе которых говорит код (``knowledge.SPOKEN_OUTCOME_TOOLS``: стоп и старт
+    музыки, сет, дело на потом), — лишнее поле, а не нарушение: они не прозвучат (:func:`_speech_is_dropped`), а
+    «Выключил музыку.» или «Завтра в семь утра разбужу вас.» скажет код. Отказ ``speech_with_actions`` стоил повтора
+    моста, и повтор ничего не менял (журнал робота 26–28.12.2026: 14 повторов из 14 вернули тот же тул без слов, медиана
+    1,6 с, до 3,6 с; «робот, выключи музыку» — всё это время музыка играла). Речь уходит в ``dropped``, тулы
+    исполняются сразу.
+
+    Не трогает: речь, что прозвучала бы и так (вереница, план поездки, телеграм-агент — :func:`_speech_is_dropped`);
+    команду, где есть другой тул; вопрос (на него ждут ответа); последнюю итерацию после запроса
+    (``Form.speech_required``); речь, что обещает или называет сделанным то, чего команда не делает (музыка, голос,
+    поиск, «Еду…», «Пришлю фото»): её судят, как раньше, и повтор даёт модели добавить недостающий тул."""
+    if not _speech_is_dropped(cmd, agent) or form.speech_required:
+        return cmd
+    if any(a.tool not in kn.SPOKEN_OUTCOME_TOOLS for a in cmd.actions):
+        return cmd
+    if (cmd.speech or "").rstrip().endswith("?"):
+        return cmd
+    if unkept_promises(cmd) or unkept_voice_promises(cmd) or _unkept_search_promises(cmd) or unkept_done_claims(cmd):
         return cmd
     return replace(cmd, speech=None, dropped=cmd.dropped + ("speech",))
 
@@ -1502,10 +1526,16 @@ def _check_search_promise(cmd: Command, agent: str) -> None:
     подсказкой; речь, что не прозвучит (:func:`_speech_is_dropped`), никого не обещает."""
     if _speech_is_dropped(cmd, agent):
         return
-    called = {a.tool for a in cmd.actions}
-    broken = [kind for kind in search_promises(cmd.speech or "") if not called & set(kn.SEARCH_PROMISES[kind].tools)]
+    broken = _unkept_search_promises(cmd)
     if broken:
         raise _Bad(kn.VIOLATION_SEARCH_PROMISE, f"speech обещает {', '.join(broken)} без тула поиска")
+
+
+def _unkept_search_promises(cmd: Command) -> Tuple[str, ...]:
+    """Виды обещаний поискать в ``speech`` (``words.search_promises``), которых команда не исполняет: нет тула
+    ``knowledge.SEARCH_PROMISES[вид].tools`` среди ``actions``."""
+    called = {a.tool for a in cmd.actions}
+    return tuple(kind for kind in search_promises(cmd.speech or "") if not called & set(kn.SEARCH_PROMISES[kind].tools))
 
 
 def unkept_done_claims(cmd: Command, driving: bool = False) -> Tuple[str, ...]:

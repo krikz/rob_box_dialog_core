@@ -4598,6 +4598,13 @@ QUIET_WITH_SPEECH_TOOLS: Tuple[str, ...] = ("memory_save", "register_speaker", "
 #: правило «слова рядом с одними запросами уходят в dropped» (``command._drop_speech_beside_queries``, rob_box_project#3930)
 #: их не трогает — речь судит ``speech_with_actions``, как раньше.
 QUERY_SPEECH_KEPT_TOOLS: Tuple[str, ...] = ("listen_for_response",)
+#: Тулы, об исходе которых говорит код (``TOOL_PHRASES``: «Выключил музыку.», фраза старта сета и ожидания сочинения,
+#: «Завтра в семь утра разбужу вас.» дела на потом): слова модели рядом с одними такими тулами не прозвучат и уходят в
+#: ``dropped`` без второго вызова модели (``command._drop_speech_beside_spoken``). Журнал робота 26–28.12.2026: по 14
+#: отказам ``speech_with_actions`` рядом с ними повтор моста 14 раз из 14 вернул тот же тул без слов (``stop_music`` -
+#: с теми же аргументами 5 из 5), ценой 1,6 с медианы (до 3,6 с) и ~15 тыс. токенов; у стопа музыки всё это время
+#: играла музыка.
+SPOKEN_OUTCOME_TOOLS: Tuple[str, ...] = ("stop_music", "dj_set", "request_music", "generate_music", LATER_TOOL)
 
 
 @dataclass(frozen=True)
