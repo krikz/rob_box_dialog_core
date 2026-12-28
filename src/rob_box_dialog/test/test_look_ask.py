@@ -9,13 +9,13 @@ from robot_wake_fixture import ROBOT_WAKE
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import Backlog, Heard, decide
-from rob_box_dialog.command import Command
+from rob_box_dialog.command import Command, ToolCall
 from rob_box_dialog.look_ask import TOOL, looks
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session
 from rob_box_dialog.turn import Answer, TurnEngine
 
-LITVIN = {"vision_context": "в кадре: лицо «Литвин» ~1.0 м", "faces": [{"id": "566331d3", "name": "Литвин", "distance_m": 1.0, "age_s": 0.5}]}
+LITVIN = {"vision_context": "в кадре: лицо «Литвин» ~1.0 м", "faces": [{"id": "test-face", "name": "Литвин", "distance_m": 1.0, "age_s": 0.5}]}
 NOBODY = {"vision_context": "в кадре: чемодан ~0.7 м", "faces": []}
 
 
@@ -113,3 +113,23 @@ def test_without_eyes_the_model_answers_by_itself():
     ports = Ports()
     _talk(ports, ("робот кого ты видишь", 1), owners=("speech",))
     assert ports.executed == [] and len(ports.asked) == 1
+
+
+def test_the_first_request_for_the_prefetched_look_replays_data_not_the_camera():
+    class WantsToLook(Ports):
+        async def ask(self, messages, tools, timeout_s):
+            answer = await super().ask(messages, tools, timeout_s)
+            if len(self.asked) == 1:
+                return Answer(Command(actions=(ToolCall(TOOL),)), "stub")
+            return answer
+
+    ports = WantsToLook(LITVIN)
+    _talk(ports, ("робот кого ты видишь", 1))
+    assert ports.executed == [TOOL] and ports.said == ["Ответ 2."]
+    assert [_shown(request)["faces"] for request in ports.asked] == [LITVIN["faces"]] * 2
+
+
+def test_after_a_change_of_subject_now_is_not_about_the_camera():
+    ports = Ports(LITVIN)
+    _talk(ports, ("робот кого ты видишь", 1), ("робот расскажи шутку", 2), ("робот а теперь", 2))
+    assert ports.executed == [TOOL]
