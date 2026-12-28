@@ -36,8 +36,8 @@ def test_no_such_names_the_meeting_but_not_the_words():
 
 def test_which_one_names_the_meeting_but_not_the_words():
     book, _ = planned()
-    said = book.call({"do": "cancel", "what": "будильник"}, heard="отмени будильник").said
-    assert said.startswith("Подходит не одно") and SECRET not in said
+    said = book.call({"do": "cancel", "what": "напоминание"}, heard="отмени напоминание").said
+    assert said.startswith("Подходит не одно") and SECRET not in said and "когда увижу Литвина — передать слова" in said
 
 
 def test_the_same_cancel_again_is_already_done():
