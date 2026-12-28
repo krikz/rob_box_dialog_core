@@ -97,6 +97,26 @@ def test_the_request_opens_the_tool(text, waits):
     assert (later_events.waits(text), kn.LATER_GROUP in groups_for(snapshot, text)) == (waits, waits)
 
 
+@pytest.mark.parametrize("condition", [
+    "когда придёт маша", "когда кто-нибудь придёт", "когда я вернусь", "когда увидишь кошку", "когда отключу провод", "когда закончится песня", "когда все уйдут"])
+@pytest.mark.parametrize("request_said", [
+    "пришли фото", "пришли мне её фото", "пришли мне сообщение", "пришли снимок в чат", "едь в столовую", "подъедь ко мне", "иди сюда", "дай знать", "убавь звук",
+    "встреть его", "ответь ему", "жди меня", "пой", "помоги ему", "зажги огни", "скинь фото", "поезжай в столовую", "спой", "скажи"])
+def test_the_request_is_seen_without_a_comma(condition, request_said):
+    """Распознавание запятых не ставит: «когда увидишь кошку пришли фото» робот принимал за «они пришли», и тула не было вовсе."""
+    text = f"{condition} {request_said}"
+    assert later_events.waits(text) and later_events.awaited(text).said == later_events.awaited(condition).said
+    assert later_events.without(text) == request_said
+
+
+@pytest.mark.parametrize("text, said, rest", [
+    ("когда гости пришли включи музыку", "когда гости пришли", "включи музыку"), ("когда увидишь книги скажи", "когда увижу книги", "скажи"),
+    ("когда маша придёт с едой накрой на стол", "когда маша придёт с едой", "накрой на стол"),
+])
+def test_what_belongs_to_the_condition_stays_there(text, said, rest):
+    assert (later_events.awaited(text).said, later_events.without(text)) == (said, rest)
+
+
 @pytest.mark.parametrize("when, answer", [
     ("когда зарядишься", "Полон ли заряд, я не вижу"), ("когда закончится зарядка", "Полон ли заряд, я не вижу"),
     ("когда заряжусь", "Полон ли заряд, я не вижу"),
