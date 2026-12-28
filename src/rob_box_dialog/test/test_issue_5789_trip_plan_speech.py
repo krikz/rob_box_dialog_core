@@ -92,7 +92,10 @@ def test_words_about_arrival_in_the_plan_are_a_violation(speech):
 
 
 @pytest.mark.parametrize("call", [
-    {"tool": "stop_music", "args": {}},
+    # стоп музыки здесь больше не пример: о его исходе говорит код, и слова рядом с ним уходят в dropped
+    # (knowledge.SPOKEN_OUTCOME_TOOLS, test_spoken_outcome_speech.py);
+    # запись точки - громкое действие не из этой таблицы
+    {"tool": "save_waypoint", "args": {"name": "диван"}},
     {"tool": "move_direction", "args": {"direction": "вперёд"}},
 ])
 def test_speech_next_to_another_loud_action_is_still_a_violation(call):
