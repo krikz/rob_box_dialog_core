@@ -448,10 +448,14 @@ def voice_promises(text: str) -> Tuple[str, ...]:
 def search_promises(text: str) -> Tuple[str, ...]:
     """Виды обещаний поискать в речи робота (ключи ``knowledge.SEARCH_PROMISES``: ``search``, ``again``) - по словам,
     как :func:`music_promises`: «поищу ещё раз», «посмотрю в интернете», «найду ещё раз». Прошедшее («поискал»,
-    «нашёл») и предложение («если не то, скажи — поищу иначе») не обещание. Тул поиска судит валидатор команды
+    «нашёл») и предложение («если не то, скажи — поищу иначе») не обещание, как и «уточню» перед самим уточнением
+    (:data:`_CLARIFIES`). Глагол и его предмет - в одном предложении: «Интернет исправен. Уточню лишь одно.» поискать не
+    обещает (колонка 28.12.2026: повтор стоил четыре секунды). Тул поиска судит валидатор команды
     (``command._check_search_promise``)."""
-    tokens = name_tokens(_without_offers(text, PROMISE_OFFER_WORDS))
-    return tuple(kind for kind, promise in SEARCH_PROMISES.items() if _promises(tokens, promise))
+    sentences = [name_tokens(sentence)
+                 for sentence in _firm_sentences(_CLARIFIES.sub(" ", text or ""), PROMISE_OFFER_WORDS)]
+    return tuple(kind for kind, promise in SEARCH_PROMISES.items()
+                 if any(_promises(tokens, promise) for tokens in sentences))
 
 
 def _claim_kinds(text: str, table: Mapping) -> Tuple[str, ...]:
@@ -475,10 +479,15 @@ def _claim_kinds(text: str, table: Mapping) -> Tuple[str, ...]:
     return tuple(found)
 
 
+def _firm_sentences(text: str, offers: Sequence[str] = OFFER_WORDS) -> Tuple[str, ...]:
+    """Предложения речи без вопросов и без слов из ``offers``: «Хочешь, пришлю фото?», «Скажи - и пришлю»."""
+    return tuple(sentence for sentence in _CLAIM_SENTENCE.findall(text or "")
+                 if not sentence.rstrip().endswith("?") and not set(name_tokens(sentence)) & set(offers))
+
+
 def _without_offers(text: str, offers: Sequence[str] = OFFER_WORDS) -> str:
-    """Речь без вопросов и предложений (``offers``): «Хочешь, пришлю фото?», «Скажи - и пришлю»."""
-    return " ".join(sentence for sentence in _CLAIM_SENTENCE.findall(text or "")
-                    if not sentence.rstrip().endswith("?") and not set(name_tokens(sentence)) & set(offers))
+    """Речь без вопросов и предложений (:func:`_firm_sentences`)."""
+    return " ".join(_firm_sentences(text, offers))
 
 
 def _heads_a_part(text: str, heads: Sequence[str]) -> bool:
@@ -980,6 +989,8 @@ def _silence_heads(part: str) -> bool:
 
 #: Предложение речи: до знака конца включительно (последнее - и без знака).
 _CLAIM_SENTENCE = re.compile(r"[^.!?…]+[.!?…]*")
+#: «Уточню лишь: …», «Уточню, что …» - само уточнение, а не обещание уточнить в интернете.
+_CLARIFIES = re.compile(r"\bуточн(?:ю|им)\b[^.!?…:]{0,30}?(?::|\bчто\b)", re.IGNORECASE)
 #: Граница частей предложения для головы утверждения: запятая, точка с запятой, двоеточие, тире.
 _CLAIM_PART = re.compile(r"[,;:—–]|\s-\s")
 
