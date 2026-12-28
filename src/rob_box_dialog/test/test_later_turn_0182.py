@@ -506,7 +506,7 @@ def test_words_do_not_cancel_the_deed():
     ports = Planner([words("Хорошо, будильник отменил. Спи спокойно."), does(put(do="cancel", what="будильник"))], alarm)
     run(ports, Addressed("Робот, не надо меня будить", VOICE), session=robot())
     assert kn.LATER_NOT_CANCELLED_HINT in ports.asked[1][0][-1]["content"]
-    assert (said(ports), ports.book.items) == (["Отменил: завтра в семь утра напомнить: пора вставать."], [])
+    assert (said(ports), ports.book.items) == (["Отменил: будильник завтра в семь утра."], [])
 
 
 @pytest.mark.parametrize("answer, plans, asks", [

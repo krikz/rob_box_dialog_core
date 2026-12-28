@@ -18,7 +18,7 @@ class Clock:
 
 def book():
     clock = Clock()
-    return Later("", clock, steady=clock, people=lambda: ("Литвин",))
+    return Later("", clock, steady=clock, people=lambda: ("Лотман",))
 
 
 @pytest.mark.parametrize("args", [
@@ -33,13 +33,13 @@ def test_wake_me_is_an_alarm_even_with_the_hour_in_the_request(args):
 
 
 def test_cancel_the_alarm_is_not_about_a_message_to_pass():
-    """«Отмени будильник», а рядом «передай Литвину…»: «Подходит не одно… О каком речь?» вместо отмены."""
+    """«Отмени будильник», а рядом «передай Лотману…»: «Подходит не одно… О каком речь?» вместо отмены."""
     plans = book()
     plans.call({"do": "act", "when": "в семь утра", "what": "разбуди меня"}, heard="разбуди меня в семь утра")
-    plans.call({"do": "remind", "when": "когда увидишь Литвина", "what": "он козёл"}, heard="когда увидишь Литвина, передай, что он козёл")
+    plans.call({"do": "remind", "when": "когда увидишь Лотмана", "what": "ключи у вахтёра"}, heard="когда увидишь Лотмана, передай, что ключи у вахтёра")
     assert plans.call({"do": "cancel", "what": "будильник"}, heard="отмени будильник").said == (
-        "Отменил: завтра в семь утра напомнить: пора вставать.")
-    assert [deed.text for deed in plans.items] == ["он козёл"]
+        "Отменил: будильник завтра в семь утра.")
+    assert [deed.text for deed in plans.items] == ["ключи у вахтёра"]
 
 
 def test_a_promise_cancelled_does_not_sound_like_a_promise():

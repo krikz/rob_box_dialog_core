@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Optional, Sequence, Tuple
 
 from rob_box_dialog import later_events, later_meet, later_spoken, phrases
-from rob_box_dialog.later_ask import Order
+from rob_box_dialog.later_ask import WAKE_UP, Order
 from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed
 from rob_box_dialog.tools_view import rides
 from rob_box_dialog.when import HOUR, MINUTE, Moment, day_words, moment_words, span_words, until_words
@@ -170,12 +170,16 @@ def _lasts(when: Moment) -> str:
 
 
 def title(deed: Deed, at: datetime, now: datetime, left_s: float, left: bool = False) -> str:
-    """Как назвать дело: «таймер на пять минут», «завтра в семь утра напомнить: пора вставать», «через три минуты поеду в
-    столовую». ``at`` - его срок, ``left_s`` - сколько до него; ``left`` - сказать и сколько осталось таймеру."""
+    """Как назвать дело: «таймер на пять минут», «будильник завтра в семь утра», «через час напомнить: выключить духовку»,
+    «через три минуты поеду в столовую». ``at`` - его срок, ``left_s`` - сколько до него; ``left`` - сказать и сколько
+    осталось таймеру. Будильник - будильником: «Отменил: завтра в семь утра напомнить: пора вставать» на слух неуклюже (робот
+    №41, 28.12.2026; Стапель: «лучше „Отменил будильник на семь утра“»)."""
     if deed.kind == TIMER:
         return f"{_timer(deed)} — ещё {_left(left_s)}" if left else _timer(deed)
     when = moment_words(Moment(at, deed.days, every=deed.every), now) if deed.at or deed.every else f"через {_left(left_s, True)}"
-    if deed.kind == REMIND:
+    if deed.kind == REMIND and deed.text == WAKE_UP:
+        name = f"будильник {when}"
+    elif deed.kind == REMIND:
         name = f"{when} напомнить{about(deed.text)}"
     else:
         name = f"{when} {deed.promise}" if deed.promise else f"{when} — {deed.text}"
