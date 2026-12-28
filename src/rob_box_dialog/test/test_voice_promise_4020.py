@@ -36,6 +36,7 @@ def test_promises_are_found_by_words(text, kinds):
     "Включаю музыку.",
     "Голос не менял, прежний.",
     "Я быстро соображаю.",
+    "Скажи — и заговорю помедленнее.",                     # предложение
     "",
 ])
 def test_not_a_promise(text):

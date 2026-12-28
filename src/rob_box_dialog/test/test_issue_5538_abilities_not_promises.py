@@ -55,6 +55,12 @@ ASKED = [
     "какие у тебя функции",
     "перечисли свои умения",
     "робот какие у тебя есть навыки",
+    # рассказ о себе — тот же рассказ об умениях
+    "робот, ты кто такой?",
+    "а вы кто",
+    "что ты такое",
+    "расскажи нам о себе",
+    "привет, представься",
 ]
 
 
@@ -74,6 +80,11 @@ NOT_ASKED = [
     "ты умеешь петь",  # ответ «умею, сейчас спою» должен кончиться пением
     "у тебя есть функция будильника",  # ни просьбы рассказать, ни вопросительного слова
     "расскажи анекдот",
+    "ты понял, кто звонил?",  # не о роботе
+    "кто такой Пушкин",
+    "ты знаешь, кто я такой",
+    "расскажи о себе песней",
+    "расскажи мне что-нибудь",
 ]
 
 
@@ -88,6 +99,15 @@ def test_the_live_answers_are_valid_on_the_abilities_question(speech, violation)
     form = _form(HEARD)
     assert form.abilities
     assert isinstance(validate(parse({"speech": speech}), _tools(HEARD), form=form), Command), speech
+
+
+def test_who_are_you_is_answered_with_what_it_does():
+    """Колонка, 28.12.2026: «ты кто такой?» — «живу у вас дома, включаю музыку…», гард просил тул музыки."""
+    said = "Я Игорёк, умная колонка. Живу у вас дома, включаю музыку, слежу за лампой, могу сказку рассказать."
+    asked = "ты кто такой?"
+    assert isinstance(validate(parse({"speech": said}), _tools(asked), form=_form(asked)), Command)
+    rejected = validate(parse({"speech": said}), _tools("поставь музыку"), form=_form("поставь музыку"))
+    assert not isinstance(rejected, Command) and rejected.reason == kn.VIOLATION_MUSIC_PROMISE
 
 
 @pytest.mark.parametrize("speech, violation", ANSWERS)

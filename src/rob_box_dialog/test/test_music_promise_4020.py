@@ -57,6 +57,7 @@ TOOLS = ("stop_music", "set_music_volume", "set_volume", "request_music", "dj_se
     ("Плавно уведу в сторону джаза.", ("switch",)),
     ("Переключаю на техно.", ("switch",)),
     ("Сменю стиль на что-нибудь потяжелее.", ("switch",)),
+    ("Как скажешь, выключаю музыку.", ("stop",)),                 # согласие, а не предложение
 ])
 def test_promises_of_an_action_with_the_music_are_found_by_words(text, kinds):
     assert set(music_promises(text)) == set(kinds)
@@ -83,6 +84,8 @@ def test_promises_of_an_action_with_the_music_are_found_by_words(text, kinds):
     "Переключаю свет.",
     "Сменю тему, попробуем другое.",          # «поп» в «попробуем» - не стиль
     "Битва была жаркой, выключу свет.",       # «бит» в «битве» и «выключу» не про музыку
+    "Могу включить музыку. Скажи — и включу песню.",  # предложение, а не обещание
+    "Хочешь, сделаю потише?",
     "",
 ])
 def test_other_phrases_are_not_promises(text):
