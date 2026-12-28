@@ -18,6 +18,7 @@ from rob_box_llm.providers.deepseek import HOMES, VIA_ENV, DeepSeekProvider, dee
 
 SNAPSHOT = """
 import json
+from rob_box_dialog.degrade import select_mode
 from rob_box_harness.core.assembly import AgentSpec, _default_balance_checkers
 from rob_box_harness.decision.chat_choice import chat_choice_from_env
 from rob_box_harness.providers import build_deepseek_provider
@@ -31,6 +32,7 @@ print(json.dumps({
     "chain": str(build_provider("deepseek")._inner._client.base_url),
     "direct": build_deepseek_provider()._inner._default_model,
     "choice": [choice.base_url, choice.model, choice.response_format],
+    "mode": select_mode(build_provider("deepseek").capabilities),
 }))
 """
 
@@ -51,13 +53,22 @@ def test_one_setting_moves_everyone_and_needs_only_the_minimax_key():
     assert got["choice"] == ["https://api.minimax.io/v1", "DeepSeek-Flash", "json_object"]
     assert got["writer"] == "", "deepseek-v4-pro там отвечает 400: слова песен пишет обычная модель"
     assert got["probes"] == [], "подписка: счёта, который можно спросить, нет"
+    assert got["mode"] == "tool_offered", "tool_choice сервер MiniMax не исполняет"
 
 
 def test_without_the_setting_deepseek_answers_as_before():
     got = _values(DEEPSEEK_API_KEY="k")
     assert got["url"] == got["chain"].rstrip("/") == "https://api.deepseek.com"
     assert (got["model"], got["key"], got["writer"]) == ("deepseek-flash", "DEEPSEEK_API_KEY", "deepseek-v4-pro")
-    assert got["probes"] == ["deepseek"]
+    assert got["probes"] == ["deepseek"] and got["mode"] == "tool_choice"
+
+
+def test_the_address_decides_not_the_setting():
+    """Колонка держит оба дома сразу и адрес передаёт сама, без :data:`VIA_ENV`."""
+    there = DeepSeekProvider(api_key="k", base_url="https://api.minimax.io/v1/").capabilities
+    here = DeepSeekProvider(api_key="k", base_url="https://api.deepseek.com").capabilities
+    assert (there.tool_choice, there.json_mode, there.tools) == (False, False, True)
+    assert (here.tool_choice, here.json_mode, here.tools) == (True, True, True)
 
 
 def test_a_typo_is_loud_and_does_not_stop_the_robot(caplog):
