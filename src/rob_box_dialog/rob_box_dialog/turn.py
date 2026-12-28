@@ -122,7 +122,7 @@ from rob_box_dialog import track_ref
 from rob_box_dialog import later, later_plans, search_offer, trip_ask, way_back
 from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
-from rob_box_dialog.address import GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
+from rob_box_dialog.address import ASK_REPLY, GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
 from rob_box_dialog.agents import agent_spec, allows_tier1, tools_for
 from rob_box_dialog.backing_ask import backing_asked
 from rob_box_dialog.chimera_ask import chimera_order, chimera_tale, chimera_voice
@@ -145,6 +145,7 @@ from rob_box_dialog.heard import (HEARD_MARK, STOP_REASK_REASON, should_reask_st
 from rob_box_dialog.interrupt import Interrupt, interrupt_for, music_calls, stops_music
 from rob_box_dialog.music_state import after_stop
 from rob_box_dialog.rap_ask import chimera_rap
+from rob_box_dialog.reply_grammar import NAME, classify_reply
 from rob_box_dialog.respond import (ActionResult, asks, audible, chooses, classed, failed, join, outcome_emotion,
                                     person_forgotten, phrase_from_result, reconcile_stops)
 from rob_box_dialog.second_ask import cry_and_rest, only_words, song_and_words
@@ -413,6 +414,10 @@ class _Turn:
     task_text: str = ""
     #: Слова среза хода, что кончился вопросом модели, - у хода-ответа (:func:`mark_reply`, :func:`slice_text`).
     asked_text: str = ""
+    #: Они же, если переспросил тул дел на потом (ADR-0182): просьба ещё не записана (:func:`user_text`, :func:`later_reason`).
+    later_asked: str = ""
+    #: Человек ответил, как его зовут (:func:`name_answered`): с ним знакомятся, как на «меня зовут Саша».
+    named: bool = False
     #: Продолжение просьбы человека (``knowledge.REQUEST_SOURCE``, :func:`continue_request`): номер продолжения, у
     #: самой просьбы - 0.
     request_round: int = 0
@@ -428,6 +433,8 @@ class _Turn:
     #: Дело на потом, чей срок подошёл (``Addressed.later``): пометка к отложенной просьбе (:func:`user_text`) или фраза
     #: напоминания (:func:`wordless`).
     later: str = ""
+    #: С кем говорит ход по делу до встречи (``Addressed.met``) - и ход-ответ этого человека (:func:`mark_reply`).
+    met: str = ""
     #: Запланировано ли что-нибудь на потом: «таймер отменил» без тула - неправда (``later_plans.owed``).
     planned: bool = False
     #: Пометка кода к части реплики, рядом с которой просят песню (``knowledge.SONG_NOTE``, :func:`words_then_song`) или
@@ -494,8 +501,13 @@ def user_text(turn: "_Turn", voices: Voices = ()) -> str:
     остановке маршрута (``knowledge.STOP_REPLY_SOURCE``) перед словами человека — пометка кода
     ``knowledge.STOP_REPLY_NOTE``; часть реплики рядом с песней или криком зверя - с пометкой о них
     (``_Turn.part_note``); пока идёт вереница с целью - в конце пометка цели (``_Turn.goal_note``,
-    rob_box_project#6270); у отложенной просьбы - пометка, что её дали раньше (``_Turn.later``, ADR-0182)."""
-    return f"{_user_words(turn, voices)}{turn.part_note}{turn.goal_note}{turn.later}"
+    rob_box_project#6270); у отложенной просьбы - пометка, что её дали раньше (``_Turn.later``, ADR-0182), у ответа на
+    вопрос о ней - сама просьба: на «Как тебя зовут?» - «меня зовут Саша» модель знакомилась, а о цветах забывала (15 из
+    24, сухой стенд 28.12.2026)."""
+    note = kn.LATER_ASKED_NOTE if turn.source == ASK_REPLY else kn.LATER_MAYBE_NOTE  # с именем робота могут просить и о другом
+    asked = note.format(request=turn.later_asked) if turn.later_asked else ""
+    answers = kn.LATER_ANSWER_NOTE.format(who=turn.met) if turn.met and not turn.later else ""
+    return f"{_user_words(turn, voices)}{turn.part_note}{turn.goal_note}{turn.later}{asked}{answers}"
 
 
 def _user_words(turn: "_Turn", voices: Voices) -> str:
@@ -1673,11 +1685,11 @@ def offered_tools(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, ca
     """Срез тулов хода по его словам (:func:`slice_text`): группы (``tools_view.available_tools``), предмет карты
     (``map_item_tools``, ``item_slice``, rob_box_project#4369), ход остановки - зрение есть всегда, движения нет
     (:func:`stop_tools`, #5756), поездка без глагола движения - предложением (:func:`proposed_trips`, #6159), тул дел на
-    потом - пока что-то запланировано (``later_plans.with_tool``, ADR-0182)."""
+    потом - пока что-то запланировано (``later_plans.with_tool``, ADR-0182), знакомство - на имя в ответ (``_Turn.named``)."""
     text, moving = slice_text(turn), bool(trips_in_flight(engine._ports)) or route_waits(engine)
     items = map_item_tools(text, known_map_items(engine._ports), moving)
-    offered = available_tools(snap, None, snap.agent, text, carry=carry,
-                              asked=(*tool_ask.asked_tools(engine.session), *items), moving=moving)
+    asked = (*tool_ask.asked_tools(engine.session), *items, *((kn.NAME_OWNER_TOOL,) if turn.named else ()))
+    offered = available_tools(snap, None, snap.agent, text, carry=carry, asked=asked, moving=moving)
     offered = item_slice(offered, items, snap, snap.agent, moving)
     offered = stop_tools(turn, offered, snap, amends_route(engine, turn))
     offered = proposed_trips(turn, offered, snap, about_item=bool(items))
@@ -2456,7 +2468,9 @@ def later_reason(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command, last: b
     done = turn.source == kn.LATER_SOURCE or any(call.tool == kn.LATER_TOOL for call in turn.acted)
     if done or not retry_left(turn, last) or kn.LATER_TOOL not in own_tools(snapshot):
         return ""
-    return later_plans.owed(turn.text, cmd, turn.planned)
+    # «во сколько?» - «в десять»: просьба, о которой переспросили, ещё не записана; «не надо, забудь» - уже и не нужна
+    answers = turn.later_asked and turn.source == ASK_REPLY and not later_plans.cancels(turn.text)
+    return later_plans.owed(f"{turn.later_asked} {turn.text}" if answers else turn.text, cmd, turn.planned, turn.wake_words)
 
 
 def read_calls(actions: Sequence[ToolCall], results: Sequence[ActionResult]) -> Tuple[ToolCall, ...]:
@@ -4680,7 +4694,7 @@ def remember_question(engine: "TurnEngine", turn: _Turn, cmd: Command, said: Seq
     пустой санузел. Вопрос ``ask`` без лица и вопрос словами речи мост отдаёт ходу голой речью
     (``command_bridge.for_turn``): ``Command.ask`` в ходе тогда нет, и вопрос виден только по «?»."""
     if ask_reply.asked(cmd):
-        engine.asked_words = (slice_text(turn), engine._clock())
+        engine.asked_words, engine.asked_later, engine.asked_met = (slice_text(turn), engine._clock()), "", turn.met
         ask_reply.offer(engine.session, said[-1] if said else None, turn.source)
 
 
@@ -4693,6 +4707,7 @@ def remember_choice(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionR
     ответа без вейка так же; слова просьбы ему не нужны - его тул в срезе и так (``tool_ask.asked_tools``)."""
     if any(chooses(result) for result in results):
         engine.asked_words = (slice_text(turn), engine._clock())
+        engine.asked_later = next((str(result.reason) for result in results if chooses(result) and result.tool == kn.LATER_TOOL), "")
         ask_reply.offer(engine.session, speech_id, turn.source)
     elif any(asks(result) for result in results):
         ask_reply.offer(engine.session, speech_id, turn.source, tool_asks=True)
@@ -4701,13 +4716,25 @@ def remember_choice(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionR
 def mark_reply(engine: "TurnEngine", turn: _Turn) -> None:
     """Ход после вопроса модели, не позже ``knowledge.ASKED_WORDS_TTL_S``: срез выбирается и по словам хода, что
     спросил (``_Turn.asked_text``). Слова отдаются одному ходу: дальше разговор идёт своими словами. Дело на потом
-    (``_Turn.later``) - не ответ на вопрос."""
+    (``_Turn.later``) - не ответ на вопрос. Спросил тул дел на потом - ход знает, что просьба ещё не записана."""
     if turn.later:
         return
-    words, at = engine.asked_words
-    engine.asked_words = ("", 0.0)
+    (words, at), reason = engine.asked_words, engine.asked_later
+    turn.named = bool(name_answered(engine, turn.source, turn.text))
+    turn.met = engine.asked_met if turn.source == ASK_REPLY else ""
+    engine.asked_words, engine.asked_later, engine.asked_met = ("", 0.0), "", ""
     if words and engine._clock() - at <= kn.ASKED_WORDS_TTL_S:
         turn.asked_text = words
+        turn.later_asked = " / ".join(words.splitlines()) if reason else ""
+
+
+def name_answered(engine: "TurnEngine", source: str, text: str) -> str:
+    """Имя, если реплика - ответ на «Как тебя зовут?» тула дел на потом: голое «Саша» - тоже представление. Без знакомства ждать его
+    нечем: ни лица, ни голоса под этим именем робот не знает. Хост спрашивает до хода - для гейта ``register_speaker``."""
+    if engine.asked_later not in kn.LATER_ASKS_NAME or source != ASK_REPLY:
+        return ""
+    reply = classify_reply(text, wake_words=engine.session.snapshot.wake_words)
+    return reply.name if reply is not None and reply.kind == NAME else ""
 
 
 def task_goes_on(engine: "TurnEngine", chain_run: ChainRun) -> bool:
@@ -5241,6 +5268,10 @@ class TurnEngine:
         self.task_words = ""
         #: Слова среза хода, что кончился вопросом модели, и когда (:func:`remember_question`, :func:`mark_reply`).
         self.asked_words: Tuple[str, float] = ("", 0.0)
+        #: О чём переспросил тул дел на потом (:func:`remember_choice`, причина отказа): просьба ждёт ответа.
+        self.asked_later = ""
+        #: Кого робот спросил по чужой просьбе (``_Turn.met``): отвечает он, а не тот, кто просил.
+        self.asked_met = ""
 
     def reset_window(self, reason: str) -> None:
         """Сброс окна по смене режима e2e (#4258); хост зовёт в потоке цикла ходов."""
@@ -5264,7 +5295,7 @@ class TurnEngine:
                      command=addressed.command, speaker=speaker, pickup_view=view, wake_words=snap.wake_words,
                      utterance_id=addressed.utterance_id, forward_meter=addressed.forward_meter,
                      hypotheses_alternatives=addressed.hypotheses.alternatives,
-                     greeted=greeted_name(snap, addressed.source), later=addressed.later,
+                     greeted=greeted_name(snap, addressed.source), later=addressed.later, met=addressed.met,
                      planned=bool(later_plans.known(self._ports)))
         self.log.begin(turn.turn_id, turn.epoch, turn.text, speaker_label(snap.speaker, snap.agent), turn.heard)
         mark_task(self, turn)

@@ -62,6 +62,16 @@ def test_the_registry_forgets_a_silent_topic():
     assert registry.names() is None
 
 
+def test_one_person_has_a_name_and_nicknames():
+    """«Когда придёт седой усач» - это Пётр Сергеевич (ADR-0182)."""
+    registry = PeopleRegistry(Clock())
+    assert registry.called("Маша") == ("Маша",)
+    registry.feed(MESSAGE)
+    assert registry.called("Пётр Сергеевич") == ("Пётр Сергеевич", "Седой усач") and registry.called("Маша") == ("Маша",)
+    registry.feed("не JSON")
+    assert registry.called("Пётр Сергеевич") == ("Пётр Сергеевич",)
+
+
 def test_the_port_gives_the_names_of_the_host():
     registry = PeopleRegistry(Clock())
     registry.feed(MESSAGE)

@@ -1,0 +1,116 @@
+"""Кого робот видит и слышит - делам «когда придёт Маша…» (ADR-0182, ``rob_box_dialog.later_wait``).
+
+Диалог знает, чьё лицо в кадре и чей голос узнан; список дел - у владельца тула. Пока в списке есть дело до встречи, :class:`MeetWatch`
+раз в :data:`TELL_S` секунд говорит ему темой :data:`TOPIC`, кто рядом, сколько его не было до этого и сколько он уже здесь. Робот занят
+(``ready``: говорит, поёт, распоряжается оператор) - молчит и скажет, когда освободится, если человек ещё рядом: дело, отданное занятому
+роботу, пропало бы.
+
+Одному кадру не верим: чужое лицо на миг похоже на знакомое, вешалка - на человека. Нужны :data:`FACE_FRAMES` кадра с лицом или
+:data:`BODY_FRAMES` с человеком подряд; маркеру Встречи и узнанному голосу верим сразу. Чистый модуль: события и часы даёт хост.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass
+from typing import Callable, Dict, Sequence, Tuple
+
+from rob_box_dialog.later_wait import Seen
+from rob_box_dialog.words import name_key
+
+#: Контракт темы: ``std_msgs/String`` с :meth:`rob_box_dialog.later_wait.Seen.wire`.
+TOPIC = "/dialog/met"
+#: Кадров, чтобы поверить лицу и чтобы поверить, что это человек; подряд - не реже, чем раз в столько секунд.
+FACE_FRAMES, BODY_FRAMES, FRAME_GAP_S = 2, 3, 3.0
+#: Не видно и не слышно дольше - ушёл, следующий раз будет новой встречей, с.
+GONE_S = 30.0
+#: Столько после последнего кадра или фразы человек ещё рядом, с.
+HERE_S = 8.0
+#: Как часто повторять, пока он здесь: владелец мог перезапускаться, а робот - освободиться, с.
+TELL_S = 4.0
+#: Кто-то пришёл, а кто - видно не сразу: столько ждём, не узнаем ли, с.
+WHO_S = 3.0
+#: Уверенность детектора, ниже которой это ещё не человек.
+BODY_SURE = 0.6
+#: Ключ «кто угодно» среди встреч.
+_SOMEBODY = ""
+
+
+@dataclass
+class _Visit:
+    """Человек рядом: с какой секунды и по какую, сколько его не было до этого, как его зовут, когда о нём сказали."""
+
+    since: float
+    last: float
+    away: float
+    name: str = ""
+    aliases: Tuple[str, ...] = ()
+    told: float = -math.inf
+
+
+class MeetWatch:
+    """``tell`` - сказать владельцу списка, ``waiting`` - ждёт ли встречи хоть одно дело, ``ready`` - свободен ли робот, ``called`` - имя и
+    все клички человека (``people_registry.PeopleRegistry.called``)."""
+
+    def __init__(self, tell: Callable[[Seen], None], waiting: Callable[[], bool], ready: Callable[[], bool] = lambda: True,
+                 called: Callable[[str], Sequence[str]] = lambda name: (name,), clock: Callable[[], float] = time.monotonic) -> None:
+        self.tell, self._waiting, self._ready, self._called, self._clock = tell, waiting, ready, called, clock
+        self._start = clock()
+        self._visits: Dict[str, _Visit] = {}
+        self._hints: Dict[str, Tuple[float, float, int]] = {}  # кому ещё не верим: первый кадр, последний, сколько их
+
+    def face(self, name: str = "", nickname: str = "", sure: bool = False) -> None:
+        """Лицо в кадре; ``name`` пусто - имени не знаем, ``nickname`` - кличка такого лица; ``sure`` - маркер Встречи: он по многим
+        кадрам."""
+        if name or nickname:
+            self._note(name, nickname, FACE_FRAMES if sure else 1, FACE_FRAMES)
+        self._note("", "", BODY_FRAMES if sure else 1, BODY_FRAMES)
+        self.tick()
+
+    def body(self, confidence: float) -> None:
+        """Человек в кадре, а лица не видно."""
+        if confidence >= BODY_SURE:
+            self._note("", "", 1, BODY_FRAMES)
+            self.tick()
+
+    def voice(self, name: str) -> None:
+        """Узнан по голосу; ``name`` пусто - голос не узнан."""
+        if name:
+            self._note(name, "", FACE_FRAMES, FACE_FRAMES)
+            self._note("", "", BODY_FRAMES, BODY_FRAMES)
+
+    def tick(self) -> None:
+        """Сказать, кто здесь. Хост зовёт и сам, раз в секунду: робот освободился, а нового кадра нет."""
+        if not self._waiting():
+            return
+        now = self._clock()
+        here = {key: visit for key, visit in self._visits.items() if now - visit.last <= HERE_S}
+        if len(here) > 1 or now - here.get(_SOMEBODY, _Visit(now, now, 0.0)).since < WHO_S:
+            here.pop(_SOMEBODY, None)  # кто это, уже знаем - или вот-вот узнаем
+        due = [visit for visit in here.values() if now - visit.told >= TELL_S]
+        if not due or not self._ready():
+            return
+        for visit in due:
+            visit.told = now
+            self.tell(Seen(visit.name, visit.aliases, round(visit.away, 1), round(now - visit.since, 1)))
+
+    def _note(self, name: str, nickname: str, frames: int, enough: int) -> None:
+        """Кадр или фраза: человек всё ещё здесь - или пришёл, если кадров хватает."""
+        now, key = self._clock(), name_key(name or nickname)
+        visit = self._visits.get(key)
+        if visit is not None and now - visit.last <= GONE_S:
+            visit.last = now
+            return
+        first, last, count = self._hints.pop(key, (now, now, 0))
+        if now - last > FRAME_GAP_S:
+            first, count = now, 0
+        if count + frames < enough:
+            self._hints[key] = (first, now, count + frames)
+            return
+        known = tuple(self._called(name)) if name else ()
+        aliases = tuple(one for one in (*known, nickname) if one and one != name)
+        self._visits[key] = _Visit(first, now, first - (visit.last if visit else self._start), name, aliases)
+
+
+__all__ = ["BODY_FRAMES", "BODY_SURE", "FACE_FRAMES", "GONE_S", "HERE_S", "MeetWatch", "TELL_S", "TOPIC", "WHO_S"]

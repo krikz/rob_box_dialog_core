@@ -100,7 +100,7 @@ def test_without_a_question_the_next_turn_has_only_its_own_words():
 
 class _Engine:
     def __init__(self, words, at, now):
-        self.asked_words = (words, at)
+        self.asked_words, self.asked_later, self.asked_met = (words, at), "", ""
         self.now = now
 
     def _clock(self):

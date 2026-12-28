@@ -6,15 +6,15 @@
 
 from __future__ import annotations
 
-from typing import Any, List, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import phrases
+from rob_box_dialog import later_meet, phrases
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.waypoint_names import same_word, tokens
 from rob_box_dialog.when import by_name, names_new_year, names_time
-from rob_box_dialog.words import has_form, has_word
+from rob_box_dialog.words import asks_question, has_form, has_word
 
 #: «Хватит ездить»: после «хватит» - чего не делать, а не новая просьба.
 _INFINITIVE = ("ть", "ться", "ти", "тись", "чь")
@@ -24,12 +24,17 @@ SECTION = "planned"
 
 def known(ports: Any) -> Tuple[Any, ...]:
     """Дела на потом; порта у хоста нет - пусто."""
-    ask = getattr(ports, "planned", None)
-    return tuple(ask() or ()) if callable(ask) else ()
+    return tuple(deed for deed in _listed(ports) if not deed.done)
 
 
 def titles(ports: Any) -> List[str]:
-    return [deed.title for deed in known(ports)]
+    """Раздел снимка: что впереди и что уже сделано при встрече - «ты передал Маше?»."""
+    return [deed.title for deed in _listed(ports)]
+
+
+def _listed(ports: Any) -> Tuple[Any, ...]:
+    ask = getattr(ports, "planned", None)
+    return tuple(ask() or ()) if callable(ask) else ()
 
 
 def with_tool(ports: Any, offered: Sequence[Any], snapshot: Any, text: str) -> Sequence[Any]:
@@ -65,7 +70,7 @@ def cancels(text: str) -> bool:
     return has_word(text or "", kn.LATER_CANCEL_STEMS)
 
 
-def owed(text: str, cmd: Any, planned: bool = False) -> str:
+def owed(text: str, cmd: Any, planned: bool = False, wake_words: Optional[Sequence[str]] = None) -> str:
     """Дело на потом просили, а в команде его нет - причина повтора: «съезди в холл, а через час напомни мне про врача» - одна
     поездка; «в новый год поздравь всех» - поздравляет сразу; «таймер отменил» - одними словами. ``planned`` - запланировано ли
     что-нибудь. Модель спросила или сама велит молчать - не забыла: пусто."""
@@ -76,8 +81,13 @@ def owed(text: str, cmd: Any, planned: bool = False) -> str:
         return kn.VIOLATION_LATER_NOT_CANCELLED if planned else kn.VIOLATION_LATER_FORGOTTEN
     if names_new_year(said) and has_word(said, kn.LATER_NEW_YEAR_STEMS):
         return kn.VIOLATION_LATER_NOT_NOW
+    return kn.VIOLATION_LATER_FORGOTTEN if _not_for_now(said, wake_words) else ""
+
+
+def _not_for_now(said: str, wake_words: Optional[Sequence[str]]) -> bool:
+    """Без тула не сбудется: «через час напомни», «когда придёт Маша, скажи ей…»."""
     timed = has_word(said, kn.LATER_MUST_STEMS) and (names_time(said) or by_name(said) != said)
-    return kn.VIOLATION_LATER_FORGOTTEN if timed else ""
+    return timed or later_meet.waits(said) and not asks_question(later_meet.without(said), wake_words)
 
 
 def _only_claims(speech: str, planned: bool) -> bool:

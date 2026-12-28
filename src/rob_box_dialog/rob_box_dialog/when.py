@@ -376,6 +376,12 @@ def names_day(text: str) -> bool:
     return bool(_DAYS.search(Phrase(text or "").line))
 
 
+def day_said(text: str) -> str:
+    """Слова о дне или части суток: «завтра», «в пятницу», «вечером»; их нет - пусто."""
+    found = _DAYS.search(Phrase(text or "").line)
+    return found[0] if found else ""
+
+
 def puts_off(text: str) -> bool:
     """Может ли реплика просить на потом: назван срок, час (:func:`names_time`) или хотя бы день."""
     return names_time(text) or bool(_SOME_DAY.search(text or ""))

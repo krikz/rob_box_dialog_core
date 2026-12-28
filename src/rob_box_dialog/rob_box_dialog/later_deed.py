@@ -10,6 +10,8 @@ from typing import Any, Callable, List, NamedTuple, Optional, Sequence
 
 #: Виды дел (аргумент ``do`` тула): сказать человеку в срок, самому сделать в срок, сообщить, что время вышло.
 REMIND, ACT, TIMER = "remind", "act", "timer"
+#: Сколько помнить сделанное при встрече, с.
+KEPT_S = 86400.0
 
 Log = Callable[[str], None]
 
@@ -18,7 +20,12 @@ class Deed(NamedTuple):
     """Одно дело. ``due`` - секунда срока, если сказали «через»; ``at`` - местное время, если назвали час: сменился пояс, а
     семь утра осталось семью утра. ``days`` - дни недели повтора, ``every`` - повтор через столько секунд до ``until``,
     ``span`` - на сколько таймер. ``promise`` - то же от первого лица. ``chat`` - чат, откуда просили (пусто - голосом),
-    ``who`` - кто, если его узнали, ``asked`` - когда."""
+    ``who`` - кто, если его узнали, ``asked`` - когда.
+
+    Дело до встречи (``later_wait``): ``meet`` - с кем (имя или ``later_meet.ANYONE``), ``said`` - условие словами робота, ``since`` - не
+    раньше этой секунды, ``until`` - сколько ждать, ``gap`` - сколько секунд его перед этим не было видно, ``each`` - каждый раз
+    (``last`` - прошлый), ``mine`` - сказать не встреченному, а тому, кто просил. ``done`` - когда сделано, ``met`` - при ком и ``answer`` -
+    что он ответил: сделанное робот помнит ещё :data:`KEPT_S` - «ты передал?»."""
 
     kind: str
     text: str = ""
@@ -32,6 +39,16 @@ class Deed(NamedTuple):
     chat: str = ""
     who: str = ""
     asked: float = 0.0
+    meet: str = ""
+    said: str = ""
+    since: float = 0.0
+    gap: int = 0
+    each: bool = False
+    mine: bool = False
+    last: float = 0.0
+    done: float = 0.0
+    met: str = ""
+    answer: str = ""
 
 
 class LocalClock:
@@ -56,7 +73,9 @@ class LocalClock:
         return (at.replace(tzinfo=self._zone) if self._zone else at).timestamp()
 
     def due(self, deed: Deed) -> float:
-        """Секунда срока."""
+        """Секунда срока; у дела до встречи - до какой ждать, у сделанного - до какой помнить."""
+        if deed.done or deed.meet:
+            return deed.done + KEPT_S if deed.done else deed.until
         return self.second_of(datetime.fromisoformat(deed.at)) if deed.at else deed.due
 
     def jumped(self) -> float:
@@ -130,7 +149,7 @@ class Shelf:
 
     def shift(self, jump: float) -> None:
         """Часы прыгнули на ``jump`` - «через пять минут» остаётся через пять минут."""
-        if not any(deed.due for deed in (*self.items, *(self._aside or ()))):
+        if not any(deed.due or deed.meet for deed in (*self.items, *(self._aside or ()))):
             return
         self._log(f"⏰ [later] часы прыгнули на {jump:.0f} с")
         if self._aside is not None:
@@ -143,13 +162,19 @@ class Shelf:
 
 
 def _to_chat(deed: Deed) -> bool:
-    """Напоминание в чат: робот при нём не едет и не говорит."""
-    return bool(deed.chat) and deed.kind != ACT
+    """Напоминание в чат: робот при нём не едет и не говорит. Просьба из чата передать что-то встреченному звучит вслух."""
+    return bool(deed.chat) and deed.kind != ACT and not (deed.meet and deed.text and not deed.mine)
+
+
+#: Секунды дела, отсчитанные по часам робота.
+_COUNTED = ("due", "until", "asked", "last", "done")
 
 
 def _shifted(deed: Deed, jump: float) -> Deed:
-    """Срок «через» прыгает вместе с часами, названный час остаётся."""
-    return deed._replace(due=deed.due + jump, until=deed.until + jump if deed.until else 0.0) if deed.due else deed
+    """Срок «через» и ожидание встречи прыгают вместе с часами, названный час остаётся."""
+    if not deed.due and not deed.meet:
+        return deed
+    return deed._replace(**{name: getattr(deed, name) + jump for name in _COUNTED if getattr(deed, name)})
 
 
-__all__ = ["ACT", "Deed", "LocalClock", "Log", "REMIND", "Shelf", "TIMER", "listed", "read_deeds", "unlisted", "write_deeds"]
+__all__ = ["ACT", "Deed", "KEPT_S", "LocalClock", "Log", "REMIND", "Shelf", "TIMER", "listed", "read_deeds", "unlisted", "write_deeds"]

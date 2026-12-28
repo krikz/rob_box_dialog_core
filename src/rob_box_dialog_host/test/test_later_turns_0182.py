@@ -133,6 +133,96 @@ def test_the_checks_end_and_their_deeds_are_not_done(due, before):
     assert len(host.go(due)) > before, "новое дело - уже в новом режиме"
 
 
+# -- до встречи: «когда придёт Маша, передай ей…» --------------------------------------------------------------------
+
+DINNER = Due("remind", "ужин в холодильнике", "Маша, просили передать: ужин в холодильнике.", met="Маша")
+KEYS = Due("act", "спроси, где ключи", asked_at="в 15:20", met="Степаныч")
+
+
+def test_the_one_who_came_is_told_once():
+    """Повтор через полминуты услышала бы пустая комната."""
+    assert [text for _, _, text in Host().go(DINNER)] == [DINNER.say]
+
+
+@pytest.mark.parametrize("due", [DINNER, KEYS])
+def test_the_one_who_came_does_not_wait_for_the_trip_and_the_greeting(due):
+    """Робот объезжает этаж и встретил Степаныча; поздоровался и ждёт «привет» - человек пройдёт мимо."""
+    host = Host(arrives_at=300.0, frame="GreetingReply")
+    assert [at for at, _, _ in host.go(due)] == [0.0]
+
+
+def test_the_one_who_came_waits_for_the_end_of_the_speech():
+    assert Host(free_at=7.0).go(DINNER)[0][0] == 7.0 and Host(free_at=7.0).go(KEYS)[0][0] == 7.0
+
+
+def test_a_trip_at_the_meeting_waits_for_the_other_trip():
+    assert Host(arrives_at=50.0).go(Due("act", "поезжай в столовую", met="Маша"))[0][0] == 50.0
+
+
+@pytest.mark.parametrize("host, ready", [
+    (Host(), True), (Host(free_at=5.0), False), (Host(frame="Silence"), False), (Host(frame="OperatorHold"), False),
+    (Host(frame=kn.ASK_REPLY_SCENE), False), (Host(frame="GreetingReply"), True), (Host(arrives_at=99.0), True),
+])
+def test_when_the_robot_may_speak_to_the_one_who_came(host, ready):
+    host.now = 1.0
+    assert host.later.ready() is ready
+
+
+def test_the_one_who_has_just_spoken_is_answered_first():
+    host = Host()
+    host.now = 10.0
+    host.later.heard()
+    assert not host.later.ready()
+    host.now += later_turns.TALK_S
+    assert host.later.ready()
+
+
+class Asked(Host):
+    """Робот спросил того, кто пришёл: после хода открыто окно ответа."""
+
+    async def turn(self, addressed):
+        await super().turn(addressed)
+        self.frame = kn.ASK_REPLY_SCENE
+
+    def go(self, due, *answers):
+        """Ответы - пока робот ждёт; возвращает дела, на которые ответили."""
+        async def main():
+            work = asyncio.ensure_future(self.later.work(due))
+            while self.later._question is None:
+                await asyncio.sleep(0)
+            told = [self.later.answered(text, ()) for text in answers]
+            await work
+            return told
+
+        return asyncio.run(main())
+
+
+def test_the_answer_belongs_to_the_question():
+    host = Asked()
+    assert host.go(KEYS, "ключи у вахтёра", "и ещё одни у Маши") == [KEYS, None], "ответ - один"
+
+
+def test_a_question_in_return_is_not_the_answer_yet():
+    assert Asked().go(KEYS, "а какие ключи?", "у вахтёра") == [None, KEYS]
+
+
+def test_another_talk_is_not_the_answer():
+    host = Asked()
+    host.go(KEYS)
+    host.later.heard(reply=True)
+    host.later.heard()
+    assert host.later.answered("у вахтёра", ()) is None
+
+
+def test_the_silence_is_told_to_the_chat():
+    host = Asked()
+    host.go(KEYS._replace(report="telegram:7"))
+    assert host.turns[-1] == (7, kn.LATER_SAY_SOURCE, "Степаныч здесь. Я спросил, но ответа не расслышал.")
+    answered = Asked()
+    answered.go(KEYS._replace(report="telegram:7"), "у вахтёра")
+    assert len(answered.turns) == 1, "ответ в чат шлёт владелец списка"
+
+
 def test_what_was_asked_in_the_chat_comes_to_the_chat():
     host = Host()
     said = host.go(Due("remind", "чай", "Напоминаю: чай.", "telegram:7"), Due("act", "включи музыку", "", "telegram:7", "19:40"))
