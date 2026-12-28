@@ -107,7 +107,7 @@ def test_the_word_is_kept_until_it_is_cancelled():
     assert book.ask(PARTY) == "Когда скажешь «вечеринка», включу музыку и потанцую. Помню, пока не отменишь."
     book.now += 4 * WAIT_S
     assert book.later.tick() == () and book.plans() == ["когда скажешь «вечеринка», включу музыку и потанцую"]
-    assert book.ask({"do": "cancel", "what": "слово вечеринка"}, "забудь слово вечеринка") == "Отменил: когда скажешь «вечеринка», включу музыку и потанцую."
+    assert book.ask({"do": "cancel", "what": "слово вечеринка"}, "забудь слово вечеринка") == "Отменил обещание: когда скажешь «вечеринка», включу музыку и потанцую."
     assert book.plans() == []
 
 
@@ -159,7 +159,7 @@ def test_the_word_itself_tells_one_deed_from_another():
     book.ask(PARTY)
     book.ask({"do": "act", "when": "на слово скучно", "what": "расскажи анекдот", "promise": "расскажу анекдот"})
     book.ask({"do": "act", "when": "когда услышишь «пожар»", "what": "мигай красным", "promise": "буду мигать красным"})
-    assert book.ask({"do": "cancel", "when": "на слово «скучно»"}) == "Отменил: когда услышу «скучно», расскажу анекдот."
+    assert book.ask({"do": "cancel", "when": "на слово «скучно»"}) == "Отменил обещание: когда услышу «скучно», расскажу анекдот."
 
 
 def test_another_word_instead_of_the_old_one():

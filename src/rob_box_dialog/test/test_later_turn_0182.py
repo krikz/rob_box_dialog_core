@@ -264,7 +264,7 @@ def test_the_cancel_in_the_same_phrase_is_done_by_the_tool():
     halt = {"tool": kn.STOP_TOOL, "args": {}}
     ports = Planner([does(trip("холл"), speech="Объезжаю."), does(put(do="cancel", what="объезд этажа"), halt)], ROUND)
     asyncio.run(stopped(ports, "Робот, хватит, больше не объезжай, отмени"))
-    assert said(ports)[-2:] == ["Остановился.", "Отменил: каждые десять минут буду объезжать этаж."] and ports.book.items == []
+    assert said(ports)[-2:] == ["Остановился.", "Отменил обещание: каждые десять минут буду объезжать этаж."] and ports.book.items == []
     assert kn.LATER_TOOL in ports.asked[-1][1]
 
 
@@ -433,7 +433,7 @@ def test_the_word_is_written_down_by_the_code_when_the_model_only_promises():
 def test_the_word_is_forgotten_by_the_code_when_the_model_only_says_so():
     ports = Planner([words("Хорошо, забыл."), words("Забыл, честно.")], PARTY)
     run(ports, Addressed("забудь слово вечеринка", VOICE), session=robot())
-    assert said(ports) == ["Отменил: когда скажешь «вечеринка», включу музыку."] and ports.book.items == []
+    assert said(ports) == ["Отменил обещание: когда скажешь «вечеринка», включу музыку."] and ports.book.items == []
 
 
 def test_a_word_that_was_said_is_a_request_for_now():

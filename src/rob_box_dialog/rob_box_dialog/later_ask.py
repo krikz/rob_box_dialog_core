@@ -31,7 +31,9 @@ _DAY_HOURS, _MORNING = (8, 22), 10
 _SMALL = frozenset("про о об обо насчет для на под в во с к по и мне меня нам нас".split())
 _ALL = frozenset("все всех".split())
 #: Чем человек называет вид дела, а не само дело: «отмени таймер», «отмени напоминание про врача».
-_KIND_NAMES: Mapping[str, str] = {"таймер": TIMER, "напоминание": REMIND, "напоминалка": REMIND, "будильник": REMIND}
+#: «Отмени будильник» - вид «будильник», а не всякое напоминание: рядом «передай Маше…» робот спрашивал «О каком речь?» (№41, 28.12.2026).
+WAKE_KIND = "wake"
+_KIND_NAMES: Mapping[str, str] = {"таймер": TIMER, "напоминание": REMIND, "напоминалка": REMIND, "будильник": WAKE_KIND}
 #: «Разбуди меня»: что говорит будильник, какими словами его просят и отменяют; ``TIME_OUT`` - «таймер на восемь вечера».
 WAKE_UP, TIME_OUT, _WAKE, _ME = "пора вставать", "время вышло", "разбуд", frozenset("меня нас нам мне пожалуйста".split())
 _WAKING, _HEARD_ME = (_WAKE, "будит", "побудк"), re.compile(r"(?<!\w)разбуд\w* (?:меня|нас)(?!\w)")
@@ -119,7 +121,7 @@ def _in_time(do: str, when: Moment, text: str, promise: str, now: datetime, term
         return Order(REMIND, when, _timer_name(text) or (WAKE_UP if has_word(f"{text} {heard}", ("будильник", *_WAKING)) else TIME_OUT))
     if do == TIMER:
         return Order(do, when, _timer_name(text))
-    if do == ACT and _wakes_me(text, heard):  # будильник повторит, если не проснулись
+    if do == ACT and _wakes_me(_untimed(text, when, now, term), heard):  # будильник повторит, если не проснулись; «в семь» модель пишет и в what
         return Order(REMIND, when, WAKE_UP)
     return Order(do, when, _untimed(text, when, now, term), _untimed(promise, when, now, term))
 
@@ -308,8 +310,9 @@ def _the_repeat(deeds: Sequence[Deed]) -> List[Deed]:
 
 
 def _is_kind(deed: Deed, kinds: FrozenSet[str]) -> bool:
-    """«Отмени будильник» - и о деле «разбуди Машу»."""
-    return deed.kind in kinds or REMIND in kinds and has_word(deed.text, (_WAKE,))
+    """«Отмени будильник» - будильник и дело «разбуди Машу»; «отмени напоминание» - и будильник."""
+    wakes = deed.text == WAKE_UP or has_word(deed.text, _WAKING)
+    return deed.kind in kinds or wakes and bool(kinds & {REMIND, WAKE_KIND})
 
 
 def _told_apart(text: str) -> Tuple[FrozenSet[str], List[str]]:
@@ -332,7 +335,7 @@ def _same_hour(one: datetime, other: datetime) -> bool:
 
 def _kind_of(word: str) -> str:
     """Вид дела, который назвали этим словом: «таймеры» - таймер, «разбудить» - будильник; другое слово - пусто."""
-    return next((kind for name, kind in _KIND_NAMES.items() if same_word(word, name)), REMIND if word.startswith(_WAKING) else "")
+    return next((kind for name, kind in _KIND_NAMES.items() if same_word(word, name)), WAKE_KIND if word.startswith(_WAKING) else "")
 
 
 #: Аргумент в кавычках целиком: «"про врача"». Кавычки внутри - слова человека: «скажи „отзыв“».

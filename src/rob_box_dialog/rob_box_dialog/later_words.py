@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, Sequence, Tuple
 
 from rob_box_dialog import later_events, later_meet, later_spoken, phrases
 from rob_box_dialog.later_ask import Order
@@ -49,6 +49,15 @@ def waiting(deed: Deed, since: Optional[datetime], now: datetime) -> str:
         return f"{when} {'напишу сюда' if deed.chat else 'скажу тебе'}"
     to_you = deed.mine and not _himself(deed) and deed.promise != later_meet.SAYS
     return f"{when} {deed.promise}{' тебе' if to_you else ''}{later_meet.told(deed.text)}"
+
+
+def cancelled(rows: Sequence[Tuple[Deed, str]]) -> str:
+    """Что отменил: ``rows`` - дело и как его назвать. Обещание робота - со словом «обещание»: «Отменил обещание: в три часа поеду в
+    столовую». Без него на слух это снова обещание (робот №41, 28.12.2026: «Отменил: завтра в семь утра разбужу вас»)."""
+    names = "; ".join(title for _deed, title in rows)
+    promised = bool(rows) and all(deed.promise and deed.promise in title for deed, title in rows)
+    key = "later.cancelled_promises" if promised and len(rows) > 1 else "later.cancelled_promise" if promised else "later.cancelled"
+    return phrases.text(key, names=names)
 
 
 def hint(deed: Deed, title: str) -> str:
@@ -211,4 +220,4 @@ def _left(seconds: float, after: bool = False) -> str:
 
 
 __all__ = ["EVERY_LASTS_S", "about", "again", "answered", "capital", "done", "here", "hint", "is_trip", "line", "met_line", "met_report", "on_word",
-           "promise", "promise_to_wait", "title", "waiting"]
+           "promise", "promise_to_wait", "title", "waiting", "cancelled"]

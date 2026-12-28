@@ -270,15 +270,13 @@ class Later:
             return _refusal("later_no_such", names=_hints(deeds, self._time))
         if len(found) > 1 and not order.every:
             return _refusal("later_which", names=_hints(found, self._time))
-        names = "; ".join(titled(deed, self._time) for deed in found[:TOLD])
-        return self._move(found[0], order) if order.do == MOVE else self._cancel(found, names)
+        return self._move(found[0], order) if order.do == MOVE else self._cancel(found)
 
-
-    def _cancel(self, deeds: Sequence[Deed], names: str) -> Reply:
+    def _cancel(self, deeds: Sequence[Deed]) -> Reply:
         self._keep([deed for deed in self.items if deed not in deeds])
         self._gone.note(deeds, self._time.second())
         self._log(f"⏰ [later] снято: {len(deeds)}")
-        return Reply(True, phrases.text("later.cancelled", names=names))
+        return Reply(True, later_words.cancelled([(deed, titled(deed, self._time)) for deed in deeds[:TOLD]]))
 
     def _move(self, deed: Deed, order: Order) -> Reply:
         if deed.meet and order.shift:  # «добавь пять минут» - до встречи срока нет
