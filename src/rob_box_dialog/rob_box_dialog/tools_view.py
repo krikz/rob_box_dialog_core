@@ -28,7 +28,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.command import Command, bare_answer
 from rob_box_dialog.session import SessionSnapshot
-from rob_box_dialog import later_meet, phrases, waypoint_names
+from rob_box_dialog import later_events, later_meet, phrases, waypoint_names
 from rob_box_dialog.when import puts_off
 from rob_box_dialog.words import (asks_robot_to_act, has_form, has_speech_manner, has_word, introduces_self,
                                   name_tokens, names_where_to, silence_noun_asked, without_forms)
@@ -58,7 +58,7 @@ def groups_for(snapshot: SessionSnapshot, text: str, carry: Sequence[str] = (),
 def _only_time(text: str) -> set:
     """Группа дел на потом, если её открыл один срок: «на десять», «в пять» - ответ на вопрос прошлого хода («На сколько
     громкость?»), и его группы остаются."""
-    return set() if has_word(text, kn.LATER_STEMS + kn.LATER_EVENT_STEMS) or later_meet.waits(text) else {kn.LATER_GROUP}
+    return set() if has_word(text, kn.LATER_STEMS + kn.LATER_EVENT_STEMS) or later_events.waits(text) else {kn.LATER_GROUP}
 
 
 def _faces_for(agent: str, text: str, named: set, carry: Sequence[str] = (),
@@ -456,7 +456,7 @@ def _by_rule(text: str) -> set:
     """Группы, которые открывает правило: ни основой, ни формой таблицы эти слова не поймать."""
     rules = (
         (kn.LATER_GROUP, puts_off),  # «через пять минут поезжай», «в три часа включи», «завтра съезди» (ADR-0182)
-        (kn.LATER_GROUP, later_meet.waits),  # «когда придёт Маша, передай ей», «расскажи Маше анекдот, когда она придёт»
+        (kn.LATER_GROUP, later_events.waits),  # «когда придёт Маша, передай ей», «расскажи анекдот, когда закончится песня»
         (kn.LATER_GROUP, later_meet.leaves),  # «когда Маша уйдёт» - не умеет, и сказать об этом велит описание тула
         (kn.SELF_INTRO_GROUP, introduces_self),  # «здравствуй, я Саша»
         (kn.FACE_ASK_GROUP, face_asked),  # «покажи победу»: «покажи» без «победы» лицо не просит

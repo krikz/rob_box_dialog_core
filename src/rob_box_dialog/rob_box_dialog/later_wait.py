@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Any, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, List, NamedTuple, Optional, Sequence, Tuple
 
 from rob_box_dialog.later_deed import ACT, REMIND, Deed
+from rob_box_dialog.later_events import FREE, UNPLUGGED, OwnState, is_event, is_thing
 from rob_box_dialog.later_meet import ANYONE, TELLS, Meeting, is_him
 from rob_box_dialog.when import DAY, MINUTE
 
@@ -19,6 +20,10 @@ from rob_box_dialog.when import DAY, MINUTE
 WAIT_S = 7 * DAY
 #: Сколько перед встречей человека не должно быть видно: вернулся; пришёл кто угодно; пришёл ещё раз («каждый раз, когда придёт Маша»).
 BACK_S, NOBODY_S, AGAIN_S = 2 * MINUTE, MINUTE, 10 * MINUTE
+#: ...а провод и музыка (``later_events.OwnState``) просто переменились: до просьбы было наоборот.
+CHANGE_S = 1
+#: Поездка подошла, а робот на зарядке: столько он ждёт, пока отключат провод.
+HELD_S = 15 * MINUTE
 #: Сколько после вопроса слова человека ещё ответ на него.
 ANSWER_S = 3 * MINUTE
 
@@ -57,6 +62,8 @@ def waiting(deed: Deed, met: Meeting, since: Optional[float], now: float) -> Dee
 
 
 def _gap(met: Meeting, who: str, asker: str) -> int:
+    if is_event(who) and not is_thing(who):
+        return CHANGE_S if who != FREE else 0
     if who == ANYONE:
         return NOBODY_S
     if met.back or asker and is_him(who, (asker,)):
@@ -72,9 +79,23 @@ def is_time(deed: Deed, seen: Seen, now: float) -> bool:
 
 
 def _is_who(deed: Deed, seen: Seen) -> bool:
-    """«Кто-нибудь» - не тот, кто просил: он уже знает, что пришёл."""
+    """«Кто-нибудь» - не тот, кто просил: он уже знает, что пришёл; и не кошка (``later_events``)."""
+    if is_event(deed.meet) or is_event(seen.name):
+        return deed.meet == seen.name
     names = (seen.name, *seen.aliases)
     return is_him(deed.meet, names) if deed.meet != ANYONE else not is_him(deed.who, names)
+
+
+def changes(own: OwnState, deeds: Sequence[Deed]) -> List[Seen]:
+    """Что переменилось у самого робота. «Когда освободишься» - сразу: свободен ли он, знает диалог, он и ждёт (``later_turns``)."""
+    seen = [Seen(one.key, away=one.lasted, here=one.ago) for one in own.turned()]
+    return [*seen, Seen(FREE)] if any(deed.meet == FREE and not deed.done for deed in deeds) else seen
+
+
+def held(deed: Deed, now: float) -> Deed:
+    """Ехать пора, а робот на проводе: тронется, как только его отключат."""
+    return Deed(ACT, deed.text, deed.promise, chat=deed.chat, who=deed.who, asked=now, meet=UNPLUGGED, said="когда отключишь провод",
+                until=now + HELD_S, gap=CHANGE_S)
 
 
 def after(deed: Deed, seen: Seen, now: float) -> Deed:
@@ -100,5 +121,5 @@ def asked_words(asked: datetime, now: datetime) -> str:
     return f"в {asked:%H:%M}" if asked.date() == now.date() else f"{asked:%d.%m} в {asked:%H:%M}"
 
 
-__all__ = ["AGAIN_S", "ANSWER_S", "BACK_S", "NOBODY_S", "Seen", "WAIT_S", "after", "asked_of", "asked_words", "is_time", "relay", "seen_of",
-           "waiting"]
+__all__ = ["AGAIN_S", "ANSWER_S", "BACK_S", "HELD_S", "NOBODY_S", "Seen", "WAIT_S", "after", "asked_of", "asked_words", "changes", "held", "is_time",
+           "relay", "seen_of", "waiting"]

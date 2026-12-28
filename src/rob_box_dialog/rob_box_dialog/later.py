@@ -13,7 +13,8 @@
 (:func:`planned`): иначе на «хватит, больше не объезжай, отмени» робот останавливал поездку, а через десять минут ехал снова.
 
 Вместо срока бывает встреча: «когда придёт Маша, передай ей…» (``later_meet``, ``later_wait``). Кого робот видит и слышит, говорит
-диалог (:meth:`Later.met`). Чистый модуль: часы, файл и пояс даёт хост.
+диалог (:meth:`Later.met`). Или событие: «когда увидишь кошку», «когда отключу провод», «когда закончится песня» (``later_events``);
+провод и музыку смотрит сам список. Чистый модуль: часы, файл и пояс даёт хост.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from datetime import datetime, timedelta, tzinfo
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_meet, later_wait, later_words, phrases
+from rob_box_dialog import later_events, later_meet, later_wait, later_words, phrases
 from rob_box_dialog.address import Addressed
 from rob_box_dialog.command import ToolCall
 from rob_box_dialog.later_ask import CANCEL, EVERY_MIN_S, LIST, MOVE, Order, hour_on, meant, order_of
@@ -64,8 +65,9 @@ class Reply(NamedTuple):
 
 class Due(NamedTuple):
     """Дело, чей срок подошёл: ``say`` - готовая фраза (напоминание, таймер, пропущенное), пусто - просьбу исполняет модель;
-    ``asked_at`` - во сколько просили, ``met`` - кто перед роботом, если ждали встречи (``later_meet.ANYONE`` - имени не знает), ``by`` -
-    кто просил, ``report`` - чат, который ждёт ответа: спрашивает робот вслух, сам."""
+    ``asked_at`` - во сколько просили, ``met`` - кто перед роботом, если ждали встречи (``later_meet.ANYONE`` - имени не знает), или ключ
+    события (``later_events``), ``here`` - то же вслух: «Маша здесь.», «Вижу кошку.»; ``by`` - кто просил, ``report`` - чат, который ждёт
+    ответа: спрашивает робот вслух, сам."""
 
     kind: str
     text: str
@@ -75,6 +77,7 @@ class Due(NamedTuple):
     met: str = ""
     by: str = ""
     report: str = ""
+    here: str = ""
 
     def wire(self) -> str:
         """Событие одной строкой JSON - от владельца тула диалогу."""
@@ -131,8 +134,11 @@ def due_turn(due: Due) -> Addressed:
         return Addressed("", kn.LATER_SAY_SOURCE, later=due.say)
     if not due.met:
         return Addressed(due.text, kn.LATER_SOURCE, later=kn.LATER_NOTE.format(asked=due.asked_at))
-    who = kn.LATER_MET_STRANGER if due.met == later_meet.ANYONE else due.met
     asker = f" (просит {due.by})" if due.by else " (просят из чата)" if due.report else ""
+    if later_events.is_event(due.met):
+        note = kn.LATER_SEEN_NOTE if later_events.is_thing(due.met) else kn.LATER_HAPPENED_NOTE
+        return Addressed(due.text, kn.LATER_SOURCE, later=note.format(asked=due.asked_at, by=asker, what=due.here.rstrip(".")))
+    who = kn.LATER_MET_STRANGER if due.met == later_meet.ANYONE else due.met
     note = (kn.LATER_MET_CHAT_NOTE if due.chat else kn.LATER_MET_NOTE).format(asked=due.asked_at, by=asker, who=who)
     return Addressed(due.text, kn.LATER_SOURCE, later=note, met=who)
 
@@ -171,14 +177,16 @@ def before_trip(actions: Sequence[ToolCall]) -> Tuple[ToolCall, ...]:
 
 class Later:
     """Что запланировано. ``path`` пуст - без файла; ``zone`` - пояс робота, ``steady`` - часы без скачков; ``tell`` - кому
-    отдать список (``later_deed.listed``), как только он сменился, и сразу при запуске; ``charging`` - на проводе ли робот; ``people`` -
-    кого он знает в лицо (``None`` - не известно)."""
+    отдать список (``later_deed.listed``), как только он сменился, и сразу при запуске; ``charging`` - на проводе ли робот, ``playing`` -
+    играет ли музыка, ``people`` - кого он знает в лицо (``None`` - не известно)."""
 
     def __init__(self, path: str = "", clock: Callable[[], float] = time.time, zone: Optional[tzinfo] = None,
                  log: Log = lambda line: None, steady: Callable[[], float] = time.monotonic,
-                 tell: Callable[[str], None] = lambda deeds: None, charging: Callable[[], bool] = lambda: False,
-                 people: Callable[[], Optional[Sequence[str]]] = lambda: None) -> None:
+                 tell: Callable[[str], None] = lambda deeds: None, charging: Callable[[], Optional[bool]] = lambda: None,
+                 people: Callable[[], Optional[Sequence[str]]] = lambda: None,
+                 playing: Callable[[], Optional[bool]] = lambda: None) -> None:
         self._log, self._charging, self._people = log, charging, people
+        self._own = later_events.OwnState(charging, playing, steady)
         self._time = LocalClock(clock, zone, steady)
         self._lock = threading.RLock()  # тул и часы - в разных потоках узла
         self._shelf = Shelf(path, log, tell)
@@ -215,6 +223,8 @@ class Later:
         if nameless:
             self._unnamed = Unnamed(order, self._time.second())
             return _refusal(nameless)
+        if order.meet and later_events.already(order.meet.who, self._charging()):
+            return _refusal("later_already_on" if order.meet.who == later_events.PLUGGED else "later_already_off")
         deed = _deed(order, self._time, chat, who)
         others = [old for old in self.items if not _same_deed(old, deed)]  # то же на то же время - одно дело
         if sum(not old.done for old in others) >= MOST:
@@ -255,17 +265,21 @@ class Later:
     # -- пора --
 
     def tick(self) -> Tuple[Due, ...]:
-        """Чей срок подошёл. Повторяющееся дело переходит на следующий раз, о пропущенном робот честно говорит."""
+        """Чей срок подошёл и что переменилось у самого робота. Повторяющееся дело переходит на следующий раз, о пропущенном робот честно
+        говорит. Зовут раз в секунду, и без дел тоже: иначе конец песни, что кончилась вчера, увидели бы сегодня."""
         with self._lock:
             self._follow()
+            changed = [due for one in later_wait.changes(self._own, self.items) for due in self.met(one)]
             now = self._time.second()
             ripe = [deed for deed in self.items if self._time.due(deed) <= now and not self._sleeps(deed, now)]
-            if not ripe:
-                return ()
-            told = [due for due in (self._due(deed, now) for deed in ripe) if due]
-            again = [new for new in (_next(deed, now, self._time) for deed in ripe) if new]
-            self._keep([deed for deed in self.items if deed not in ripe] + again)
-            return tuple(told)
+            return (*changed, *self._ripe(ripe, now)) if ripe else tuple(changed)
+
+    def _ripe(self, deeds: Sequence[Deed], now: float) -> List[Due]:
+        """Дела, чей срок ``now`` подошёл: что из них сделать - и что останется в списке."""
+        told = [self._due(deed, now) for deed in deeds]
+        then = [_then(deed, now, self._time, self._held(deed) and not self._missed(deed, now)) for deed in deeds]
+        self._keep([*(deed for deed in self.items if deed not in deeds), *filter(None, then)])
+        return list(filter(None, told))
 
     def met(self, person: later_wait.Seen) -> Tuple[Due, ...]:
         """Робот увидел или узнал по голосу человека (говорит диалог): дела до этой встречи. Или человек ответил ему (``person.said``)."""
@@ -280,7 +294,7 @@ class Later:
     def _due(self, deed: Deed, now: float) -> Optional[Due]:
         if deed.meet:
             return _gave_up(deed, self._time)
-        missed, again = self._missed(deed, now), bool(deed.every or deed.days)
+        missed, again = self._missed(deed, now), _again(deed)
         if missed and again:  # следующий раз скоро - о пропущенном повторе не говорим
             return None
         key = "later.missed" if missed else "" if deed.kind == ACT else "later.now"
@@ -291,7 +305,7 @@ class Later:
 
     def _held(self, deed: Deed) -> bool:
         """Поездка, а робот на проводе зарядки: просили давно, рядом может никого не быть, и провод он потянет за собой."""
-        return deed.kind == ACT and rides(deed.text) and self._charging()
+        return _is_ride(deed) and bool(self._charging())
 
     def _missed(self, deed: Deed, now: float) -> bool:
         return now - self._time.due(deed) > LATE_S.get(deed.kind, 0.0)
@@ -304,6 +318,15 @@ class Later:
         jump = self._time.jumped()
         if abs(jump) > JUMP_S:
             self._shelf.shift(jump)
+
+
+def _again(deed: Deed) -> bool:
+    return bool(deed.every or deed.days)
+
+
+def _is_ride(deed: Deed) -> bool:
+    """Поездка, для которой нужно быть без провода; «когда отключу провод» его и ждёт."""
+    return deed.kind == ACT and deed.meet != later_events.UNPLUGGED and rides(deed.text)
 
 
 def _told(deeds: Sequence[Deed], clock: LocalClock) -> Reply:
@@ -323,7 +346,7 @@ def _logged(deed: Deed, clock: LocalClock) -> str:
 
 def _promised(deed: Deed, clock: LocalClock, people: Optional[Sequence[str]]) -> str:
     """«Когда придёт Маша, передам: …» - и честно, если в лицо робот её не знает."""
-    known = deed.meet == later_meet.ANYONE or people is None or known_person(deed.meet, people)
+    known = deed.meet.startswith(later_meet.ANYONE) or people is None or known_person(deed.meet, people)
     return later_words.promise_to_wait(deed, titled(deed, clock), known)
 
 
@@ -332,7 +355,8 @@ def _met(items: Sequence[Deed], person: later_wait.Seen, clock: LocalClock, held
     now = clock.second()
     ripe = [deed for deed in items if later_wait.is_time(deed, person, now)]
     dues = tuple(due for deed in ripe for due in _at_meeting(deed, person.name, clock, held(deed)))
-    return [later_wait.after(deed, person, now) if deed in ripe else deed for deed in items], dues
+    stuck = [later_wait.held(deed, now) for deed in ripe if not deed.each and held(deed)]
+    return [*(later_wait.after(deed, person, now) if deed in ripe else deed for deed in items), *stuck], dues
 
 
 def _answered(items: Sequence[Deed], person: later_wait.Seen, clock: LocalClock, _held: Any) -> Tuple[List[Deed], Tuple[Due, ...]]:
@@ -351,9 +375,10 @@ def _answered(items: Sequence[Deed], person: later_wait.Seen, clock: LocalClock,
 
 def _at_meeting(deed: Deed, name: str, clock: LocalClock, held: bool) -> Tuple[Due, ...]:
     """Дождался: просьбу исполняет модель, слова говорит код. Просили из чата - туда уходит и отчёт."""
-    asked = later_wait.asked_words(clock.local(deed.asked), clock.now())
-    due = Due(deed.kind, deed.text, chat=deed.chat, asked_at=asked, met=name or later_meet.ANYONE, by=deed.who)
-    if deed.kind == ACT and deed.chat and later_meet.asks(deed.text):  # чат ответа не услышит: спрашивает сам робот
+    asked, event = later_wait.asked_words(clock.local(deed.asked), clock.now()), later_events.is_event(deed.meet)
+    here = later_events.happened(deed.meet, deed.said) if event else later_words.here(name)
+    due = Due(deed.kind, deed.text, chat=deed.chat, asked_at=asked, met=name or later_meet.ANYONE, by=deed.who, here=here)
+    if deed.kind == ACT and deed.chat and not event and later_meet.asks(deed.text):  # чат ответа не услышит: спрашивает сам робот
         due = due._replace(chat="", report=deed.chat)
     if deed.kind == ACT:
         return (due._replace(say=later_words.line(deed, "later.charging")) if held else due,)
@@ -367,7 +392,8 @@ def _gave_up(deed: Deed, clock: LocalClock) -> Optional[Due]:
     """Не дождался - так и пишет в чат; вслух сказать об этом некому. Сделанное просто пора забыть."""
     if deed.done or not deed.chat:
         return None
-    return Due(deed.kind, deed.text, phrases.text("later.met.gave_up", what=titled(deed, clock)), deed.chat)
+    key = "later.met.gave_up" if deed.until - deed.asked > later_wait.HELD_S else "later.charging_gave_up"
+    return Due(deed.kind, deed.text, phrases.text(key, what=titled(deed, clock)), deed.chat)
 
 
 class Unnamed(NamedTuple):
@@ -446,6 +472,12 @@ def _last(when: Moment, clock: LocalClock) -> float:
     if not when.every:
         return 0.0
     return clock.second_of(when.until) if when.until else clock.second() + later_words.EVERY_LASTS_S
+
+
+def _then(deed: Deed, now: float, clock: LocalClock, held: bool) -> Optional[Deed]:
+    """Что с делом после срока: следующий раз - или поездка ждёт, пока отключат провод."""
+    fresh = _next(deed, now, clock)
+    return later_wait.held(deed, now) if fresh is None and held and not _again(deed) else fresh
 
 
 def _next(deed: Deed, now: float, clock: LocalClock) -> Optional[Deed]:

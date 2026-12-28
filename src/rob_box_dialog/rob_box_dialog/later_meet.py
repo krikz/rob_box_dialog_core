@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import re
-from typing import List, NamedTuple, Optional, Sequence
+from typing import List, Mapping, NamedTuple, Optional, Sequence
 
 from rob_box_dialog.person_names import same_person
 from rob_box_dialog.words import has_word
@@ -18,15 +18,17 @@ ANYONE = "*"
 #: Что робот делает при встрече со словами: напоминает или передаёт.
 REMINDS, TELLS = "напомню", "передам"
 
-_TOKEN = re.compile(r"[\w-]+|[,.;:!?]")
+_TOKEN = re.compile(r"[\w-]+|[,.;:!?—–]")
 #: С чего начинается условие; «при встрече со Степанычем» - сразу и событие. «Как» - ещё и вопрос («расскажи, как люди приходят к успеху»):
 #: условие с ним - только о том, что будет.
 _LEADS = frozenset("когда как если едва".split())
-_WILL = ("придет", "придут", "приед", "верн", "появит", "появят", "войдет", "зайдет", "подойдет", "встретишь", "увидишь", "заметишь")
+_WILL = ("придет", "придут", "приед", "верн", "появит", "появят", "войдет", "зайдет", "подойдет", "встретиш", "встретит", "увидиш",
+         "увидит", "заметиш", "заметит")
 _AT_SIGHT = frozenset("встрече виде появлении".split())
 #: Пришёл сам: «придёт», «вернулась», «заходит».
 _COMES = ("прид", "приш", "приход", "прие", "верне", "верну", "возвра", "появ", "войд", "вош", "вход", "зайд", "заш", "заход", "подойд",
-          "подош", "подход", "покаж", "объяв", "загля", "явит", "явят", "нагря", "пожалу", "прибу", "встретитс", "попад")
+          "подош", "подход", "покаж", "объяв", "загля", "явит", "явят", "нагря", "пожалу", "прибу", "прибеж", "прибега", "забеж", "забега", "прилет",
+          "встретитс", "попад")
 #: Увидел робот - и как он говорит об этом сам.
 _SEES = {"встретишь": "встречу", "встретите": "встречу", "увидишь": "увижу", "увидите": "увижу", "видишь": "вижу", "заметишь": "замечу",
          "заметите": "замечу", "повстречаешь": "повстречаю", "встретишься": "встречусь", "увидишься": "увижусь"}
@@ -50,7 +52,7 @@ _SHE = frozenset("он она они его ее их него нее них".sp
 _THINGS = ("посылк", "почт", "письм", "заказ", "доставк", "пицц", "врем", "час", "лет", "зим", "весн", "осен", "автобус", "такси", "поезд", "лифт",
            "сообщени", "смс", "звонок", "зарплат", "ответ", "очеред", "утро", "вечер", "ночь", "деньг", "мысл", "кот", "кош", "соба", "пес",
            "возможн", "шанс", "настроен", "желан", "иде", "интернет", "сет", "связ", "сигнал", "свет", "вод", "новост", "результат", "солнц",
-           "дожд", "снег", "ошибк", "проблем")
+           "дожд", "снег", "ошибк", "проблем", "ключ", "кошел", "очк", "пульт")
 _PREPOSITIONS = frozenset("в во на из изо с со к ко от у по до после через за перед для при".split())
 _FILLERS = frozenset("я ты вы сюда туда домой здесь тут там снова опять уже наконец вдруг только лишь раз нибудь то либо сам сама сами этот эта "
                      "эти этого эту что потом сегодня завтра послезавтра утром днем вечером ночью мой моя мои мою моего наш наша нашу наши нашего "
@@ -97,7 +99,7 @@ def meeting(said: str, heard: str = "", told: bool = False) -> Optional[Meeting]
     """Кого ждать по словам условия ``said``; нет в них такого - ``None``. ``heard`` - слова человека: «каждый раз» модель теряет.
     ``told`` - условие пересказала модель: «когда увижу Машу» - это «увидишь»."""
     words = _TOKEN.findall(said or "")
-    words = _asked(words) if told else words
+    words = asked(words) if told else words
     clause = _clause(words)
     if clause is None:
         return None
@@ -109,8 +111,8 @@ def meeting(said: str, heard: str = "", told: bool = False) -> Optional[Meeting]
         return None
     if who == ANYONE and event.startswith(_SEEKS):  # что его ищут, робот не узнает: скажет тому, кто придёт
         inside = _ANYBODY_COMES.split()
-    again = has_word(f"{said} {heard}", _EACH)
-    return Meeting(who, _turned(inside, again), me, me or _comes_back(event, plain), again)
+    again = each_time(f"{said} {heard}")
+    return Meeting(who, turned(inside, again), me, me or _comes_back(event, plain), again)
 
 
 def _comes_back(event: str, words: Sequence[str]) -> bool:
@@ -134,24 +136,38 @@ def waits(text: str) -> bool:
     clause = _clause(words)
     if clause is None or meeting(" ".join(words[clause.start:clause.end])) is None:
         return False
-    return any(word[:1].isalnum() and len(word) > 3 and not _wakes(word) for word in words[:clause.start] + words[clause.end:]) or _asks(
-        words[clause.event + 1:clause.end])
+    return asks_more(words[:clause.start] + words[clause.end:]) or _asks(words[clause.event + 1:clause.end])
+
+
+def asks_more(rest: Sequence[str]) -> bool:
+    """Есть ли, кроме условия, сама просьба: «когда придёт Маша?» - вопрос."""
+    return any(word[:1].isalnum() and len(word) > 3 and not _wakes(word) for word in rest)
+
+
+def each_time(text: str) -> bool:
+    """«Каждый раз, когда…»."""
+    return has_word(text, _EACH)
 
 
 def without(text: str) -> str:
     """Дело без условия: «поздороваюсь с Машей, когда она придёт» - «поздороваюсь с Машей», «скажу, как только увижу Дениса» - «скажу»."""
     words = list(_TOKEN.finditer(text or ""))
-    clause = _clause(_asked([word[0] for word in words]))
+    clause = _clause(asked([word[0] for word in words]))
     if clause is None:
         return text
-    before, after = text[:words[clause.start].start()], text[words[clause.end - 1].end():]
-    return " ".join(f"{before.rstrip(' ,')} {after.lstrip(' ,')}".split())
+    return cut(text, words[clause.start].start(), words[clause.end - 1].end())
 
 
-def _asked(words: Sequence[str]) -> List[str]:
+def cut(text: str, start: int, end: int) -> str:
+    """Дело без слов условия. «Каждый раз» - тоже условие: робот говорит его первым."""
+    kept = " ".join(f"{text[:start].rstrip(' ,—–-')} {text[end:].lstrip(' ,—–-')}".split())
+    return re.sub(r"(?<!\w)кажд\w+ раз,?(?:\s+|$)", "", kept, flags=re.IGNORECASE).strip()
+
+
+def asked(words: Sequence[str]) -> List[str]:
     """Слова робота - словами просьбы: «увижу» - «увидишь»."""
-    asked = {own: said for said, own in _SEES.items()}
-    return [asked.get(_plain(word), word) for word in words]
+    theirs = {own: said for said, own in _SEES.items()}
+    return [theirs.get(_plain(word), word) for word in words]
 
 
 def words_to_say(text: str) -> str:
@@ -163,7 +179,7 @@ def words_to_say(text: str) -> str:
 
 def only_tells(text: str, who: str) -> bool:
     """Просят лишь сообщить о приходе: «кто-то пришёл», «сказать, что Денис здесь»."""
-    return all(_about_coming(word, who) for word in map(_plain, re.findall(r"[\w-]+", text)))
+    return all(about_coming(word, who) for word in map(_plain, re.findall(r"[\w-]+", text)))
 
 
 def to_me(heard: str) -> bool:
@@ -213,9 +229,20 @@ def is_him(who: str, names: Sequence[str]) -> bool:
     return any(same_person(who, name) for name in names)
 
 
-def _about_coming(word: str, who: str) -> bool:
+def about_coming(word: str, who: str = ANYONE) -> bool:
+    """Слово лишь о том, что кто-то пришёл: «сообщи», «здесь», «вижу», само имя."""
     return (word in _NOTICE or word in _ANY or word in _SHE or word.startswith((*_COMES, *_SAY, "вижу", "увид"))
             or who != ANYONE and same_person(word, who))
+
+
+def is_seen(word: str) -> bool:
+    """«Увидишь», «встретишь»: замечает робот."""
+    return _plain(word) in _SEES
+
+
+def is_coming(word: str) -> bool:
+    """«Придёт», «забежит»: приходит сам."""
+    return _plain(word).startswith(_COMES)
 
 
 def _clause(words: Sequence[str]) -> Optional[_Clause]:
@@ -223,17 +250,17 @@ def _clause(words: Sequence[str]) -> Optional[_Clause]:
     for start, word in enumerate(words):
         lead = _plain(word)
         if lead == "при" and start + 1 < len(words) and _plain(words[start + 1]) in _AT_SIGHT:
-            return _Clause(start, start + 1, _end(words, start + 2))
+            return _Clause(start, start + 1, clause_end(words, start + 2))
         if lead not in _LEADS:
             continue
-        end = _end(words, start + 1)
+        end = clause_end(words, start + 1)
         event = next((at for at in range(start + 1, end) if _is_event(words, at) and (lead != "как" or _will_be(words, start, at))), None)
         if event is not None:
             return _Clause(start, event, end)
     return None
 
 
-def _end(words: Sequence[str], start: int) -> int:
+def clause_end(words: Sequence[str], start: int) -> int:
     """Где условие кончается: запятая, точка или сама просьба («когда придёт Маша передай ей…» - запятые распознавание теряет)."""
     return next((at for at in range(start, len(words)) if not words[at][:1].isalnum() or at > start and _asks(words[at:at + 1])), len(words))
 
@@ -256,9 +283,10 @@ def _is_event(words: Sequence[str], at: int) -> bool:
 
 #: Повелительное: с него начинается сама просьба.
 _IMPERATIVE = re.compile(r"\w{2,}(?:[аяеуюи]й|[аяеуюи]йте|[жшчщдтсзнмлрвпб]и|[жшчщдтсзнмлрвпб]ите|[йи]ся|ись|тесь)|"
-                         r"(?:по|вы|от|до|при|о)?ставь|поздравь|отправь|добавь|приготовь|проверь|встань|познакомь(?:ся)?|останься")
+                         r"(?:по|вы|от|до|при|о)?ставь|поздравь|отправь|добавь|приготовь|проверь|встань|познакомь(?:ся)?|останься|"
+                         r"(?:с|за|под|про)?пой|(?:от|за|при|на)крой|(?:по)?стой|(?:по|на)строй|успокой")
 _NOT_ASKING = frozenset("или если они люди гости дети свои мои твои наши ваши эти андрей алексей сергей николай матвей тимофей евсей кстати "
-                        "почти внутри позади посетители родители клиенты друзья ели пришли зашли вошли вернулись подошли".split())
+                        "почти внутри позади посетители родители клиенты друзья ели пришли зашли вошли вернулись подошли песни двери ключи вещи".split())
 
 
 def _asks(words: Sequence[str]) -> bool:
@@ -301,9 +329,10 @@ def _nameable(word: str) -> bool:
     return word[:1].isalpha() and word not in _FILLERS and word not in _ANY and word not in _SHE and not word.startswith(_EACH)
 
 
-def _turned(words: Sequence[str], again: bool) -> str:
-    """Условие словами робота: «когда ты встретишь Степаныча» - «когда встречу Степаныча»."""
-    said = [_TURNED.get(_plain(word), word) for word in words if _plain(word) not in ("ты", "вы", "я")]
+def turned(words: Sequence[str], again: bool, more: Mapping[str, str] = {}) -> str:
+    """Условие словами робота: «когда ты встретишь Степаныча» - «когда встречу Степаныча»; ``more`` - чьи ещё слова он переворачивает."""
+    own = {**_TURNED, **more}
+    said = [own.get(_plain(word), word) for word in words if _plain(word) not in ("ты", "вы", "я")]
     text = " ".join([said[0].lower(), *said[1:]]) if said else ""
     return f"каждый раз, {text}" if again else text
 
@@ -320,5 +349,6 @@ def _flat(text: str) -> str:
     return " ".join(re.findall(r"[\w-]+", _plain(text or "")))
 
 
-__all__ = ["ANYONE", "Meeting", "REMINDS", "TELLS", "about_himself", "asks", "from_himself", "is_him", "leaves", "meeting", "names_him", "only_tells",
-           "retold", "saying", "to_me", "told", "unnamed", "waits", "without", "words_to_say"]
+__all__ = ["ANYONE", "Meeting", "REMINDS", "TELLS", "about_coming", "about_himself", "asked", "asks", "asks_more", "clause_end", "cut", "each_time",
+           "from_himself", "is_coming", "is_him", "is_seen", "leaves", "meeting", "names_him", "only_tells", "retold", "saying", "to_me", "told",
+           "turned", "unnamed", "waits", "without", "words_to_say"]

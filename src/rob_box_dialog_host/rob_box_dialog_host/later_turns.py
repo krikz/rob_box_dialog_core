@@ -10,6 +10,8 @@
 * дело до встречи («когда придёт Маша…», ``meet_watch``) ждать не может - человек пройдёт мимо: робот говорит с ним, как только умолк,
   и на ходу тоже; второй раз не повторяет. Только новая поездка ждёт конца прежней. Просили из чата - сначала «Маша здесь.»: там не
   видно, отчего робот вдруг взялся за дело;
+* дело до события («когда увидишь кошку…», ``later_events``) - так же; конец песни, провод и «когда освободишься» никуда не уйдут:
+  просьба ждёт свободного робота, как отложенная на срок;
 * снимок в чат («пришли фото») никому не мешает - ни песне, ни поездке: его робот шлёт сразу;
 * «спроси у Степаныча, где ключи»: ответ в окне после вопроса - тому, кто просил (:meth:`LaterTurns.answered`). Просили из чата, а
   Степаныч молчит :data:`ANSWER_WAIT_S` - робот так и напишет.
@@ -28,6 +30,7 @@ from rob_box_dialog import later_plans, later_words, phrases
 from rob_box_dialog.address import Addressed
 from rob_box_dialog.chats import chat_of
 from rob_box_dialog.later import ACT, Due, due_turn
+from rob_box_dialog.later_events import FREE, is_event, is_thing
 from rob_box_dialog.later_meet import ANYONE
 from rob_box_dialog.tools_view import camera_asked, requested_groups, rides, speech_asked
 from rob_box_dialog.turn import robot_sounds, routes, trips_in_flight
@@ -56,8 +59,13 @@ _GOT_IT_WORDS = 4
 
 
 def _here(due: Due) -> str:
-    """«Маша здесь.», «Здесь кто-то есть.» - кто пришёл."""
-    return later_words.here("" if due.met == ANYONE else due.met)
+    """«Маша здесь.», «Здесь кто-то есть.», «Вижу кошку.» - чего дождались."""
+    return due.here or later_words.here("" if due.met == ANYONE else due.met)
+
+
+def _passes_by(due: Due) -> bool:
+    """Ждать нельзя: человек или кошка сейчас уйдут."""
+    return bool(due.met) and (is_thing(due.met) or not is_event(due.met))
 
 
 def _only_photo(due: Due) -> bool:
@@ -121,10 +129,11 @@ class LaterTurns:
         if due.chat:
             await self._turn(due, era)
             return
-        await self._free(self._clock() + SAY_WAIT_S, self._speaking if due.met else self._talking, era)
+        wait_s, busy = (ACT_WAIT_S, self._busy) if due.met == FREE else (SAY_WAIT_S, self._speaking if _passes_by(due) else self._talking)
+        await self._free(self._clock() + wait_s, busy, era)
         said_at = self._clock()
         await self._turn(due, era)
-        if due.kind == ACT or due.met:  # почему не поехал - говорит один раз: сделать тут нечего; а человек уже ушёл
+        if due.kind == ACT or _passes_by(due):  # почему не поехал - говорит один раз: сделать тут нечего; а человек уже ушёл
             return
         await self._sleep(AGAIN_S)
         if self._heard_at < said_at:
@@ -143,7 +152,7 @@ class LaterTurns:
         import asyncio  # noqa: PLC0415
 
         self._order, until = self._order or asyncio.Lock(), self._clock() + ACT_WAIT_S
-        busy = self._speaking if due.met and not rides(due.text) else self._busy
+        busy = self._speaking if _passes_by(due) and not rides(due.text) else self._busy
         self._waiting.add(same)
         try:
             async with self._order:

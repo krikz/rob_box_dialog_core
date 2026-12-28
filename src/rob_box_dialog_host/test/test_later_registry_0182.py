@@ -56,6 +56,13 @@ def test_the_registry_knows_that_somebody_is_waited_for():
     assert not pair.registry.waiting() and "уже сделано" in pair.titles()[-1]
 
 
+@pytest.mark.parametrize("when, waits", [("когда увидишь кошку", True), ("когда отключу провод", False), ("когда закончится песня", False)])
+def test_the_camera_is_asked_about_the_cat_and_not_about_the_plug(when, waits):
+    pair = Pair()
+    pair.book.call({"do": "act", "when": when, "what": "полай", "promise": "полаю"})
+    assert pair.registry.waiting() is waits and len(pair.titles()) == 1
+
+
 @pytest.mark.parametrize("line", [None, "", "{", "7", "[7]", "[{}]", '{"kind": "act"}'])
 def test_a_broken_line_is_an_empty_list(line):
     pair = Pair()

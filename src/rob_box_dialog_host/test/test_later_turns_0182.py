@@ -179,6 +179,32 @@ def test_a_photo_to_the_chat_waits_for_nothing(text, waits, met):
     assert host.turns[-1] == (7, kn.LATER_SOURCE, text) and host.now == (100.0 if waits else 0.0)
 
 
+CAT = Due("act", "полай", asked_at="в 15:20", met="*cat", here="Вижу кота.")
+PLUG = Due("act", "полай", asked_at="в 15:20", met="*unplugged", here="Провод отключили.")
+
+
+@pytest.mark.parametrize("due, at", [(CAT, 0.0), (CAT._replace(text="поезжай в столовую"), 300.0), (PLUG, 300.0)])
+def test_the_cat_goes_away_and_the_plug_does_not(due, at):
+    """Кошка ждать не станет: робот лает и на ходу. А о проводе и песне он помнит, пока едет."""
+    assert Host(arrives_at=300.0).go(due) == [(at, kn.LATER_SOURCE, due.text)]
+
+
+def test_the_chat_is_told_about_the_cat():
+    host = Host(free_at=100.0)
+    assert host.go(CAT._replace(text="пришли фото", chat="telegram:7")) == [
+        (7, kn.LATER_SAY_SOURCE, "Вижу кота."), (7, kn.LATER_SOURCE, "пришли фото")] and host.now == 0.0
+
+
+@pytest.mark.parametrize("due, at", [
+    (Due("remind", "", "Вижу кота. Сообщаю, как просили.", met="*cat"), [0.0]),
+    (Due("remind", "взять ключи", "Провод отключили. Напоминаю: взять ключи.", met="*unplugged"), [0.0, AGAIN_S]),
+    (Due("remind", "", "Освободился. Сообщаю, как просили.", met="*free"), [300.0, 300.0 + AGAIN_S]),
+])
+def test_what_is_said_at_the_event(due, at):
+    """«Скажи, когда освободишься» - доехал и сказал; напоминание о ключах, как всякое, звучит ещё раз, если никто не отозвался."""
+    assert [when for when, _, _ in Host(arrives_at=300.0).go(due)] == at
+
+
 def test_a_photo_aloud_waits_like_everything():
     """Без чата снимок слать некуда: просьбу решает Личность в свою очередь."""
     assert Host(free_at=20.0).go(Due("act", "пришли фото", asked_at="19:40"))[0][0] == 20.0

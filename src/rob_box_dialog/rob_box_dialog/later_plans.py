@@ -10,7 +10,7 @@ from typing import Any, List, Optional, Sequence, Tuple
 
 from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_meet, phrases
+from rob_box_dialog import later_events, phrases
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.waypoint_names import same_word, tokens
 from rob_box_dialog.when import by_name, names_new_year, names_time
@@ -87,7 +87,7 @@ def owed(text: str, cmd: Any, planned: bool = False, wake_words: Optional[Sequen
 def _not_for_now(said: str, wake_words: Optional[Sequence[str]]) -> bool:
     """Без тула не сбудется: «через час напомни», «когда придёт Маша, скажи ей…»."""
     timed = has_word(said, kn.LATER_MUST_STEMS) and (names_time(said) or by_name(said) != said)
-    return timed or later_meet.waits(said) and not asks_question(later_meet.without(said), wake_words)
+    return timed or later_events.waits(said) and not asks_question(later_events.without(said), wake_words)
 
 
 def _only_claims(speech: str, planned: bool) -> bool:

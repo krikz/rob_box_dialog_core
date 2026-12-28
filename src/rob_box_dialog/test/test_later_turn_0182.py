@@ -292,6 +292,31 @@ def test_a_trip_that_was_asked_once_has_no_again():
     assert said(asyncio.run(stopped(ports, "Робот, стой")))[-1] == "Остановился."
 
 
+# -- что заказывает код, без модели -----------------------------------------------------------------------------------
+
+
+BARK = put(do="act", when="когда увидишь собаку", what="полай", promise="полаю")
+CHOIR = put(do="act", when="в полночь", what="спой хором катюшу", promise="спою хором катюшу")
+SIREN = put(do="act", when="через минуту", what="включи сирену и мигалку", promise="включу сирену и мигалку")
+
+
+@pytest.mark.parametrize("text, deed", [
+    ("Робот, когда увидишь собаку, полай", BARK), ("Робот, в полночь спой хором катюшу", CHOIR),
+    ("Робот, в полночь спой хором катюшу и поздравь всех", CHOIR), ("Робот, через минуту включи сирену и мигалку", SIREN),
+])
+def test_what_the_code_orders_by_itself_is_put_off_too(text, deed):
+    """Крик зверя, песню хора и сирену заказывает код: робот лаял, пока его просили ждать собаку (4 из 4, сухой стенд 28.12.2026)."""
+    ports = Planner([does(deed)])
+    run(ports, Addressed(text, VOICE), session=robot())
+    assert [row for row in ports.log if row[0] not in ("ask", "say")] == [("later", "act")] and len(ports.asked) == 1
+
+
+def test_now_the_code_still_orders_it():
+    ports = Planner([])
+    run(ports, Addressed("Робот, полай", VOICE), session=robot())
+    assert ports.asked == [] and any(kn.CHIMERA_TOOL in str(row) for row in ports.log)
+
+
 # -- модель забыла о просьбе в срок -----------------------------------------------------------------------------------
 
 

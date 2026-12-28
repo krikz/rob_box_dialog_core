@@ -119,7 +119,7 @@ from rob_box_dialog import theme_switch
 from rob_box_dialog import phrases
 from rob_box_dialog import tool_ask
 from rob_box_dialog import track_ref
-from rob_box_dialog import later, later_plans, search_offer, trip_ask, way_back
+from rob_box_dialog import later, later_events, later_plans, search_offer, trip_ask, way_back
 from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import ASK_REPLY, GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
@@ -153,6 +153,7 @@ from rob_box_dialog.session import Session, SessionSnapshot, SpeakerRef
 from rob_box_dialog.speaker_adapter import asks_recognized, known_voice_registers, recognition_reply, speaker_block
 from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
 from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
+from rob_box_dialog.when import names_moment
 from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form, has_word,
                                   music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
 from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, camera_only, catalogs_asked,
@@ -715,6 +716,13 @@ def own_tools(snapshot: SessionSnapshot) -> FrozenSet[str]:
     return frozenset(tools_for(agent_spec(snapshot.agent), snapshot.owners))
 
 
+def for_later(snapshot: SessionSnapshot, text: str) -> bool:
+    """Просят не сейчас, и отложить есть чем: «через пять минут спой хором катюшу», «когда увидишь собаку, полай» (ADR-0182). Заказ кодом
+    (:mod:`rob_box_dialog.code_order`) и форма пения исполнили бы это сразу: робот лаял, пока его просили ждать собаку (сухой стенд
+    28.12.2026, 4 из 4)."""
+    return kn.LATER_TOOL in own_tools(snapshot) and (names_moment(text) or later_events.waits(text))
+
+
 def sung_words(text: str, sing: str, snapshot: SessionSnapshot) -> str:
     """Реплика хода для формы пения (``Form.text``); пусто, если семье, которую она выбирает
     (``knowledge.sing_family``: Химера, существо, битбокс, хор), нужен тул, которого у продукта нет - форму тогда
@@ -723,7 +731,7 @@ def sung_words(text: str, sing: str, snapshot: SessionSnapshot) -> str:
     (krikz/rob_box_station, проверка договора с ядром 26.12.2026)."""
     form = kn.SING_FORMS.get(kn.sing_family(sing, bool(sing) and snapshot.music_playing, text))
     needed = form.needs_tool if form is not None else ""
-    return text if not needed or needed in own_tools(snapshot) else ""
+    return text if (not needed or needed in own_tools(snapshot)) and not for_later(snapshot, text) else ""
 
 
 def known_waypoints(ports: Any) -> Optional[Tuple[str, ...]]:
@@ -794,7 +802,7 @@ async def sing_route(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     ход не роняет (N5): строка WARNING и ход без формы пения, как без хоста."""
     import asyncio  # noqa: PLC0415 — asyncio тянет socket: импорт пакета чистый (test_purity)
 
-    if engine._sing is None or turn.pickup:
+    if engine._sing is None or turn.pickup or for_later(snap, turn.text):
         return ""
     recent = tuple(str(e.content) for e in engine.log.window(exclude=turn.turn_id) if e.role == USER)
     names = tuple(name for entry in own_voices(engine._voices()) for name in entry if name)
@@ -1509,7 +1517,7 @@ async def words_then_song(engine: "TurnEngine", turn: "_Turn", snap: SessionSnap
     нет. Слова говорит модель, песню после них заказывает код - в каком бы порядке их ни назвали: когда кончится песня,
     ход не знает. ``False`` - просьба одна (``second_ask``) или песню соберёт не код (:func:`song_form`): ход идёт как
     обычно."""
-    asked = song_and_words(turn.text) if one_phrase(turn) else None
+    asked = song_and_words(turn.text) if one_phrase(turn, snap) else None
     form = await song_form(engine, turn, snap, asked.song) if asked is not None else None
     if asked is None or form is None:
         return False
@@ -1528,10 +1536,11 @@ async def words_then_song(engine: "TurnEngine", turn: "_Turn", snap: SessionSnap
     return True
 
 
-def one_phrase(turn: "_Turn") -> bool:
+def one_phrase(turn: "_Turn", snap: SessionSnapshot) -> bool:
     """Реплику хода можно делить на просьбы: сказана человеком и одна. Подхват одной фразы делится так же; из нескольких
-    просьбу выбирает модель, а у хода остановки, задания и цели текст - пометка кода."""
-    return len(turn.heard) < 2 and (turn.pickup or not may_pass(turn))
+    просьбу выбирает модель, а у хода остановки, задания и цели текст - пометка кода. Отложенную просьбу (:func:`for_later`) делит модель:
+    «в полночь спой хором катюшу и поздравь всех» - не на сейчас."""
+    return len(turn.heard) < 2 and (turn.pickup or not may_pass(turn)) and not for_later(snap, turn.text)
 
 
 async def cry_beside(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
@@ -1540,7 +1549,7 @@ async def cry_beside(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
     исполнить: слова рядом с криком не звучат, их отбрасывала форма хода, и анекдота не было (колонка 27.12.2026, 2
     хода из 2). Пока крик звучит, модель уже думает, а слова ждут его конца (:func:`clip_over`). ``False`` - просьба
     одна (``second_ask.cry_and_rest``) или крик собирает не код: ход идёт как обычно."""
-    asked = cry_and_rest(turn.text) if one_phrase(turn) else None
+    asked = cry_and_rest(turn.text) if one_phrase(turn, snap) else None
     form = command_form(replace(turn, text=asked.cry), snap, engine._voices()) if asked is not None else None
     if asked is None or code_order(form, snap) is None:
         return False
@@ -2424,9 +2433,17 @@ def shot_in_silence(turn: "_Turn", agent: str, cmd: Command) -> Command:
     return replace(cmd, speech=None)
 
 
+def postponed(cmd: Command) -> bool:
+    """Просьбу команда отложила (``later``, ADR-0182): звук, сцену и тему, что в ней названы, код сейчас не добавляет - «через минуту
+    включи сирену»."""
+    return any(call.tool == kn.LATER_TOOL and call.args.get("do") == later.ACT for call in cmd.actions)
+
+
 def switched_theme(log: Any, snapshot: SessionSnapshot, turn: "_Turn", cmd: Command) -> Command:
     """Просьба сменить тему играющего сета, которую команда не исполнила, - действием кода (``theme_switch``, #4347:
     «заявку принял: рок будет» без ``dj_set``)."""
+    if postponed(cmd):
+        return cmd
     fresh, done = theme_switch.with_switch(snapshot.top("DJ") is not None, turn.text, cmd, turn.acted)
     if done:
         log.warning(f"{LOG_MARK} смена темы сета без тула ({done}): слова модели не звучат, "
@@ -2465,6 +2482,8 @@ def asked_siren(log: Any, turn: "_Turn", cmd: Command, own: Collection[str]) -> 
     «Сирену и мигалку» модель закрывала одной анимацией: звук ``robot_alert`` не звучал, шаг
     n903 краснел ``PATTERN_MISS`` на ``play_sound``. Слова модели не подменяются.
     """
+    if postponed(cmd):
+        return cmd
     fresh, done = siren_ask.with_asked(turn.text, cmd, turn.acted, own)
     if done:
         log.info(f"{LOG_MARK} сирена/мигалка: код добавил {done} turn={turn.turn_id}")
@@ -2478,6 +2497,8 @@ def shown_with_speech(log: Any, turn: "_Turn", cmd: Command, own: Collection[str
     «Расскажи анекдот и покажи анимацию» модель закрывала речью без ``play_animation``: сцена не
     зажигалась. Слова модели не подменяются, анекдот код не сочиняет.
     """
+    if postponed(cmd):
+        return cmd
     fresh, done = speech_show.with_show(turn.text, cmd, turn.acted, own)
     if done:
         log.info(f"{LOG_MARK} составная просьба: код добавил {done} turn={turn.turn_id}")

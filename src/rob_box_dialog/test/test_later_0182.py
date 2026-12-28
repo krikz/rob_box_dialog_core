@@ -360,8 +360,8 @@ def test_the_time_comes_once():
 
 
 @pytest.mark.parametrize("args, line", [
-    ({"do": "timer", "when": "5 минут"}, "Время вышло: пять минут."),
-    ({"do": "timer", "when": "5 минут", "what": "пицца"}, "Время вышло: пицца."),
+    ({"do": "timer", "when": "5 минут"}, "Время вышло: таймер на пять минут."),
+    ({"do": "timer", "when": "5 минут", "what": "пицца"}, "Время вышло: таймер «пицца»."),
     ({"do": "remind", "when": "через 5 минут", "what": "про врача"}, "Напоминаю про врача."),
 ])
 def test_what_the_robot_says_in_time(args, line):
@@ -462,7 +462,8 @@ def test_the_robot_on_the_wire_does_not_ride_by_itself():
     assert said(deeds.call(TRIP)) == "Через пять минут поеду в столовую. Только отключи провод: я на зарядке."
     assert said(deeds.call(JOKE)) == "Через пять минут расскажу анекдот."
     clock.go(minutes=5)
-    assert [due.say for due in deeds.tick()] == ["Мне пора ехать, а я на зарядке. Отключи провод и скажи ещё раз.", ""]
+    assert [due.say for due in deeds.tick()] == ["Мне пора ехать, а я на зарядке. Отключи провод — поеду.", ""]
+    deeds.call({"do": "cancel", "what": "все"}, heard="отмени всё")
     deeds.call(TRIP)
     on[0] = False
     clock.go(minutes=5)
