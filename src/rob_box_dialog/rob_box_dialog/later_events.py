@@ -1,5 +1,6 @@
 """Чего ждёт дело на потом, кроме часа и человека (``later``, ADR-0182): «когда увидишь кошку, пришли фото», «когда отключу провод,
-поезжай в столовую», «когда закончится песня, расскажи анекдот», «когда освободишься, спой», «когда все уйдут, выключи музыку».
+поезжай в столовую», «когда закончится песня, расскажи анекдот», «когда освободишься, спой», «когда все уйдут, выключи музыку», «когда я скажу
+вечеринка, включи музыку» (``later_spoken``).
 
 Кошку, собаку и мяч узнаёт детектор камеры - о них, как и о людях, говорит диалог (``rob_box_dialog_host.meet_watch``). Он же говорит,
 что все ушли: столько никого не видно и не слышно (:data:`LEFT_S`). Кто именно ушёл, не понять - отвернулся человек или вышел, - поэтому
@@ -17,7 +18,7 @@ import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_meet, phrases
+from rob_box_dialog import later_meet, later_spoken, phrases
 from rob_box_dialog.later_meet import ANYONE, Meeting
 from rob_box_dialog.waypoint_names import same_word
 
@@ -102,6 +103,9 @@ def awaited(said: str, heard: str = "", told: bool = False, promise: str = "") -
     условие пересказала модель, ``heard`` - слова самого человека. Условие в них одно - событие берём оттуда: «если никого не будет»
     модель пересказала наоборот, «когда кто-нибудь придёт» (1 из 4, сухой стенд 28.12.2026); человека - только если её не понять:
     «когда я вернусь» - «когда ты вернёшься». «Каждый раз» бывает и в ``promise``."""
+    spoken = later_spoken.awaited(said, heard, told)
+    if spoken is not None:
+        return spoken
     own = awaited(heard, promise=promise) if told and _conditions(said) and _conditions(heard) == 1 else None
     if own is not None and is_event(own.who):
         return own
@@ -121,7 +125,7 @@ def waits(text: str) -> bool:
     """Просят ли сделать что-то при событии или встрече: «когда увидишь кошку, пришли фото»; «когда закончится песня?» - вопрос. О заряде
     робот откажет, но сделает это тул: без него модель обещает."""
     clause = _clause(text)
-    return later_meet.asks_more(clause.rest) if clause else later_meet.waits(text)
+    return later_spoken.waits(text) or (later_meet.asks_more(clause.rest) if clause else later_meet.waits(text))
 
 
 def why_not(said: str) -> str:
@@ -138,7 +142,7 @@ def without(text: str) -> str:
     """Дело без условия: «пришлю фото, когда увижу кошку» - «пришлю фото», «увижу собаку - полаю» - «полаю»."""
     clause = _clause(text, told=True)
     if clause is None or not clause.key:
-        return _after_sight(text) or later_meet.without(text)
+        return later_spoken.without(text) or _after_sight(text) or later_meet.without(text)
     return later_meet.cut(text, clause.start, clause.end)
 
 
@@ -165,6 +169,8 @@ def several(said: str) -> bool:
 
 def happened(key: str, said: str = "") -> str:
     """Что случилось, вслух: «Вижу кошку.», «Провод отключили.»; ``said`` - условие словами робота: кошку в нём могли назвать котом."""
+    if later_spoken.is_spoken(key):
+        return phrases.text("later.happened.said", word=later_spoken.shown(said))
     if not is_thing(key):
         return phrases.text(f"later.happened.{key[1:]}")
     names = THINGS[key[1:]]

@@ -14,7 +14,8 @@
 
 Вместо срока бывает встреча: «когда придёт Маша, передай ей…» (``later_meet``, ``later_wait``). Кого робот видит и слышит, говорит
 диалог (:meth:`Later.met`). Или событие: «когда увидишь кошку», «когда отключу провод», «когда закончится песня» (``later_events``);
-провод и музыку смотрит сам список. Чистый модуль: часы, файл и пояс даёт хост.
+провод и музыку смотрит сам список. Условное слово - «когда я скажу вечеринка, включи музыку» (``later_spoken``) - диалог узнаёт сам, и
+просьба идёт той же дорогой, что сказанная вслух (:func:`word_turn`). Чистый модуль: часы, файл и пояс даёт хост.
 """
 
 from __future__ import annotations
@@ -22,18 +23,20 @@ from __future__ import annotations
 import json
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, tzinfo
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from rob_box_core.stt_hypotheses import NO_HYPOTHESES
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_events, later_meet, later_wait, later_words, phrases
-from rob_box_dialog.address import Addressed
+from rob_box_dialog import later_events, later_meet, later_spoken, later_wait, later_words, phrases
+from rob_box_dialog.address import SOURCE_TELEGRAM, VOICE, Addressed
 from rob_box_dialog.command import ToolCall
 from rob_box_dialog.later_ask import CANCEL, EVERY_MIN_S, LIST, MOVE, Order, hour_on, meant, order_of
 from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed, LocalClock, Log, Shelf
 from rob_box_dialog.person_names import known_person
 from rob_box_dialog.reply_grammar import NAME, classify_reply
-from rob_box_dialog.tools_view import rides
+from rob_box_dialog.tools_view import camera_asked, rides
 from rob_box_dialog.waypoint_names import same_word, tokens
 from rob_box_dialog.when import DAY, MINUTE, Moment, names_new_year, spelled
 from rob_box_dialog.words import has_word
@@ -141,6 +144,21 @@ def due_turn(due: Due) -> Addressed:
     who = kn.LATER_MET_STRANGER if due.met == later_meet.ANYONE else due.met
     note = (kn.LATER_MET_CHAT_NOTE if due.chat else kn.LATER_MET_NOTE).format(asked=due.asked_at, by=asker, who=who)
     return Addressed(due.text, kn.LATER_SOURCE, later=note, met=who)
+
+
+def word_turn(deed: Deed, said: Addressed, clock: LocalClock) -> Addressed:
+    """Ход по условному слову ``said``: вместо него - сама просьба, как если бы человек сказал её сейчас. Слова говорит код."""
+    source = said.source if said.source == SOURCE_TELEGRAM else VOICE  # слово, а не ответ на вопрос робота
+    said = replace(said, source=source, command="", hypotheses=NO_HYPOTHESES, stt_fixes=(), forward_meter=False)
+    if deed.kind != ACT:
+        return replace(said, text="", source=kn.LATER_SAY_SOURCE, later=later_words.on_word(deed))
+    asked, asker = later_wait.asked_words(clock.local(deed.asked), clock.now()), f" (просит {deed.who})" if deed.who else ""
+    return replace(said, text=deed.text, later=kn.LATER_WORD_NOTE.format(word=later_spoken.shown(deed.said), asked=asked, by=asker))
+
+
+def for_chat(deed: Deed) -> bool:
+    """Ответа ждут в чате, откуда просили: «когда кто-нибудь скажет „пожар“, пришли мне фото»."""
+    return bool(deed.chat) and (deed.kind != ACT or camera_asked(deed.text) or has_word(deed.text, kn.LATER_TO_CHAT_STEMS))
 
 
 def put_off(actions: Sequence[ToolCall], said: str = "") -> Tuple[ToolCall, ...]:
@@ -497,7 +515,10 @@ def _next(deed: Deed, now: float, clock: LocalClock) -> Optional[Deed]:
 
 
 def _same_deed(old: Deed, new: Deed) -> bool:
-    """Просят то же и на то же время: «завтра в семь» дважды - один будильник; «когда придёт Маша» дважды - одно дело."""
+    """Просят то же и на то же время: «завтра в семь» дважды - один будильник; «когда придёт Маша» дважды - одно дело. У условного слова
+    просьба одна, последняя: «вечеринка» значит то, что сказали о ней теперь."""
+    if later_spoken.same(old.meet, new.meet):
+        return not old.done and (old.kind == new.kind == ACT or old.chat == new.chat)
     if old.done or old.meet or new.meet:
         return not old.done and (old.kind, old.text, old.chat, old.meet) == (new.kind, new.text, new.chat, new.meet)
     if (old.kind, old.text, old.chat, old.every, old.days) != (new.kind, new.text, new.chat, new.every, new.days):
@@ -510,4 +531,4 @@ def _refusal(reason: str, **slots: Any) -> Reply:
 
 
 __all__ = ["ACT", "CANCEL", "Deed", "Due", "LIST", "Later", "MOST", "MOVE", "Order", "Planned", "REMIND", "Reply", "TIMER",
-           "before_trip", "due_turn", "heard", "order_of", "planned", "put_off", "seen", "titled"]
+           "before_trip", "due_turn", "for_chat", "heard", "order_of", "planned", "put_off", "seen", "titled", "word_turn"]

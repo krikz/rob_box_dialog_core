@@ -204,6 +204,11 @@ class LaterTurns:
         """Можно ли заговорить с тем, кто пришёл (``meet_watch.MeetWatch``): рот не заклеен, руль не у оператора, робот молчит."""
         return not self._frame(_HANDS_OFF) and not self._speaking()
 
+    def listens(self) -> bool:
+        """Услышит ли робот условное слово без своего имени (``later_registry.LaterRegistry.called``): рот не заклеен, руль не у оператора, а
+        сам он молчит - эхо своих слов он принял бы за зов."""
+        return not self._frame(_HANDS_OFF) and not robot_sounds(self._engine())
+
     def _speaking(self) -> bool:
         """Звучит ли робот, говорят ли с ним, ждёт ли он ответа на вопрос."""
         engine = self._engine()

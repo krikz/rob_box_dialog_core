@@ -6,10 +6,12 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
-from rob_box_dialog import later_events, later_meet, phrases
+from rob_box_dialog import later_events, later_meet, later_spoken, phrases
 from rob_box_dialog.later_ask import Order
 from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed
+from rob_box_dialog.tools_view import rides
 from rob_box_dialog.when import HOUR, MINUTE, Moment, day_words, moment_words, span_words, until_words
+from rob_box_dialog.words import has_word
 
 #: Сколько робот повторяет «каждые десять минут», если не сказали, до какого часа.
 EVERY_LASTS_S = 8 * HOUR
@@ -17,6 +19,8 @@ EVERY_LASTS_S = 8 * HOUR
 _FOR = re.compile(r"(?:про|о|об|обо|насч[её]т|для|на|под)\s", re.IGNORECASE)
 #: В словах уже сказано, от кого: «Саша просил передать, что он задержится», «Пётр Сергеевич отвечает: ключи у вахтёра».
 _ASKED = re.compile(r"[\w-]+(?: [\w-]+){0,2} (?:прос\w+ |отвечает: )")
+#: Движение без глагола поездки (``tools_view.rides``): «веди меня в холл», «ко мне», «покрутись».
+_MOVES = ("веди", "проведи", "отведи", "проводи", "вперед", "вперёд", "назад", "ко мне", "за мной", "крут", "покрут", "кружи")
 
 
 def promise(order: Order, now: datetime) -> str:
@@ -43,13 +47,17 @@ def waiting(deed: Deed, since: Optional[datetime], now: datetime) -> str:
         return f"{when} {deed.promise}" if deed.promise else f"{when.rstrip(',')} — {deed.text}"
     if not deed.text:
         return f"{when} {'напишу сюда' if deed.chat else 'скажу тебе'}"
-    return f"{when} {deed.promise}{' тебе' if deed.mine and not _himself(deed) else ''}{later_meet.told(deed.text)}"
+    to_you = deed.mine and not _himself(deed) and deed.promise != later_meet.SAYS
+    return f"{when} {deed.promise}{' тебе' if to_you else ''}{later_meet.told(deed.text)}"
 
 
 def promise_to_wait(deed: Deed, waited: str, known: bool) -> str:
     """«Запомнил»: «Когда придёт Маша, передам: ужин в холодильнике.» ``known`` - знает ли робот этого человека в лицо. О проводе он узнаёт
     по вольтам, и не сразу, а что все ушли - когда давно никого."""
-    told = f"{capital(waited)}."
+    told = f"{capital(waited)}." if deed.promise or not deed.text else f"Запомнил: {waited}."
+    if later_spoken.is_spoken(deed.meet):  # поехать он может, только если зовут его самого
+        name = f" {phrases.text('later.word.by_name', word=later_spoken.shown(deed.said))}" if is_trip(deed) else ""
+        return f"{told}{name} {phrases.text('later.word.enough')}"
     if deed.meet in (later_events.UNPLUGGED, later_events.LEFT):
         told = f"{told} {phrases.text('later.happened.slowly' if deed.meet == later_events.UNPLUGGED else 'later.happened.alone')}"
     if deed.each:
@@ -57,6 +65,13 @@ def promise_to_wait(deed: Deed, waited: str, known: bool) -> str:
     if known:
         return told
     return f"{told} {phrases.text('later.met.your_voice' if _himself(deed) else 'later.met.stranger')}"
+
+
+def is_trip(deed: Deed) -> bool:
+    """Тронется ли робот с места: такое он делает, только если позвали его самого, - «поехали!» говорят и друг другу. «Замри и не двигайся» -
+    останется."""
+    asked = re.sub(r"(?<!\w)не \w+", "", deed.text)
+    return deed.kind == ACT and (rides(asked) or has_word(asked, _MOVES))
 
 
 def _himself(deed: Deed) -> bool:
@@ -77,6 +92,8 @@ def met_line(deed: Deed, name: str) -> str:
     is_here = later_events.happened(deed.meet, deed.said) if later_events.is_event(deed.meet) else here(name)
     if not deed.text:
         return f"{is_here} {phrases.text('later.met.notice')}"
+    if later_spoken.is_spoken(deed.meet):
+        return f"{is_here} {on_word(deed)}"
     if deed.mine:
         said = phrases.text("later.met.remind", about=later_meet.told(deed.text))
         said = f"{deed.who}, {said[:1].lower()}{said[1:]}" if deed.who else said
@@ -88,6 +105,13 @@ def met_line(deed: Deed, name: str) -> str:
     asker = "" if later_meet.is_him(deed.who, (name,)) or later_meet.names_him(deed.text, deed.who) else deed.who
     asks = phrases.text("later.met.from" if asker else "later.met.asked", who=asker, verb=verb, about=later_meet.told(deed.text))
     return f"{name}, {asks if asker else asks[:1].lower() + asks[1:]}" if name else asks
+
+
+def on_word(deed: Deed) -> str:
+    """Что сказать на условное слово: «Напоминаю: ключи у вахтёра», а просили сказать - сами слова."""
+    if deed.promise == later_meet.SAYS:
+        return f"{capital(deed.text)}."
+    return phrases.text("later.met.remind", about=later_meet.told(deed.text))
 
 
 def met_report(deed: Deed, name: str) -> str:
@@ -174,5 +198,5 @@ def _left(seconds: float, after: bool = False) -> str:
     return span_words(max(step, step * round(seconds / step)), left=not after)
 
 
-__all__ = ["EVERY_LASTS_S", "about", "again", "answered", "capital", "done", "here", "line", "met_line", "met_report", "promise", "promise_to_wait", "title",
-           "waiting"]
+__all__ = ["EVERY_LASTS_S", "about", "again", "answered", "capital", "done", "here", "is_trip", "line", "met_line", "met_report", "on_word",
+           "promise", "promise_to_wait", "title", "waiting"]

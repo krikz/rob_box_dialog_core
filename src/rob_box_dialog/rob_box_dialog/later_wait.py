@@ -14,6 +14,7 @@ from typing import Any, List, NamedTuple, Optional, Sequence, Tuple
 from rob_box_dialog.later_deed import ACT, REMIND, Deed
 from rob_box_dialog.later_events import FREE, LEFT, LEFT_S, UNPLUGGED, OwnState, is_event, is_thing
 from rob_box_dialog.later_meet import ANYONE, TELLS, Meeting, is_him
+from rob_box_dialog.later_spoken import KEPT_S, is_spoken
 from rob_box_dialog.when import DAY, MINUTE
 
 #: Сколько ждать встречи.
@@ -57,13 +58,14 @@ def seen_of(line: Any) -> Optional[Seen]:
 def waiting(deed: Deed, met: Meeting, since: Optional[float], now: float) -> Deed:
     """Дело - до встречи ``met``: ``since`` - не раньше этой секунды («завтра, когда придёт Степаныч»)."""
     who = deed.who if met.me else met.who
-    return deed._replace(meet=who, said=met.said, since=since or 0.0, until=max(now, since or 0.0) + WAIT_S, each=met.again,
+    lasts = KEPT_S if is_spoken(who) else WAIT_S
+    return deed._replace(meet=who, said=met.said, since=since or 0.0, until=max(now, since or 0.0) + lasts, each=met.again,
                          gap=_gap(met, who, deed.who))
 
 
 def _gap(met: Meeting, who: str, asker: str) -> int:
     if is_event(who) and not is_thing(who):
-        return CHANGE_S if who != FREE else 0
+        return 0 if who == FREE or is_spoken(who) else CHANGE_S
     if who == ANYONE:
         return NOBODY_S
     if met.back or asker and is_him(who, (asker,)):

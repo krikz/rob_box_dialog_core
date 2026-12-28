@@ -5,6 +5,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from rob_box_dialog.address import (
+    ALONE_PHRASE, ASK_REPLY, BACKLOG_PICKUP, COORDINATOR, GREETING_REPLY, HELD, NO_WAKE, PERFORM_ANSWER, SOURCE_OPERATOR, SOURCE_TELEGRAM, VOICE,
+    Addressed, NotAddressed)
+from rob_box_dialog.backlog import Heard
 from rob_box_dialog.later import Later
 from rob_box_dialog.later_wait import Seen
 from rob_box_dialog_host.later_registry import LaterRegistry
@@ -61,6 +65,51 @@ def test_the_camera_is_asked_about_the_cat_and_not_about_the_plug(when, waits):
     pair = Pair()
     pair.book.call({"do": "act", "when": when, "what": "полай", "promise": "полаю"})
     assert pair.registry.waiting() is waits and len(pair.titles()) == 1
+
+
+def _party(chat="", what="включи музыку", when="когда я скажу вечеринка"):
+    pair = Pair()
+    pair.book.call({"do": "act", "when": when, "what": what, "promise": "сделаю"}, chat)
+    return pair.registry
+
+
+@pytest.mark.parametrize("source, asked", [
+    (VOICE, "включи музыку"), (SOURCE_TELEGRAM, "включи музыку"), (ALONE_PHRASE, "включи музыку"), (ASK_REPLY, "включи музыку"),
+    (GREETING_REPLY, "включи музыку"), (PERFORM_ANSWER, "вечеринка"), (BACKLOG_PICKUP, "вечеринка"), (SOURCE_OPERATOR, "вечеринка"),
+])
+def test_the_word_turns_into_the_request(source, asked):
+    """«Да» на вопрос робота и подхват сказанного раньше - не слово."""
+    said = Addressed("вечеринка", source)
+    turn = _party().called(said)
+    assert turn.text == asked and (asked != "вечеринка" or turn is said)
+
+
+@pytest.mark.parametrize("reason, listens, text, asked", [
+    (NO_WAKE, True, "вечеринка", "включи музыку"), (NO_WAKE, False, "вечеринка", ""), (HELD, True, "вечеринка", ""), (NO_WAKE, True, "какая вечеринка", ""),
+])
+def test_the_word_is_heard_without_the_name(reason, listens, text, asked):
+    """Пока звучит сам робот, это может быть его эхо."""
+    aside = NotAddressed(reason)
+    turn = _party().called(aside, Heard(text, 1.0, "respeaker", utterance_id="u7"), listens=listens)
+    assert (turn.text, turn.source, turn.utterance_id) == (asked, VOICE, "u7") if asked else turn is aside
+
+
+def test_without_the_name_the_robot_does_not_move():
+    registry = _party(what="поезжай в столовую", when="когда я скажу поехали")
+    aside, asked = NotAddressed(NO_WAKE), Addressed("поехали", ASK_REPLY)
+    assert registry.called(aside, Heard("поехали", 1.0, "respeaker")) is aside and registry.called(asked) is asked
+    assert registry.called(Addressed("поехали", VOICE)).text == "поезжай в столовую"
+
+
+def test_the_message_to_another_robot_is_not_a_word():
+    aside = NotAddressed(COORDINATOR)
+    assert _party().called(aside, chat="telegram:7") is aside
+
+
+def test_the_answer_goes_to_the_chat_that_asked():
+    registry = _party("telegram:7", "пришли фото", "когда кто-нибудь скажет пожар")
+    assert registry.called(NotAddressed(NO_WAKE), Heard("пожар", 1.0, "respeaker")) == Seen("*said пожар")
+    assert registry.called(Addressed("пожар", SOURCE_TELEGRAM), chat="telegram:7").text == "пришли фото", "в самом чате - обычный ход"
 
 
 @pytest.mark.parametrize("line", [None, "", "{", "7", "[7]", "[{}]", '{"kind": "act"}'])

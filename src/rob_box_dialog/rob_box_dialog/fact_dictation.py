@@ -91,10 +91,12 @@ def owed(text: str, actions: Sequence[ToolCall], acted: Sequence[ToolCall]) -> O
     """Факт, который код должен сохранить, или ``None``.
 
     Диктовки нет — нечего. ``memory_save`` уже в команде или исполнен в ходе — ноль
-    дополнительных записей, даже если текст факта у модели другой.
+    дополнительных записей, даже если текст факта у модели другой. Дело на потом — не факт: на
+    «запомни, если я скажу „скучно“, расскажи анекдот» робот и запоминал слово, и отказывался
+    запомнить (4 из 4, сухой стенд 28.12.2026).
     """
     fact = dictated_fact(text)
-    if fact is None or any(_saves(call) for call in (*actions, *acted)):
+    if fact is None or any(_saves(call) or call.tool == kn.LATER_TOOL for call in (*actions, *acted)):
         return None
     return fact
 

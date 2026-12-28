@@ -15,8 +15,8 @@ from rob_box_dialog.words import has_word
 
 #: ``Meeting.who``: кто угодно.
 ANYONE = "*"
-#: Что робот делает при встрече со словами: напоминает или передаёт.
-REMINDS, TELLS = "напомню", "передам"
+#: Что робот делает при встрече со словами: напоминает или передаёт; на условное слово - говорит.
+REMINDS, TELLS, SAYS = "напомню", "передам", "скажу"
 
 _TOKEN = re.compile(r"[\w-]+|[,.;:!?—–]")
 #: С чего начинается условие; «при встрече со Степанычем» - сразу и событие. «Как» - ещё и вопрос («расскажи, как люди приходят к успеху»):
@@ -267,13 +267,13 @@ def _clause(words: Sequence[str]) -> Optional[_Clause]:
 
 def clause_end(words: Sequence[str], start: int) -> int:
     """Где условие кончается: запятая, точка или сама просьба («когда придёт Маша передай ей…» - запятые распознавание теряет)."""
-    return next((at for at in range(start, len(words))
-                 if not words[at][:1].isalnum() or at > start and (_asks(words[at:at + 1]) or _sends(words, at))), len(words))
+    return next((at for at in range(start, len(words)) if not words[at][:1].isalnum() or at > start and asks_at(words, at)), len(words))
 
 
-def _sends(words: Sequence[str], at: int) -> bool:
-    """«Когда увидишь кошку пришли фото» - просьба, «когда гости пришли домой» - нет."""
-    return _plain(words[at]) == "пришли" and any(_plain(word).startswith(_SENT) for word in words[at + 1:at + 3])
+def asks_at(words: Sequence[str], at: int) -> bool:
+    """Начинается ли здесь просьба: «передай», «включи». «Когда увидишь кошку пришли фото» - просьба, «когда гости пришли домой» - нет."""
+    sends = _plain(words[at]) == "пришли" and any(_plain(word).startswith(_SENT) for word in words[at + 1:at + 3])
+    return sends or _asks(words[at:at + 1])
 
 
 def _will_be(words: Sequence[str], start: int, at: int) -> bool:
@@ -300,7 +300,8 @@ _IMPERATIVE = re.compile(r"\w{2,}(?:[аяеуюи]й|[аяеуюи]йте|[жш�
 #: Что шлют - и кому: «пришли фото», «пришли мне её снимок».
 _SENT = ("мне", "нам", "сюда", "фот", "сним", "картин", "кадр", "видео", "сообщени", "список", "ссылк", "чат", "телеграм")
 _NOT_ASKING = frozenset("или если они люди гости дети свои мои твои наши ваши эти андрей алексей сергей николай матвей тимофей евсей кстати "
-                        "почти внутри позади посетители родители клиенты друзья ели пришли зашли вошли вернулись подошли песни двери ключи вещи".split())
+                        "почти внутри позади посетители родители клиенты друзья ели пришли зашли вошли вернулись подошли песни двери ключи вещи ночи "
+                        "связи".split())
 
 
 def _asks(words: Sequence[str]) -> bool:
@@ -363,6 +364,6 @@ def _flat(text: str) -> str:
     return " ".join(re.findall(r"[\w-]+", _plain(text or "")))
 
 
-__all__ = ["ANYONE", "Meeting", "REMINDS", "TELLS", "about_coming", "about_himself", "asked", "asks", "asks_more", "clause_end", "cut", "each_time",
+__all__ = ["ANYONE", "Meeting", "REMINDS", "SAYS", "TELLS", "about_coming", "about_himself", "asked", "asks", "asks_at", "asks_more", "clause_end", "cut", "each_time",
            "from_himself", "is_coming", "is_him", "is_seen", "lifeless", "meeting", "names_him", "only_tells", "retold", "saying", "sleeps", "to_me", "told",
            "turned", "unnamed", "waits", "without", "words_to_say"]

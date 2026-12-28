@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from rob_box_dialog import later_events, later_meet
+from rob_box_dialog import later_events, later_meet, later_spoken
 from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed
 from rob_box_dialog.later_meet import Meeting
 from rob_box_dialog.waypoint_names import same_word, tokens
@@ -84,6 +84,8 @@ def _put(do: str, said: str, text: str, promise: str, now: datetime, heard: str)
     if do not in (REMIND, ACT, TIMER):
         return None, "later_unknown"
     met = later_events.awaited(said or heard, heard, told=bool(said), promise=promise)
+    if met is not None and later_spoken.is_spoken(met.who):
+        return _on_word(met, do, text, promise, heard)
     if met is not None and later_events.is_event(met.who):
         return (None, "later_one") if later_events.several(met.said) else (_at_event(met, do, text, promise, _not_before(said, now)), "")
     if met is not None:
@@ -130,6 +132,19 @@ def _at_event(met: Meeting, do: str, text: str, promise: str, since: Optional[da
         return Order(ACT, None, what, promised[:1].lower() + promised[1:], meet=met, since=since)
     words = "" if later_events.only_tells(what, met.said) else later_meet.words_to_say(what)
     return Order(REMIND, None, words, later_meet.REMINDS, meet=met, since=since, mine=True)
+
+
+def _on_word(met: Meeting, do: str, text: str, promise: str, heard: str) -> Tuple[Optional[Order], str]:
+    """Поставить на условное слово: просьбу исполнит модель, а слова робот скажет сам: «на слово „пароль“ говори „отзыв“»."""
+    what, promised = (later_spoken.without(one, met.who) or one for one in (text, promise))
+    empty = not what or later_spoken.awaited(what, told=True) is not None
+    refused = later_spoken.why_not(met.who) or ("later_empty" if empty else "")
+    if refused:
+        return None, refused
+    if do == ACT:
+        return Order(ACT, None, what, promised[:1].lower() + promised[1:], meet=met), ""
+    verb = later_meet.REMINDS if has_word(heard, ("напомн", "напомин")) else later_meet.SAYS
+    return Order(REMIND, None, later_meet.words_to_say(what), verb, meet=met, mine=True), ""
 
 
 def _not_before(said: str, now: datetime) -> Optional[datetime]:
@@ -198,7 +213,9 @@ def _cancelled(said: str, text: str, now: datetime, heard: str) -> Order:
 
 
 def _whom(met: Meeting) -> str:
-    """Чем условие отличает дело от других: имя - или слова события."""
+    """Чем условие отличает дело от других: имя, условное слово - или слова события."""
+    if later_spoken.is_spoken(met.who):
+        return later_spoken.shown(met.said)
     return met.said.partition(" ")[2] if later_events.is_event(met.who) else met.who
 
 
@@ -209,8 +226,9 @@ def _with_kinds(text: str, heard: str) -> str:
 def _moved(said: str, text: str, now: datetime, heard: str) -> Tuple[Optional[Order], str]:
     """Новый срок: «давай лучше в восемь», «раз в час», «добавь ещё пять минут» - или встреча: «лучше когда придёт Петя»."""
     met = later_events.awaited(said, told=True)
+    refused = later_spoken.why_not(met.who) if met and later_spoken.is_spoken(met.who) else ""
     if met and (met.who or met.me):
-        return Order(MOVE, None, _with_kinds(text, heard), meet=met, since=_not_before(said, now)), ""
+        return (None, refused) if refused else (Order(MOVE, None, _with_kinds(text, heard), meet=met, since=_not_before(said, now)), "")
     shift = _shift(said, heard)
     when = None if shift else _moment(said, now)
     refused = "" if shift else _refused(when, now, said)
@@ -287,8 +305,14 @@ def _kind_of(word: str) -> str:
     return next((kind for name, kind in _KIND_NAMES.items() if same_word(word, name)), REMIND if word.startswith(_WAKING) else "")
 
 
+#: Аргумент в кавычках целиком: «"про врача"». Кавычки внутри - слова человека: «скажи „отзыв“».
+_IN_QUOTES = re.compile(r"[«\"„“](?P<words>[^«»\"„“”]*)[»\"“”]")
+
+
 def _clean(value: Any) -> str:
-    return " ".join(str(value or "").split()).strip(" .«»\"")
+    text = " ".join(str(value or "").split()).strip(" .")
+    quoted = _IN_QUOTES.fullmatch(text)
+    return quoted["words"].strip(" .") if quoted else text
 
 
 def _length(said: str, now: datetime) -> Optional[Moment]:
