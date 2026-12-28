@@ -101,7 +101,7 @@ def _deepseek(*replies: Any, guard: float | None = GUARD_S, attempts: int = 3) -
     return provider, client
 
 
-def _said(text: str = "робот, когда увидишь Литвина, передай привет") -> list[LLMMessage]:
+def _said(text: str = "робот, когда увидишь Лотмана, передай привет") -> list[LLMMessage]:
     return [LLMMessage(role="user", content=text)]
 
 
