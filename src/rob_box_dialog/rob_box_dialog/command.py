@@ -303,6 +303,9 @@ class Form:
     #: Записи о человеке стёрты недавно, а сейчас стирать не просят (``turn.forgot_before``): «всё стёр, как ты просил» -
     #: рассказ о сделанном, а не слова без тула (:func:`_check_done_claim`). Не в ``FORM_FIELDS``.
     forgot: bool = False
+    #: Снимок в этом ходе уже ушёл (``turn.answer_form``): «Отправляю фото. Передо мной один человек» по данным взгляда - правда. Не в
+    #: ``FORM_FIELDS``.
+    shot: bool = False
     #: Имена и клички знакомых лиц (порт хода ``people``: тема ``/perception/people/names``, rob_box_project#6159):
     #: поиск или подъезд по имени не из них - нарушение ``VIOLATION_UNKNOWN_PERSON`` (:func:`_check_people`). ``None`` -
     #: имён не знаем: не сверяются. Не в ``FORM_FIELDS``.
@@ -1505,6 +1508,11 @@ def unkept_done_claims(cmd: Command, driving: bool = False) -> Tuple[str, ...]:
     return done + tuple(kind for kind in unkept_going_claims(cmd, driving) if kind not in done)
 
 
+def _unkept_promises(cmd: Command) -> Tuple[str, ...]:
+    """Обещания речи (``knowledge.MusicPromise.promise``: «пришлю фото»), которых команда не исполнит."""
+    return tuple(kind for kind in unkept_done_claims(cmd) if kind in kn.DONE_CLAIMS and kn.DONE_CLAIMS[kind].promise)
+
+
 def unkept_going_claims(cmd: Command, driving: bool = False) -> Tuple[str, ...]:
     """Настоящее время езды в ``speech`` (``words.going_claims``: «Еду в зал.», «Иду к тебе.») в команде, где тула
     движения нет вовсе (rob_box_project#5691: ``actions=[]``, робот сказал и остался на месте). С тулом движения те же
@@ -1527,15 +1535,21 @@ def _goes_elsewhere(cmd: Command, form: Form) -> Tuple[str, ...]:
     return () if set(promised) & set(form.heading) else promised
 
 
+def _true_anyway(form: Form) -> Tuple[str, ...]:
+    """Виды слов о действии, что правда и без тула в этой команде. Ход остановки маршрута (``Form.on_route``) - «приехал» и «еду
+    дальше»: робота привезла вереница (``knowledge.STOP_TRUE_CLAIMS``, rob_box_project#5756 шаг 2); недавно стёрты записи о
+    человеке (``Form.forgot``) - «стёр»; снимок этого хода уже ушёл (``Form.shot``) - «отправляю фото»."""
+    return ((kn.STOP_TRUE_CLAIMS if form.on_route else ()) + ((kn.ERASED_CLAIM,) if form.forgot else ())
+            + ((kn.PHOTO_CLAIM,) if form.shot else ()))
+
+
 def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form = Form()) -> None:
     """Речь говорит о действии («Готово, хил-окно удалена.», «сохранил точку», «поехал», «говорю медленнее»,
     «пришлю снимки»), а тула,
     что его делает, в команде нет (#4391, #4505; ADR-0148: фразу об успехе строит код по результату тула, не модель).
     Нарушение ``VIOLATION_DONE_CLAIM`` - повтор с подсказкой, после него - фраза кода «не сделал»; ``allowed`` - тулы,
-    что сделали бы слова правдой. Речь, что не прозвучит (:func:`_speech_is_dropped`), ничего не утверждает. В ходе
-    остановки маршрута (``Form.on_route``) слова о езде - правда и без тула: робота привезла вереница
-    (``knowledge.STOP_TRUE_CLAIMS``, rob_box_project#5756 шаг 2). Рядом со стопом они неправда всегда
-    (:func:`_stops_but_goes`). «Стёр» после недавнего стирания записей о человеке (``Form.forgot``) - тоже правда."""
+    что сделали бы слова правдой. Речь, что не прозвучит (:func:`_speech_is_dropped`), ничего не утверждает. Что правда и без
+    тула - :func:`_true_anyway`; рядом со стопом слова о езде неправда всегда (:func:`_stops_but_goes`)."""
     if _stops_but_goes(cmd):
         raise _Bad(kn.VIOLATION_DONE_CLAIM, "speech обещает ехать, а команда только останавливает",
                    kn.GOING_CLAIMS["motion"].tools)
@@ -1550,10 +1564,9 @@ def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form 
     chain = action_chain.runs_as_chain(cmd.actions) or plans_trip(cmd)
     # «еду» планом вереницы с поездкой законно; в веренице без единого тула движения - те же слова без действия
     going = unkept_going_claims(cmd, busy.driving)
-    broken = (action_chain.plan_claims(cmd.speech) or going) if chain else unkept_done_claims(cmd, busy.driving)
-    # ход остановки: «приехал» и «еду дальше» (вид один - ``motion``) правда и без тула движения в этой команде
-    broken = tuple(kind for kind in broken if not (form.on_route and kind in kn.STOP_TRUE_CLAIMS)
-                   and not (form.forgot and kind == kn.ERASED_CLAIM))
+    broken = (action_chain.plan_claims(cmd.speech) or _unkept_promises(cmd) or going) if chain else unkept_done_claims(
+        cmd, busy.driving)
+    broken = tuple(kind for kind in broken if kind not in _true_anyway(form))
     if broken:
         tools = tuple(dict.fromkeys(t for kind in broken for t in kn.DONE_CLAIMS[kind].tools))
         where = "в плане до шагов" if chain else "без тула"

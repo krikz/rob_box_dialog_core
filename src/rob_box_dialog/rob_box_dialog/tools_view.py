@@ -64,13 +64,11 @@ def _only_time(text: str) -> set:
 def _faces_for(agent: str, text: str, named: set, carry: Sequence[str] = (),
                owners: Optional[Sequence[str]] = None) -> set:
     """Группа ``faces`` (#4469): id лица (8 hex) открывает её без слов; реплика без слов других групп после хода с
-    тулами faces («ну пришли их», «а ещё?») оставляет её в срезе (``carry``, #4505); агенту без её тулов (голос) - не
-    открывается,
-    чтобы пустая группа не вытесняла статус по умолчанию."""
+    тулами faces («ну пришли их», «а ещё?») оставляет её в срезе (``carry``, #4505), как и живой снимок («ещё раз», «а
+    сейчас?»); агенту без её тулов (голос) - не открывается, чтобы пустая группа не вытесняла статус по умолчанию."""
     if kn.FACE_ID_RE.search(text):
         named = named | {kn.FACES_GROUP}
-    if not named and kn.FACES_GROUP in carry:
-        named = {kn.FACES_GROUP}
+    named = named or {group for group in (kn.FACES_GROUP, kn.CAMERA_GROUP) if group in carry}
     # Группа, из которой агенту не виден ни один тул, ему не открывается: названная, но пустая, она не добавляла бы
     # в срез ничего и при этом снимала бы группу по умолчанию. Так было у голоса с лицами, графом ROS и VESC (#4469,
     # #4516, ``AGENT_SCOPED_GROUPS``) и с узлами, журналами, метриками (rob_box_project#5567, живой ход 12.12.2026:
@@ -465,8 +463,30 @@ def _by_rule(text: str) -> set:
         (kn.VOICE_STEP_GROUP, has_speech_manner),  # «хватит тянуть резину» - про темп речи
         (kn.MOTION_GROUP, motion_led),  # «едет в зал»: глагол распознан как другой (#5691)
         (kn.FORGET_GROUP, forget_ask.meant),  # «забудь, где я работаю» - стереть записанное (#7152)
+        (kn.CAMERA_GROUP, camera_asked),  # «пришли фото», «покажи, что видишь» - живой снимок в чат
     )
     return {group for group, opens in rules if opens(text)}
+
+
+def camera_asked(text: str) -> bool:
+    """Просят ли живой снимок: слова о снимке («пришли фото», «сфотографируй») или :func:`view_asked`. Лицо по id, похожие и
+    склейка («склей фото …») - о пульте по лицам, «какой hz у камеры» - о графе ROS: их тулам нужен весь срез."""
+    if kn.FACE_ID_RE.search(text) or has_word(text, kn.FACES_MERGE_STEMS + kn.ROS_GRAPH_STEMS):
+        return False
+    return has_word(text, kn.CAMERA_STEMS) or view_asked(text)
+
+
+def view_asked(text: str) -> bool:
+    """«Покажи, что видишь», «покажи комнату» - показать то, что перед роботом, а не лицо и не панель."""
+    return has_word(text, kn.CAMERA_SHOW_STEMS) and has_word(text, kn.CAMERA_VIEW_STEMS)
+
+
+def camera_only(offered: Sequence[ToolCatalogEntry]) -> Sequence[ToolCatalogEntry]:
+    """Срез дела до встречи (``turn._Turn.met``): человек перед камерой, и «пришли её фото» - живой снимок, а не лучший из базы лиц.
+    Рядом с пультом по лицам модель 8 раз из 8 искала имя в списке (сухой стенд 28.12.2026). Снимка не просят - срез как был."""
+    if all(tool.name != kn.CAMERA_PHOTO_TOOL for tool in offered):
+        return offered
+    return tuple(tool for tool in offered if tool.name not in kn.TOOL_GROUPS[kn.FACES_GROUP].tools)
 
 
 def _verb_and_object(text: str, group: kn.ToolGroup) -> bool:
@@ -730,9 +750,9 @@ def _yielded(rest: List[str], room: int) -> List[str]:
 
 
 __all__ = ["asked_groups", "asked_trip_tools",
-           "available_tools", "catalogs_asked", "command_groups", "face_asked", "find_named", "follow_named",
+           "available_tools", "camera_asked", "camera_only", "catalogs_asked", "command_groups", "face_asked", "find_named", "follow_named",
            "group_named", "groups_for", "item_slice",
            "library_asked", "map_item_tools", "motion_led", "motion_named", "motion_refusal", "music_asked",
            "needs_words", "report_named", "requested_groups",
            "robot_asked", "show_asked", "silence_asked", "silent_asked", "speech_asked", "stop_slice", "trip_amended", "voice_asked",
-           "voice_named", "widen_for"]
+           "view_asked", "voice_named", "widen_for"]

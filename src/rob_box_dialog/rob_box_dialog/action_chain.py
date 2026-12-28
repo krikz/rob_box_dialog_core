@@ -271,7 +271,7 @@ def _worth_steps(chain: Chain) -> bool:
 
 
 def runs_as_chain(actions: Sequence["ToolCall"]) -> bool:
-    """Команда идёт вереницей (ADR-0165 §4): шагов без тихих (``QUIET_WITH_SPEECH_TOOLS``: «Привет, Саша!» +
+    """Команда идёт вереницей (ADR-0165 §4): шагов без тихих (``CHAIN_QUIET_TOOLS``: «Привет, Саша!» +
     ``memory_save`` - ответ, а не план) не меньше ``CHAIN_MIN_STEPS``, оценка дольше ``CHAIN_PLAN_AFTER_S``, и среди них
     поездка или их больше ``CHAIN_SHORT_STEPS_MAX``. Иначе - короткая команда, как раньше: один шаг (решение
     координатора 09.11) и до трёх быстрых действий без поездки (таблица §4) исполняются разом, итог - фраза исхода.
@@ -284,7 +284,7 @@ def runs_as_chain(actions: Sequence["ToolCall"]) -> bool:
         return False
     if speaks_at_stops(chain):
         return True
-    loud = [step for step in chain.steps if step.call.tool not in kn.QUIET_WITH_SPEECH_TOOLS]
+    loud = [step for step in chain.steps if step.call.tool not in kn.CHAIN_QUIET_TOOLS]
     if len(loud) < kn.CHAIN_MIN_STEPS or not chain.long:
         return False
     return chain.trips > 0 or len(loud) > kn.CHAIN_SHORT_STEPS_MAX
@@ -328,8 +328,8 @@ def mixed(cmd: "Command") -> Tuple[str, ...]:
 
 def plan_claims(speech: Optional[str]) -> Tuple[str, ...]:
     """Что речь плана утверждает сделанным (``words.done_claims``). До первого шага сделанного нет: любое утверждение -
-    неправда, даже если тул в команде есть (ADR-0165 §3, §9.1)."""
-    return done_claims(speech or "")
+    неправда, даже если тул в команде есть (ADR-0165 §3, §9.1). «Пришлю фото» - обещание (``MusicPromise.promise``), план и есть."""
+    return tuple(kind for kind in done_claims(speech or "") if not kn.DONE_CLAIMS[kind].promise)
 
 
 def _item(step: Step) -> str:

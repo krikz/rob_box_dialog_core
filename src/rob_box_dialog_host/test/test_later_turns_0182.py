@@ -159,6 +159,31 @@ def test_a_trip_at_the_meeting_waits_for_the_other_trip():
     assert Host(arrives_at=50.0).go(Due("act", "поезжай в столовую", met="Маша"))[0][0] == 50.0
 
 
+@pytest.mark.parametrize("met, here", [("Маша", "Маша здесь."), ("*", "Здесь кто-то есть.")])
+def test_the_chat_is_told_who_came(met, here):
+    """«Когда придёт Маша, включи музыку» из чата: без этого там - одно «Включаю музыку» ни с того ни с сего."""
+    due = Due("act", "включи музыку", chat="telegram:7", asked_at="в 15:20", met=met)
+    assert Host().go(due) == [(7, kn.LATER_SAY_SOURCE, here), (7, kn.LATER_SOURCE, "включи музыку")]
+    assert Host().go(due._replace(met="")) == [(7, kn.LATER_SOURCE, "включи музыку")]
+
+
+@pytest.mark.parametrize("text, waits", [
+    ("пришли мне фото с камеры", False), ("сфотографируй того, кто пришёл, и пришли снимок в чат", False),
+    ("пришли фото и включи музыку", True), ("съезди в столовую и пришли фото", True), ("пришли фото и расскажи сказку", True),
+])
+@pytest.mark.parametrize("met", ["", "*"])
+def test_a_photo_to_the_chat_waits_for_nothing(text, waits, met):
+    """Робот поёт или едет, а человек у камеры ждать не станет; снимок никому не мешает."""
+    host = Host(free_at=100.0, arrives_at=100.0)
+    host.go(Due("act", text, chat="telegram:7", asked_at="в 15:20", met=met))
+    assert host.turns[-1] == (7, kn.LATER_SOURCE, text) and host.now == (100.0 if waits else 0.0)
+
+
+def test_a_photo_aloud_waits_like_everything():
+    """Без чата снимок слать некуда: просьбу решает Личность в свою очередь."""
+    assert Host(free_at=20.0).go(Due("act", "пришли фото", asked_at="19:40"))[0][0] == 20.0
+
+
 @pytest.mark.parametrize("host, ready", [
     (Host(), True), (Host(free_at=5.0), False), (Host(frame="Silence"), False), (Host(frame="OperatorHold"), False),
     (Host(frame=kn.ASK_REPLY_SCENE), False), (Host(frame="GreetingReply"), True), (Host(arrives_at=99.0), True),

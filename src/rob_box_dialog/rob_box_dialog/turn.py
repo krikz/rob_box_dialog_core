@@ -155,10 +155,10 @@ from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
 from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
 from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form, has_word,
                                   music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
-from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, catalogs_asked,
+from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, camera_only, catalogs_asked,
                                        find_named, item_slice, library_asked, map_item_tools, music_asked,
                                        needs_words, report_named, robot_asked, show_asked, speech_asked, stop_slice,
-                                       tour_asked, voice_asked, voice_named)
+                                       tour_asked, view_asked, voice_asked, voice_named)
 from rob_box_dialog.turn_log import (PERFORM_STARTED, SPEECH_OVER, SPEECH_SOUNDING, SPEECH_WAITING, TOOL, USER,
                                      TurnAggregate, TurnLog, clip_sounding, note_started, pending_fillers,
                                      performing_kind, phrase_label, results_of, speaker_label, speech_state)
@@ -1685,7 +1685,8 @@ def offered_tools(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, ca
     """Срез тулов хода по его словам (:func:`slice_text`): группы (``tools_view.available_tools``), предмет карты
     (``map_item_tools``, ``item_slice``, rob_box_project#4369), ход остановки - зрение есть всегда, движения нет
     (:func:`stop_tools`, #5756), поездка без глагола движения - предложением (:func:`proposed_trips`, #6159), тул дел на
-    потом - пока что-то запланировано (``later_plans.with_tool``, ADR-0182), знакомство - на имя в ответ (``_Turn.named``)."""
+    потом - пока что-то запланировано (``later_plans.with_tool``, ADR-0182), знакомство - на имя в ответ (``_Turn.named``), снимок
+    того, кого ждали, - с камеры (``camera_only``)."""
     text, moving = slice_text(turn), bool(trips_in_flight(engine._ports)) or route_waits(engine)
     items = map_item_tools(text, known_map_items(engine._ports), moving)
     asked = (*tool_ask.asked_tools(engine.session), *items, *((kn.NAME_OWNER_TOOL,) if turn.named else ()))
@@ -1693,7 +1694,8 @@ def offered_tools(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, ca
     offered = item_slice(offered, items, snap, snap.agent, moving)
     offered = stop_tools(turn, offered, snap, amends_route(engine, turn))
     offered = proposed_trips(turn, offered, snap, about_item=bool(items))
-    return later_plans.with_tool(engine._ports, offered, snap, text)
+    offered = later_plans.with_tool(engine._ports, offered, snap, text)
+    return camera_only(offered) if turn.met else offered
 
 
 def proposed_trips(turn: "_Turn", offered: Sequence[Any], snap: SessionSnapshot,
@@ -2091,15 +2093,27 @@ def acted_calls(actions: Sequence[ToolCall], results: Sequence[ActionResult]) ->
     return tuple(call for call, result in zip(actions, results) if result.cls != _QUERY)
 
 
+def _same_call(one: ToolCall, other: ToolCall) -> bool:
+    """Тот же вызов: тул и аргументы (:func:`_deed`). ``camera_photo()`` и следом ``camera_photo(camera=front)`` присылали одно фото
+    дважды (сухой стенд 28.12.2026)."""
+    return one.tool == other.tool and (dict(one.args) == dict(other.args) or _deed(one) == _deed(other))
+
+
+def _deed(call: ToolCall) -> Mapping[str, Any]:
+    """Что сделает вызов: не названный аргумент - тот, что в схеме по умолчанию; ``knowledge.MANNER_ARGS`` дела не меняют."""
+    schema = get_tool(call.tool).parameters.get("properties", {})
+    args = {**{name: rule["default"] for name, rule in schema.items() if "default" in rule}, **call.args}
+    return {name: value for name, value in args.items() if name not in kn.MANNER_ARGS.get(call.tool, ())}
+
+
 def unrepeated(log: Any, turn: "_Turn", cmd: Command) -> Command:
     """Команда без действий, уже исполненных в этом ходе (ADR-0148: решает код). После смешанной команды
     ``[действие, query]`` модели уходят только данные ``query`` (:func:`query_more`; ADR-0150 §4.1: ``action.*``
     терминальны), и во втором ответе она может повторить действие: ``music_library play`` перезапустил бы трек,
-    ``play_animation`` перезаписал бы сцену, провал прозвучал бы дважды. Тот же вызов (тул и аргументы) второй раз за
+    ``play_animation`` перезаписал бы сцену, провал прозвучал бы дважды. Тот же вызов (:func:`_same_call`) второй раз за
     ход не исполняется - строка лога называет отброшенное; что модель не дала ничего сверх сделанного, решает
     :func:`unanswered`. Повтор чтения (``query``) исполняется: данные те же, итераций ограничено."""
-    repeats = tuple(a for a in cmd.actions if any(a.tool == b.tool and dict(a.args) == dict(b.args)
-                                                  for b in turn.acted))
+    repeats = tuple(a for a in cmd.actions if any(_same_call(a, b) for b in turn.acted))
     if not repeats:
         return cmd
     log.info(f"{LOG_MARK} повтор исполненного в этом ходе не исполняется: {[a.tool for a in repeats]} "
@@ -2117,7 +2131,7 @@ def without_put_off(log: Any, turn: "_Turn", cmd: Command) -> Command:
 
 
 def _reread(turn: "_Turn", call: ToolCall) -> bool:
-    return any(call.tool == b.tool and dict(call.args) == dict(b.args) for b in turn.read)
+    return any(_same_call(call, b) for b in turn.read)
 
 
 def unreread(log: Any, turn: "_Turn", cmd: Command) -> Command:
@@ -2262,6 +2276,9 @@ def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) ->
     fresh = without_put_off(log, turn, fresh)  # «постой десять минут и вернись» (ADR-0182)
     fresh = switched_theme(log, snapshot, turn, fresh)  # просьба сменить тему сета - действием кода (#4347)
     fresh = their_photos(engine, log, turn, fresh)  # «пришли их» без id (#4505)
+    fresh = relayed_answer(turn, fresh)  # «ключи у вахтёра» - тому, кто просил спросить, а не в память (ADR-0182)
+    fresh = shown_to_chat(turn, snapshot.agent, fresh)  # «покажи, что видишь» - снимком
+    fresh = shot_in_silence(turn, snapshot.agent, fresh)  # «улыбнитесь, три, два, один» говорит тул
     fresh = corrected_ambulance(log, turn, fresh)  # сирена/мигалка: ambulance → police_lights (#4694)
     own = own_tools(snapshot)  # звук и сцену, которых у продукта нет, код не заказывает
     fresh = asked_siren(log, turn, fresh, own)  # названный звук и мигалка, которых модель не заказала (#5020)
@@ -2329,6 +2346,8 @@ def unasked_aloud(log: Any, turn: "_Turn", agent: str, cmd: Command) -> Command:
     log.info(f"{LOG_MARK} {kn.ALOUD_TOOL} отброшен: человек не просил озвучить (ответ - текстом в чат) "
              f"turn={turn.turn_id}")
     kept = replace(cmd, actions=tuple(a for a in cmd.actions if a not in dropped))
+    if turn.met and kept.actions:  # слова тому, кто пришёл, а не в чат: «Маша, сейчас сфотографирую»
+        return kept
     answer = aloud_as_answer(kept, dropped)
     if answer is None:
         return kept
@@ -2339,9 +2358,10 @@ def unasked_aloud(log: Any, turn: "_Turn", agent: str, cmd: Command) -> Command:
 
 def aloud_as_answer(kept: Command, dropped: Sequence[ToolCall]) -> Optional[str]:
     """Текст отброшенных ``say_aloud`` как ответ в чат или ``None``. Только когда без него команда пуста: нет речи,
-    вопроса, выступления, ``passed`` и других действий (об исходе действий говорит код, слова рядом с ними -
-    ``VIOLATION_SPEECH_WITH_ACTIONS``). Управляющие символы, кроме перевода строки, речи не положены - убираются."""
-    if kept.speech or kept.ask is not None or kept.perform is not None or kept.passed or kept.actions:
+    вопроса, выступления, ``passed`` и громких действий (об их исходе говорит код, слова рядом с ними -
+    ``VIOLATION_SPEECH_WITH_ACTIONS``); рядом с тихими слова законны: «пришли фото и расскажи анекдот». Управляющие символы,
+    кроме перевода строки, речи не положены - убираются."""
+    if kept.speech or kept.ask is not None or kept.perform is not None or kept.passed or loud_actions(kept):
         return None
     texts = (str(call.args.get("text") or "") for call in dropped)
     clean = ("".join(c for c in text if c == "\n" or unicodedata.category(c) != "Cc").strip() for text in texts)
@@ -2349,9 +2369,11 @@ def aloud_as_answer(kept: Command, dropped: Sequence[ToolCall]) -> Optional[str]
 
 
 def carried_groups(called: Sequence[str]) -> Tuple[str, ...]:
-    """Группы тулов, что переходят на следующий ход: ``faces`` - если в этом ходе звали её тулы. «Ну пришли их», «а
-    ещё?» слов группы не содержат, а продолжают разговор про лица (#4505); решает код по вызванным тулам, не слова."""
-    return (kn.FACES_GROUP,) if set(called) & set(kn.TOOL_GROUPS[kn.FACES_GROUP].tools) else ()
+    """Группы тулов, что переходят на следующий ход: ``faces`` - если в этом ходе звали её тулы, ``camera`` - если прислали
+    живой снимок. «Ну пришли их», «а ещё?» слов группы не содержат, а продолжают разговор (#4505); решает код по вызванным
+    тулам, не слова."""
+    faces = (kn.FACES_GROUP,) if set(called) & set(kn.TOOL_GROUPS[kn.FACES_GROUP].tools) else ()
+    return faces + ((kn.CAMERA_GROUP,) if kn.CAMERA_PHOTO_TOOL in called else ())
 
 
 def asked_by_person(turn: "_Turn") -> str:
@@ -2371,6 +2393,35 @@ def their_photos(engine: "TurnEngine", log: Any, turn: "_Turn", cmd: Command) ->
         log.info(f"{LOG_MARK} «их» без id ({done}): слова модели не звучат, "
                  f"{[a.tool for a in fresh.actions]} turn={turn.turn_id}")
     return fresh
+
+
+def relayed_answer(turn: "_Turn", cmd: Command) -> Command:
+    """Ответ того, кого робот спросил по чужой просьбе (``_Turn.met``): слова передаст код, записывать нечего. Модель клала их в
+    память, незнакомому голосу та отказывала, и человек слышал «Не узнаю твой голос, поэтому не запомню» (сухой стенд 28.12.2026)."""
+    kept = tuple(call for call in cmd.actions if call.tool != kn.MEMORY_SAVE_TOOL)
+    if not turn.met or turn.later or len(kept) == len(cmd.actions):
+        return cmd
+    silent = not (kept or cmd.speech or cmd.ask or cmd.perform)
+    return replace(cmd, actions=kept, speech=phrases.text("later.met.thanks") if silent else cmd.speech)
+
+
+def shown_to_chat(turn: "_Turn", agent: str, cmd: Command) -> Command:
+    """«Покажи, что видишь» в чате - снимком: модель смотрит камерой и пересказывает, а показать забывает - 3 ответа из 8 (сухой
+    стенд 28.12.2026). Пересказ остаётся, снимок добавляет код."""
+    called = {call.tool for call in (*cmd.actions, *turn.acted)}
+    looks = any(call.tool == kn.MAP_ITEM_LOOK_TOOL for call in cmd.actions)
+    if agent != kn.TEXT_CHANNEL_AGENT or not looks or kn.CAMERA_PHOTO_TOOL in called or not view_asked(turn.text):
+        return cmd
+    return replace(cmd, actions=(ToolCall(kn.CAMERA_PHOTO_TOOL, {}), *cmd.actions))
+
+
+def shot_in_silence(turn: "_Turn", agent: str, cmd: Command) -> Command:
+    """Вслух о съёмке говорит тул: «Улыбнитесь! Три, два, один!» (``knowledge.CAMERA_PHOTO_TOOL``). «Снимаю тебя! Три, два, один» от
+    модели прозвучало бы после снимка. Просили ещё и рассказать что-то - слова модели остаются; чату они не мешают."""
+    shoots = any(call.tool == kn.CAMERA_PHOTO_TOOL for call in cmd.actions)
+    if not shoots or agent == kn.TEXT_CHANNEL_AGENT or speech_asked(turn.text) or action_chain.runs_as_chain(cmd.actions):
+        return cmd
+    return replace(cmd, speech=None)
 
 
 def switched_theme(log: Any, snapshot: SessionSnapshot, turn: "_Turn", cmd: Command) -> Command:
@@ -2508,10 +2559,12 @@ def answer_form(form: Form, turn: "_Turn", last: bool, snapshot: SessionSnapshot
     последнего вызова - одно лицо; марафон-2 n109, n908).
     Слов ждут те же, кому их должен :func:`words_owed` (:func:`speaks_aloud`: динамики, не тишина; подхват бэклога
     голым «робот» - тоже), лицо без слов человек не просил (``tools_view.show_asked``). Путь пения решён кодом
-    (``perform`` или тул пути обязательны) - не трогаем."""
+    (``perform`` или тул пути обязательны) - не трогаем. Снимок в этом ходе уже ушёл (``Form.shot``): «Отправляю фото» по данным
+    запроса - правда. Сухой стенд 28.12.2026: «данные получил, а ответ не сложился» - 2 хода из 12."""
     owed = (last and bool(turn.queried) and not form.sing and speaks_aloud(snapshot)
             and not show_asked(turn.text, turn.wake_words))
-    return replace(form, speech_required=owed)
+    shot = any(one.tool in kn.PHOTO_TOOLS for one in (*turn.acted, *turn.queried))
+    return replace(form, speech_required=owed, shot=shot)
 
 
 async def _ask_iteration(engine: "TurnEngine", turn: _Turn, messages: Sequence[Any], tools: Sequence[Any],
@@ -2536,8 +2589,9 @@ def _push_for_words(engine: "TurnEngine", turn: _Turn, reason: str) -> Optional[
     form = current_form()
     snap = engine.session.snapshot
     asked = reason == kn.VIOLATION_SPEECH_ASKED
+    waited = speaks_aloud(snap) or asked and snap.agent == kn.TEXT_CHANNEL_AGENT  # просили рассказать - слов ждёт и чат
     owed = kn.speech_push_owed(form.needs_speech, bool(turn.queried), show_asked(turn.text, turn.wake_words),
-                               bool(form.sing) or not speaks_aloud(snap), asked)
+                               bool(form.sing) or not waited, asked)
     if not owed or turn.pushed >= kn.SPEECH_PUSHES_MAX or turn.deadline.left() < kn.SPEECH_PUSH_MIN_LEFT_S:
         return None
     turn.pushed += 1

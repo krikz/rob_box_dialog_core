@@ -52,6 +52,7 @@ from rob_box_dialog.knowledge import (
     NAME_CASE_STEMS,
     NAME_CASE_SURE_TAILS,
     NAME_CASE_TAILS,
+    OFFER_WORDS,
     QUESTION_LEADS,
     REACH_END_OR_NEXT,
     REACH_NEXT,
@@ -454,11 +455,13 @@ def _claim_kinds(text: str, table: Mapping) -> Tuple[str, ...]:
     """Виды таблицы, чьи слова нашлись в ``text``: та же сверка, что у :func:`done_claims`.
 
     Слово с ``unless_before`` за одно-два слова до глагола убирается до сверки. ``remember_fact``
-    дополнительно снимает вопрос, голый глагол, объект чужого вида и счёт (:func:`_fact_excluded`).
+    дополнительно снимает вопрос, голый глагол, объект чужого вида и счёт (:func:`_fact_excluded`). У обещания
+    (``MusicPromise.promise``) вопросы и предложения не читаются (:func:`_without_offers`).
     """
-    tokens = name_tokens(text)
+    said, firm = name_tokens(text), name_tokens(_without_offers(text))
     found = []
     for kind, claim in table.items():
+        tokens = firm if claim.promise else said
         kept = tuple("" if set(tokens[max(0, i - 2):i]) & set(claim.unless_before) else t for i, t in enumerate(tokens))
         if kind == "remember_fact":
             verbs = set(claim.alone) | set(claim.with_near)
@@ -467,6 +470,12 @@ def _claim_kinds(text: str, table: Mapping) -> Tuple[str, ...]:
         if _promises(kept, replace(claim, unless_before=())) or _heads_a_part(text, claim.heads):
             found.append(kind)
     return tuple(found)
+
+
+def _without_offers(text: str) -> str:
+    """Речь без вопросов и предложений (``knowledge.OFFER_WORDS``): «Хочешь, пришлю фото?», «Скажи - и пришлю»."""
+    return " ".join(sentence for sentence in _CLAIM_SENTENCE.findall(text or "")
+                    if not sentence.rstrip().endswith("?") and not set(name_tokens(sentence)) & set(OFFER_WORDS))
 
 
 def _heads_a_part(text: str, heads: Sequence[str]) -> bool:
