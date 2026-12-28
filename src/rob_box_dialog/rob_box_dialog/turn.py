@@ -119,7 +119,7 @@ from rob_box_dialog import theme_switch
 from rob_box_dialog import phrases
 from rob_box_dialog import tool_ask
 from rob_box_dialog import track_ref
-from rob_box_dialog import later, later_pass, later_plans, search_offer, trip_ask, way_back
+from rob_box_dialog import later, later_pass, later_plans, look_ask, search_offer, trip_ask, way_back
 from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import ASK_REPLY, GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
@@ -1674,22 +1674,26 @@ def _count(names: Optional[Tuple[str, ...]]) -> str:
     return "?" if names is None else str(len(names))
 
 
-def read_first(turn: "_Turn", snap: SessionSnapshot) -> Optional[ToolCall]:
+def read_first(turn: "_Turn", snap: SessionSnapshot, looked: bool = False) -> Optional[ToolCall]:
     """Что прочитать до модели: она всё равно начала бы с этого же вызова. «Учти, что знаешь про меня» - факты
-    подтверждённого собеседника; вся реплика - вопрос о погоде, новостях или курсе (``fresh_ask``) - свежее из сети."""
+    подтверждённого собеседника; вся реплика - вопрос о погоде, новостях или курсе (``fresh_ask``) - свежее из сети; «кого ты
+    видишь?» (``look_ask``) - взгляд: модель повторяла прошлый ответ. ``looked`` - робот только что смотрел."""
     if asks_own_memory_condition(turn.text) and memory.memory_owner(snap):
         return ToolCall("memory_context", {"query": turn.text})
+    tools = tools_for(agent_spec(snap.agent), snap.owners)
     query = fresh_asked(request_of(turn)) or fresh_asked(turn.command)
-    if query and FRESH_TOOL in tools_for(agent_spec(snap.agent), snap.owners):
+    if query and FRESH_TOOL in tools:
         return ToolCall(FRESH_TOOL, {"query": query})
-    return None
+    sees = look_ask.TOOL in tools and look_ask.looks(request_of(turn), looked)
+    return ToolCall(look_ask.TOOL) if sees else None
 
 
 async def read_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, messages: List[Any]) -> bool:
     """Прочитать это (:func:`read_first`) и положить в первый запрос LLM; ``True`` - ход за это время отменили."""
-    call = read_first(turn, snap)
+    call = read_first(turn, snap, engine._clock() - engine.looked_at < look_ask.AGAIN_S)
     if call is None:
         return False
+    engine.looked_at = engine._clock() if call.tool == look_ask.TOOL else engine.looked_at
     results = await engine._execute(turn, (call,), snap)
     if engine._stale(turn, READ_BY_CODE):
         return True
@@ -5399,6 +5403,8 @@ class TurnEngine:
         self.asked_later = ""
         #: Кого робот спросил по чужой просьбе (``_Turn.met``): отвечает он, а не тот, кто просил.
         self.asked_met = ""
+        #: Когда код смотрел, что перед роботом (:func:`read_by_code`): «а теперь?» - снова об этом.
+        self.looked_at = float("-inf")
 
     def reset_window(self, reason: str) -> None:
         """Сброс окна по смене режима e2e (#4258); хост зовёт в потоке цикла ходов."""
