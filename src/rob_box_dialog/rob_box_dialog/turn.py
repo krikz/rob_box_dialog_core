@@ -119,7 +119,7 @@ from rob_box_dialog import theme_switch
 from rob_box_dialog import phrases
 from rob_box_dialog import tool_ask
 from rob_box_dialog import track_ref
-from rob_box_dialog import later, later_pass, later_plans, search_offer, trip_ask, way_back
+from rob_box_dialog import later, later_pass, later_plans, look_ask, search_offer, trip_ask, way_back
 from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import ASK_REPLY, GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
@@ -156,7 +156,7 @@ from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
 from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
 from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form, has_word,
                                   music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
-from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, camera_only, catalogs_asked,
+from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, camera_asked, camera_only, catalogs_asked,
                                        find_named, item_slice, library_asked, map_item_tools, music_asked,
                                        needs_words, report_named, robot_asked, show_asked, speech_asked, stop_slice,
                                        tour_asked, view_asked, voice_asked, voice_named)
@@ -375,6 +375,7 @@ class _Turn:
     background_summary: Mapping[str, Any] = field(default_factory=dict)  # сводка голосов фона кодом (#4212)
     said: List[str] = field(default_factory=list)
     queried: Tuple[ActionResult, ...] = ()  # исходы выполненного в этом ходе query (для страховки от молчания)
+    first_look: Optional[str] = None  # данные взгляда до первого вопроса модели; ей можно вернуть их один раз
     replacing: bool = False  # ход заказал новую музыку, пока играла прежняя (#4313): фразы ожидания - по этому факту
     waiting: str = "llm"  # чего ждёт ход: ответа LLM или события владельца (класс действия) — фразы В31
     waiting_tool: str = ""  # тул первого ждущего действия: у разворота к людям своя фраза ожидания, не «Еду.» класса
@@ -1674,20 +1675,26 @@ def _count(names: Optional[Tuple[str, ...]]) -> str:
     return "?" if names is None else str(len(names))
 
 
-def read_first(turn: "_Turn", snap: SessionSnapshot) -> Optional[ToolCall]:
+def read_first(turn: "_Turn", snap: SessionSnapshot, looked: bool = False) -> Optional[ToolCall]:
     """Что прочитать до модели: она всё равно начала бы с этого же вызова. «Учти, что знаешь про меня» - факты
-    подтверждённого собеседника; вся реплика - вопрос о погоде, новостях или курсе (``fresh_ask``) - свежее из сети."""
+    подтверждённого собеседника; вся реплика - вопрос о погоде, новостях или курсе (``fresh_ask``) - свежее из сети; «кого ты
+    видишь?» (``look_ask``) - взгляд: модель повторяла прошлый ответ. ``looked`` - робот только что смотрел."""
     if asks_own_memory_condition(turn.text) and memory.memory_owner(snap):
         return ToolCall("memory_context", {"query": turn.text})
+    tools = tools_for(agent_spec(snap.agent), snap.owners)
     query = fresh_asked(request_of(turn)) or fresh_asked(turn.command)
-    if query and FRESH_TOOL in tools_for(agent_spec(snap.agent), snap.owners):
+    if query and FRESH_TOOL in tools:
         return ToolCall(FRESH_TOOL, {"query": query})
-    return None
+    words = request_of(turn)
+    sees = look_ask.TOOL in tools and look_ask.looks(words, looked) and not camera_asked(words)
+    return ToolCall(look_ask.TOOL) if sees else None
 
 
 async def read_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, messages: List[Any]) -> bool:
     """Прочитать это (:func:`read_first`) и положить в первый запрос LLM; ``True`` - ход за это время отменили."""
-    call = read_first(turn, snap)
+    source, at = engine.last_look
+    call = read_first(turn, snap, source == turn.source and engine._clock() - at < look_ask.AGAIN_S)
+    engine.last_look = ("", 0.0)
     if call is None:
         return False
     results = await engine._execute(turn, (call,), snap)
@@ -1696,11 +1703,19 @@ async def read_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapsho
     more = query_more(engine, turn, results)
     if more is not None:
         messages.extend(_follow_as_user(more))
+        if call.tool == look_ask.TOOL:
+            turn.first_look = more
+            engine.last_look = (turn.source, engine._clock())
     return False
 
 
 async def act_on_result(engine: "TurnEngine", turn: "_Turn", result: Any, snap: SessionSnapshot,
                         last: bool) -> Optional[str]:
+    # Первый ответ запросил ровно тот взгляд, который код взял до него. Это первая просьба модели, а не
+    # нарушение QUERY_REPEAT: возвращаем ей тот же результат без исполнения и без расхода повтора за словами.
+    first_look, turn.first_look = turn.first_look, None
+    if first_look is not None and result == Command(actions=(ToolCall(look_ask.TOOL),)):
+        return first_look
     result = unasked_by_words(engine, turn, result, snap)
     if isinstance(result, Command) and result.unasked:
         return await offer_trip(engine, turn, result, snap, last)
@@ -5399,6 +5414,8 @@ class TurnEngine:
         self.asked_later = ""
         #: Кого робот спросил по чужой просьбе (``_Turn.met``): отвечает он, а не тот, кто просил.
         self.asked_met = ""
+        #: Когда код смотрел, что перед роботом (:func:`read_by_code`): «а теперь?» - снова об этом.
+        self.last_look: Tuple[str, float] = ("", 0.0)
 
     def reset_window(self, reason: str) -> None:
         """Сброс окна по смене режима e2e (#4258); хост зовёт в потоке цикла ходов."""

@@ -34,7 +34,7 @@ _ALL = frozenset("все всех".split())
 _KIND_NAMES: Mapping[str, str] = {"таймер": TIMER, "напоминание": REMIND, "напоминалка": REMIND, "будильник": REMIND}
 #: «Разбуди меня»: что говорит будильник, какими словами его просят и отменяют; ``TIME_OUT`` - «таймер на восемь вечера».
 WAKE_UP, TIME_OUT, _WAKE, _ME = "пора вставать", "время вышло", "разбуд", frozenset("меня нас нам мне пожалуйста".split())
-_WAKING = (_WAKE, "будит", "побудк")
+_WAKING, _HEARD_ME = (_WAKE, "будит", "побудк"), re.compile(r"(?<!\w)разбуд\w* (?:меня|нас)(?!\w)")
 #: Сдвинуть срок, а не назвать новый: «добавь пять минут», «отложи на полчаса», «на час раньше».
 _LONGER = ("ещё", "еще", "добав", "прибав", "накин", "продл", "позже", "попозже", "отлож", "отодвин", "плюс")
 _SOONER = ("раньше", "пораньше", "убав", "сократ", "минус")
@@ -113,7 +113,7 @@ def _in_time(do: str, when: Moment, text: str, promise: str, now: datetime, term
         return Order(REMIND, when, _timer_name(text) or (WAKE_UP if has_word(f"{text} {heard}", ("будильник", *_WAKING)) else TIME_OUT))
     if do == TIMER:
         return Order(do, when, _timer_name(text))
-    if do == ACT and _wakes_me(text):  # будильник повторит, если не проснулись
+    if do == ACT and _wakes_me(text, heard):  # будильник повторит, если не проснулись
         return Order(REMIND, when, WAKE_UP)
     return Order(do, when, _untimed(text, when, now, term), _untimed(promise, when, now, term))
 
@@ -175,10 +175,12 @@ def _term(do: str, said: str, now: datetime, heard: str) -> Optional[Moment]:
     return _moment(said, now) if said else _overheard(heard, now)
 
 
-def _wakes_me(text: str) -> bool:
-    """«Разбуди меня» - будильник, а не дело робота; «разбуди Машу» - дело."""
+def _wakes_me(text: str, heard: str) -> bool:
+    """«Разбуди меня» - будильник, а не дело робота; «разбуди Машу» - дело. О себе человек сказал «меня», а модель - его именем: «разбуди
+    Сашу» (1 ответ из 2, сухой стенд 28.12.2026)."""
     words = tokens(text)
-    return bool(words) and words[0].startswith(_WAKE) and set(words[1:]) <= _ME
+    himself = set(words[1:]) <= _ME or len(words) == 2 and bool(_HEARD_ME.search(heard.lower()))
+    return bool(words) and words[0].startswith(_WAKE) and himself
 
 
 def _timer_name(text: str) -> str:

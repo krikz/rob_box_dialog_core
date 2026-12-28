@@ -162,6 +162,8 @@ def test_wake_me_up_is_an_alarm():
     wake = {"do": "act", "when": "завтра в 7 утра", "what": "разбуди меня", "promise": "разбужу тебя"}
     assert said(deeds.call(wake)) == "Напомню завтра в семь утра: пора вставать."
     assert said(deeds.call({**wake, "what": "разбуди Машу", "promise": "разбужу Машу"})) == "Завтра в семь утра разбужу Машу."
+    named = {**wake, "what": "разбуди Сашу"}  # «разбуди меня», а модель назвала просящего по имени
+    assert said(deeds.call(named, heard="робот разбуди меня завтра в семь")) == "Напомню завтра в семь утра: пора вставать."
     assert deeds.call({"do": "cancel", "what": "будильник"}).reason == "later_which"
     deeds.call({"do": "cancel", "what": "вставать"})
     assert deeds.call({"do": "cancel", "what": "будильник"}).done and deeds.items == []
