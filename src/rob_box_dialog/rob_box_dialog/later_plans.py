@@ -146,8 +146,9 @@ def _not_for_now(said: str, wake_words: Optional[Sequence[str]]) -> bool:
 
 
 def _only_promises(said: str, cmd: Any) -> bool:
-    """«Передай Маше…» - «Хорошо, передам», а тула в команде нет: не передаст."""
-    return not cmd.actions and has_form(cmd.speech or "", kn.LATER_PASS_CLAIMS) and bool(later_pass.whom(said))
+    """«Передай Маше…» - «Хорошо, передам», а тула в команде нет: не передаст. Записала в память - тоже; поехала искать - передаст."""
+    goes = any(call.tool in (kn.FIND_TOOL, *kn.MOTION_TOOLS) for call in cmd.actions)
+    return not goes and has_form(cmd.speech or "", kn.LATER_PASS_CLAIMS) and bool(later_pass.whom(said))
 
 
 def _only_claims(speech: str, planned: bool) -> bool:

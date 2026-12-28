@@ -119,7 +119,7 @@ from rob_box_dialog import theme_switch
 from rob_box_dialog import phrases
 from rob_box_dialog import tool_ask
 from rob_box_dialog import track_ref
-from rob_box_dialog import later, later_plans, search_offer, trip_ask, way_back
+from rob_box_dialog import later, later_pass, later_plans, search_offer, trip_ask, way_back
 from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import ASK_REPLY, GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
@@ -1362,11 +1362,20 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
             await engine._understand(turn, snap)
 
 
+def words_for_another(turn: "_Turn", snap: SessionSnapshot) -> Optional[Command]:
+    """«Передай Маше, что ужин готов» (``later_pass.order``, ADR-0182): дело до встречи с ней ставит код. Срок просьбы уже подошёл (Маша здесь) -
+    снова не откладывает."""
+    if turn.source == kn.LATER_SOURCE or turn.met or kn.LATER_TOOL not in own_tools(snap):
+        return None
+    args = later_pass.order(strip_wake_word(asked_by_person(turn), turn.wake_words))
+    return Command(actions=(ToolCall(kn.LATER_TOOL, args),)) if args else None
+
+
 async def order_by_code(engine: "TurnEngine", turn: "_Turn", form: Form, snap: SessionSnapshot) -> bool:
     """Заказ, для которого всё есть в реплике («спой хором катюшу», ``code_order``; rob_box_project#5542): исполняет
     код, 0 вызовов LLM, фраза — из исхода тула. ``False`` — ход идёт модели; подхват из нескольких фраз — тоже: что
     из сказанного просьба, решает она."""
-    order = code_order(form, snap) if len(turn.heard) < 2 else None
+    order = words_for_another(turn, snap) or code_order(form, snap) if len(turn.heard) < 2 else None
     if order is None:
         return False
     await clip_over(engine, turn)

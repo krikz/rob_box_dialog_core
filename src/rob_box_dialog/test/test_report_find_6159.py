@@ -91,6 +91,14 @@ def test_without_a_motion_word_the_search_is_in_the_slice_but_the_trip_is_still_
     assert asked_trip_tools(HEARD) == set(kn.MOTION_TOOLS)
 
 
+def test_words_for_another_wait_for_him_unless_the_robot_is_sent():
+    """«Передай привет Петру Сергеевичу» - дело до встречи (ADR-0182), а не поездка: с поиском в срезе модель бралась искать."""
+    names = _names("Роббокс, передай привет Петру Сергеевичу")
+    assert FIND not in names and kn.LATER_TOOL in names
+    assert FIND in _names("Роббокс, найди Петра Сергеевича и передай ему привет")
+    assert FIND in _names("Роббокс, съезди на кухню и передай Маше, что ужин готов")
+
+
 def test_a_trip_without_a_report_does_not_put_the_search():
     assert FIND not in _names("Роббокс, съезди в санузел")
 

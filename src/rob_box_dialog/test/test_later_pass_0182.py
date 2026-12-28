@@ -10,11 +10,14 @@ import pytest
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import later as lt
 from rob_box_dialog import later_meet, later_pass, later_plans
+from rob_box_dialog.address import VOICE, Addressed
 from rob_box_dialog.command import parse
 from rob_box_dialog.later_wait import Seen
 from rob_box_dialog.person_names import same_person, seen
 from rob_box_dialog.session import Session
 from rob_box_dialog.tools_view import groups_for
+from stop_stand import words  # noqa: E402 - стенд рядом
+from test_later_turn_0182 import Planner, robot, run  # noqa: E402
 
 NOON = datetime(2026, 12, 28, 12, 0, tzinfo=timezone(timedelta(hours=3)))
 DINNER = "робот передай маше что ужин в холодильнике"
@@ -97,7 +100,7 @@ def test_the_words_wait_for_the_person(when):
     ("напомни маше позвонить врачу", "", "позвонить врачу", "Когда увижу Машу, напомню: позвонить врачу."),
     ("передай ребятам что я уехал", "", "я уехал", "Когда кто-нибудь придёт, передам: я уехал."),
     ("передай привет Игорю", "", "привет",
-     "Когда увижу Игоря, передам: привет. Только в лицо я этого человека пока не знаю: пусть подойдёт и назовётся."),
+     "Когда увижу Игоря, передам привет. Только в лицо я этого человека пока не знаю: пусть подойдёт и назовётся."),
     ("напомни мне позвонить врачу", "", "позвонить врачу", "Не понял, на какое время. Скажи, когда, — запомню."),
 ])
 def test_a_named_time_is_stronger(heard, when, what, answer):
@@ -115,6 +118,7 @@ def test_from_whom_is_asked():
     (DINNER, {"speech": "Хорошо, передам."}, True), (DINNER, {"speech": "Маша, ужин в холодильнике!"}, False),
     (DINNER, {"speech": "Передам!", "actions": [{"tool": kn.LATER_TOOL, "args": {"do": "remind"}}]}, False),
     ("робот передай маше привет", {"speech": "Ищу Машу, передам.", "actions": [{"tool": kn.FIND_TOOL, "args": {"name": "Маша"}}]}, False),
+    (DINNER, {"speech": "Хорошо, передам Маше, как только она появится.", "actions": [{"tool": "memory_save", "args": {"fact": "ужин в холодильнике"}}]}, True),
     ("робот передай всем что обед готов", {"speech": "Передам."}, False),
 ])
 def test_a_promise_without_the_tool_is_owed(text, answer, owed):
@@ -127,3 +131,51 @@ def test_the_code_writes_it_down():
     assert args == {"do": "remind", "when": "когда увидишь Машу", "what": "ужин в холодильнике"}
     assert later_meet.meeting(args["when"]).who == "Машу"
     assert later_plans.by_code(kn.VIOLATION_LATER_FORGOTTEN, "через час передай маше что ужин в холодильнике") == {}
+
+
+# -- ход: ставит код --------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("request_, when, what", [
+    ("передай маше что ужин в холодильнике", "когда увидишь Машу", "ужин в холодильнике"), ("передай привет петру сергеевичу", "когда увидишь Петра Сергеевича", "привет"),
+    ("сообщи денчику что совещание в три", "когда увидишь Денчика", "совещание в три"), ("передай Маше: купи хлеба и молока", "когда увидишь Машу", "купи хлеба и молока"),
+    ("слушай, не мог бы ты передать Саше, что я ушёл?", "когда увидишь Сашу", "я ушёл"), ("передай кому-нибудь что я ушёл", "когда кто-нибудь придёт", "я ушёл"),
+    ("передай большое спасибо дяде марио", "когда увидишь дядю Марио", "большое спасибо"), ("передай маше пусть зайдёт и позвонит", "когда увидишь Машу", "пусть зайдёт и позвонит"),
+])
+def test_the_whole_request_is_in_the_words(request_, when, what):
+    assert later_pass.order(request_) == {"do": "remind", "when": when, "what": what}
+
+
+@pytest.mark.parametrize("request_", [
+    "передай маше что ужин готов и включи музыку", "передай Маше привет. Включи музыку", "передай завтра степанычу что совещание в три", "через час передай маше что ужин готов",
+    "расскажи сказку и передай маше что я ушёл", "как передать маше файл", "передай маше", "передай маше и пете что ужин готов", "передай маше завтра что совещание",
+    "передай ей что я ушёл", "найди машу и передай ей что ужин готов", "",
+])
+def test_the_rest_is_for_the_model(request_):
+    assert later_pass.order(request_) == {}
+
+
+def asks(ports, text, source=VOICE, **more):
+    run(ports, Addressed(text, source, **more), session=robot())
+    return [text for kind, text in ports.log if kind == "say"]
+
+
+def test_the_code_puts_it_without_the_model():
+    """Живая модель говорила слова в пустоту, переспрашивала, где Маша, или обещала и не записывала (8 ответов из 16)."""
+    ports = Planner([])
+    assert asks(ports, "Робот, передай Маше, что ужин в холодильнике") == ["Когда увижу Машу, передам: ужин в холодильнике."] and ports.asked == []
+
+
+def test_at_the_meeting_it_is_not_put_off_again():
+    """«Когда придёт Маша…» дождались, просьба - «передай Маше, что ужин готов»: говорит модель, а не откладывает код."""
+    ports = Planner([words("Маша, ужин готов!")])
+    assert asks(ports, "передай Маше, что ужин готов", kn.LATER_SOURCE, later=" [пора]", met="Маша") == ["Маша, ужин готов!"] and ports.book.items == []
+
+
+@pytest.mark.parametrize("words_, told", [
+    ("привет", "передам привет"), ("большое спасибо", "передам большое спасибо"), ("чтобы купила хлеба", "передам, чтобы купила хлеба"), ("ужин готов", "передам: ужин готов"),
+])
+def test_how_it_sounds(words_, told):
+    desk = Desk()
+    assert desk.ask(f"передай маше {words_}", what=words_) == f"Когда увижу Машу, {told}."
+    assert desk.comes("Мария") == [f"Мария, Саша просит {told.replace('передам', 'передать')}."]
