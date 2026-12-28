@@ -29,6 +29,7 @@ from rob_box_harness.config import LLMConfig
 from rob_box_harness.providers.deepseek import (
     DEFAULT_BASE_URL as DEEPSEEK_DEFAULT_BASE_URL,
     DEFAULT_MODEL as DEEPSEEK_DEFAULT_MODEL,
+    HOME as DEEPSEEK_HOME,
     NO_THINKING_BODY as DEEPSEEK_NO_THINKING_BODY,
     build_deepseek_provider,
 )
@@ -55,6 +56,8 @@ __all__ = [
 #: :class:`rob_box_harness.health.HealthAwareFallbackLLM`).
 #: ``no_thinking_body`` — поля тела запроса, которые выключают рассуждение модели, для тех, кто шлёт
 #: ``chat/completions`` сам, мимо адаптера (``decision.chat_choice``); нет ключа — выключать нечем или не замерено.
+#: ``writer_model`` — старшая модель того же сервера для слов песен; пусто или нет ключа — пишет обычная.
+#: Адрес, модель, ключ и счёт ``deepseek`` зависят от того, через кого он зовётся (``DEEPSEEK_VIA``).
 LLM_PROVIDER_REGISTRY: dict[str, dict[str, Any]] = {
     "minimax": {
         "display_name": "MiniMax",
@@ -65,10 +68,11 @@ LLM_PROVIDER_REGISTRY: dict[str, dict[str, Any]] = {
     },
     "deepseek": {
         "display_name": "DeepSeek",
-        "has_balance_api": True,
+        "has_balance_api": DEEPSEEK_HOME.own_balance,
         "default_base_url": DEEPSEEK_DEFAULT_BASE_URL,
         "default_model": DEEPSEEK_DEFAULT_MODEL,
-        "env_key_var": "DEEPSEEK_API_KEY",
+        "env_key_var": DEEPSEEK_HOME.key_env,
+        "writer_model": DEEPSEEK_HOME.writer_model,
         "no_thinking_body": DEEPSEEK_NO_THINKING_BODY,
     },
     "mimo": {

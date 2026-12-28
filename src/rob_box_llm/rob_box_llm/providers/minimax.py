@@ -288,7 +288,7 @@ def apply_model_thinking(model: str | None, extra: Mapping[str, Any]) -> dict[st
     return adapted
 
 
-def _raise_for_base_resp(resp: Any) -> None:
+def raise_for_base_resp(resp: Any) -> None:
     """Translate ``base_resp.status_code`` into a typed ``ProviderError``.
 
     MiniMax returns HTTP 200 with an application-level error envelope on
@@ -454,7 +454,7 @@ class MiniMaxProvider(_OpenAICompatibleProvider):
 
     def _post_process_response(self, resp: Any) -> Any:
         """Surface MiniMax's in-body error envelope, if present."""
-        _raise_for_base_resp(resp)
+        raise_for_base_resp(resp)
         return resp
 
     # -- request shaping --------------------------------------------------
@@ -517,4 +517,5 @@ __all__ = [
     "MiniMaxRedactedLogFilter",
     "apply_model_thinking",
     "model_always_thinks",
+    "raise_for_base_resp",
 ]

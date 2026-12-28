@@ -55,7 +55,7 @@ from rob_box_llm.errors import (
     RateLimitError,
     TimeoutError,
 )
-from rob_box_llm.providers.deepseek import NO_THINKING_BODY
+from rob_box_llm.providers.deepseek import HOME, NO_THINKING_BODY
 from rob_box_llm.providers.deepseek import DeepSeekProvider as _UpstreamDeepSeekProvider
 from rob_box_llm.provider import (
     LLMChunk,
@@ -78,6 +78,7 @@ __all__ = [
     # Re-exports
     "DEFAULT_BASE_URL",
     "DEFAULT_MODEL",
+    "HOME",
     "NO_THINKING_BODY",
 ]
 
@@ -91,8 +92,8 @@ _log = logging.getLogger(__name__)
 #: Canonical env var that holds the DeepSeek API key. ADR-0001 §2.5.2
 #: mandates that every secret enters the system through the OS env,
 #: never as a YAML literal. ``build_deepseek_provider`` reads this var
-#: when no explicit ``api_key=`` is supplied.
-DEEPSEEK_API_KEY_ENV: str = "DEEPSEEK_API_KEY"
+#: when no explicit ``api_key=`` is supplied. Через MiniMax (``DEEPSEEK_VIA=minimax``) ключ - его.
+DEEPSEEK_API_KEY_ENV: str = HOME.key_env
 
 
 # ---------------------------------------------------------------------------
