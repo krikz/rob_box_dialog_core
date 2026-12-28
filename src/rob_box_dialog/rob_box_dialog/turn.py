@@ -1371,7 +1371,7 @@ def words_for_another(turn: "_Turn", snap: SessionSnapshot) -> Optional[Command]
         return None
     words = strip_wake_word(asked_by_person(turn), turn.wake_words)
     rule = later_manner.request(words)
-    args = rule.arguments() if rule else later_pass.order(words)
+    args = rule.arguments() if rule else later_pass.order(words) or later_pass.told_away(words, turn.phrase_faces)
     return Command(actions=(ToolCall(kn.LATER_TOOL, args),)) if args else None
 
 
