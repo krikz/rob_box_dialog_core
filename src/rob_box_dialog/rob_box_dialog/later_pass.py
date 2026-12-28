@@ -11,7 +11,7 @@ import re
 from typing import Dict, List, NamedTuple, Sequence
 
 from rob_box_dialog.later_meet import asks_at
-from rob_box_dialog.person_names import is_name, seen
+from rob_box_dialog.person_names import is_name, same_person, seen
 
 _TOKEN = re.compile(r"[\w-]+|[,.;:!?—–]")
 #: Чем просят передать слова другому.
@@ -82,6 +82,22 @@ def order(request: str) -> Dict[str, str]:
     return {"do": "remind", "when": condition(request), "what": one.words}
 
 
+#: «Скажи Маше, что ужин готов» - сказать сейчас, если она здесь; нет - передать при встрече (:func:`told_away`).
+_TELL = re.compile(r"(?<!\w)скажи(?:те)?(?!\w)", re.IGNORECASE)
+
+
+def told_away(request: str, faces: Sequence[str]) -> Dict[str, str]:
+    """«Скажи Маше, что ужин готов», а за время фразы в кадре только знакомые лица и её среди них нет: дело до встречи, как «передай Маше…»
+    (:func:`order`). Лиц нет (камера не видит, темно), есть незнакомое - может, это она, или она в кадре - пусто: сказать сейчас решит
+    модель. ``faces`` - имена в кадре в нижнем регистре, незнакомое - ``#id`` (``Heard.faces``)."""
+    found = _TELL.search(request or "")
+    if found is None or not faces or any(face.startswith("#") for face in faces):
+        return {}
+    passing = f"{request[:found.start()]}передай{request[found.end():]}"
+    asked, who = order(passing), whom(passing)
+    return {} if not asked or any(same_person(who, face) for face in faces) else asked
+
+
 def _asks_more(words: str) -> bool:
     """Есть ли в словах ещё просьба к роботу: «ужин готов и включи музыку»."""
     said = _TOKEN.findall(_plain(words))
@@ -127,4 +143,4 @@ def _plain(word: str) -> str:
     return word.lower().replace("ё", "е")
 
 
-__all__ = ["Passed", "condition", "order", "passed", "whom"]
+__all__ = ["Passed", "condition", "order", "passed", "told_away", "whom"]
