@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_events, later_spoken, phrases
+from rob_box_dialog import later_events, later_pass, later_spoken, phrases
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.waypoint_names import same_word, tokens
 from rob_box_dialog.when import by_name, names_new_year, names_time
@@ -94,22 +94,31 @@ def owed(text: str, cmd: Any, planned: bool = False, wake_words: Optional[Sequen
         return kn.VIOLATION_LATER_NOT_CANCELLED if planned else kn.VIOLATION_LATER_FORGOTTEN
     if names_new_year(said) and has_word(said, kn.LATER_NEW_YEAR_STEMS):
         return kn.VIOLATION_LATER_NOT_NOW
-    return kn.VIOLATION_LATER_FORGOTTEN if _not_for_now(said, wake_words) else ""
+    return kn.VIOLATION_LATER_FORGOTTEN if _not_for_now(said, wake_words) or _only_promises(said, cmd) else ""
 
 
 def by_code(reason: str, text: str) -> Dict[str, str]:
     """Условное слово, о котором модель и со второго раза только говорит («Хорошо, буду лаять, когда скажете „фас“» - 2 ответа из 4, сухой стенд
-    28.12.2026), ставит и снимает код: аргументы тула. О другом - пусто: команда модели идёт как есть."""
+    28.12.2026), ставит и снимает код: аргументы тула. Так же - слова, которые обещано передать. О другом - пусто: команда модели идёт как
+    есть."""
     if reason == kn.VIOLATION_LATER_NOT_CANCELLED:
         return {"do": "cancel", "what": text}
     when, what = later_spoken.order(text) if reason == kn.VIOLATION_LATER_FORGOTTEN else ("", "")
-    return {"do": "act", "when": when, "what": what} if what else {}
+    if what:
+        return {"do": "act", "when": when, "what": what}
+    words, when = later_pass.passed(text).words, "" if names_time(text) else later_pass.condition(text)
+    return {"do": "remind", "when": when, "what": words} if reason == kn.VIOLATION_LATER_FORGOTTEN and words and when else {}
 
 
 def _not_for_now(said: str, wake_words: Optional[Sequence[str]]) -> bool:
     """Без тула не сбудется: «через час напомни», «когда придёт Маша, скажи ей…»."""
     timed = has_word(said, kn.LATER_MUST_STEMS) and (names_time(said) or by_name(said) != said)
     return timed or later_events.waits(said) and not asks_question(later_events.without(said), wake_words)
+
+
+def _only_promises(said: str, cmd: Any) -> bool:
+    """«Передай Маше…» - «Хорошо, передам», а тула в команде нет: не передаст."""
+    return not cmd.actions and has_form(cmd.speech or "", kn.LATER_PASS_CLAIMS) and bool(later_pass.whom(said))
 
 
 def _only_claims(speech: str, planned: bool) -> bool:

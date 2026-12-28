@@ -2508,12 +2508,12 @@ def shown_with_speech(log: Any, turn: "_Turn", cmd: Command, own: Collection[str
 
 
 def word_by_code(log: Any, turn: "_Turn", snapshot: SessionSnapshot, cmd: Command, last: bool) -> Command:
-    """Повтора у модели больше нет, а условное слово так и не записано или не забыто (:func:`later_owed`) - вызовом кода
-    (``later_plans.by_code``, ADR-0182). Её слова не звучат: что вышло, скажет тул."""
+    """Повтора у модели больше нет, а условное слово так и не записано или не забыто, слова для Маши никто не передаст (:func:`later_owed`) -
+    вызовом кода (``later_plans.by_code``, ADR-0182). Её слова не звучат: что вышло, скажет тул."""
     args = {} if retry_left(turn, last) else later_plans.by_code(later_owed(snapshot, turn, cmd), turn.text)
     if not args:
         return cmd
-    log.info(f"{LOG_MARK} условное слово: код добавил {kn.LATER_TOOL} {args['do']} (модель тул не звала) turn={turn.turn_id}")
+    log.info(f"{LOG_MARK} дело на потом: код добавил {kn.LATER_TOOL} {args['do']} (модель тул не звала) turn={turn.turn_id}")
     return replace(cmd, speech=None, perform=None, ask=None, actions=(ToolCall(kn.LATER_TOOL, args),))
 
 
