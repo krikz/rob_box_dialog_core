@@ -19,6 +19,7 @@ from rob_box_dialog.address import (ALONE_PHRASE, ASK_REPLY, BACKLOG_PICKUP, BAR
                                     Addressed, NotAddressed, decide_in_session)
 from rob_box_dialog.backlog import Backlog, Heard
 from rob_box_dialog.command import Ask, Command, Expression, ToolCall
+from rob_box_dialog.memory import bind_person, unbound_reason
 from rob_box_dialog.respond import (ActionResult, asks, failed, outcome_emotion, person_forgotten,
                                     phrase_from_result, phrase_key)
 from rob_box_dialog.session import Session, SpeakerRef
@@ -324,6 +325,54 @@ def test_only_the_one_who_was_asked_lets_the_robot_forget(answered, erased):
     # следующий ход: «всё стёр» - рассказ о сделанном, если стёр и стирать снова не просят
     for words, told in (("что ты обо мне знаешь?", erased), ("удали точку холл", False)):
         assert forgot_before(engine, SimpleNamespace(source=VOICE, text=words, turn_id="next")) is told
+
+
+class BoundPorts(Ports):
+    """Исполнитель, который привязывает тул памяти к собеседнику снимка, как настоящий (``execute.Executor``)."""
+
+    async def execute(self, actions, snapshot, turn_id):
+        (call,) = actions
+        args = bind_person(call, snapshot)
+        if args is not None:
+            return await super().execute((ToolCall(call.tool, args),), snapshot, turn_id)
+        return [ActionResult(f"{turn_id}/0", snapshot.epoch, snapshot.agent, call.tool, kn.TOOL_CLASSES[call.tool],
+                             "rejected", unbound_reason(snapshot), dict(call.args))]
+
+
+@pytest.mark.parametrize("person, state, said", [
+    ("spk_sasha", "tentative", "Стёр всё, что записал о тебе, записей: 1. Имя и голос помню — скажи «забудь меня», "
+                               "сотру и их."),
+    ("spk_boris", "tentative", "Говорил другой человек, поэтому не стираю."),
+    (None, "contested", "Говорил другой человек, поэтому не стираю."),
+])
+def test_a_short_yes_is_enough_for_the_one_who_was_asked(person, state, said):
+    """Живой робот 28.12.2026, гость Федот: «сотри всё, что ты знаешь обо мне» → вопрос → «да, забудь». На секунде речи
+    тот же голос дал 0,75 - гипотезу, и робот ответил «Голос знакомый, но не уверен чей - стирать не буду» на свой же
+    вопрос: стереть память вслух было нельзя."""
+    def memory(args):
+        if args.get("confirm"):
+            return "done", None, {"forgot": ["Любит чай"], "count": 1}
+        return "rejected", kn.FORGET_CONFIRM_REASON, {"count": 1}
+
+    ports = BoundPorts(memory, [Answer(Command(actions=(FORGET_ALL,)), "deepseek")])
+    engine = _engine(ports)
+    engine.session.set_speaker(SpeakerRef(person_ref="spk_sasha", name_state="confirmed"))
+    _run(engine, "Робот, сотри всё, что ты знаешь обо мне")
+    engine.session.set_speaker(SpeakerRef(person_ref=person, name_state=state))
+    _run(engine, "да, забудь", ASK_REPLY)
+    assert ports.said[-1][0] == said
+    owners = [args[kn.PERSON_ARG] for _tool, args in _confirmed(ports)]
+    assert owners == (["spk_sasha"] if person == "spk_sasha" else [])
+
+
+def test_an_unsure_voice_does_not_start_the_forgetting():
+    """Просьба - не ответ: гипотезе голоса память не стирают и вопроса не задают."""
+    ports = BoundPorts(lambda args: ("done", None, {}), [Answer(Command(actions=(FORGET_ALL,)), "deepseek")])
+    engine = _engine(ports)
+    engine.session.set_speaker(SpeakerRef(person_ref="spk_sasha", name_state="tentative"))
+    _run(engine, "Робот, сотри всё, что ты знаешь обо мне")
+    assert ports.said[-1][0] == "Голос знакомый, но не уверен чей — стирать не буду."
+    assert ports.executed == [] and tool_ask.pending(engine.session) is None
 
 
 def test_forget_me_forgets_the_talk_and_who_is_speaking():

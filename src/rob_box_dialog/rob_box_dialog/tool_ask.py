@@ -15,7 +15,8 @@
 Отвечает только реплика из :data:`ANSWER_SOURCES`: голос с вейком, Telegram, оператор и фраза без вейка сразу после
 самого вопроса (окно ``ask_reply``, rob_box_project#7152: «Скажи «да, забудь»» → «Да, забудь» - и тишина). «Да» без
 вейка на ДРУГОЙ вопрос робота («это ты, Саша?», «выключить и зачитать?», приветствие) и подхват бэклога окна не видят
-(такое «да» удаляло трек). У тула памяти согласие даёт тот, у кого спросили (:func:`asked_other`).
+(такое «да» удаляло трек). У тула памяти согласие даёт тот, у кого спросили (:func:`asked_other`), и по короткому
+«да» его заново не узнают (:func:`by_the_asked`).
 
 Окно снимают: ответ, новый вопрос тула (заменяет прежний), исход того же вызова, не вопрос (модель подтвердила сама),
 срок, новая сессия (``Session.reset``), а владелец сессии - и новый вопрос робота, тишину, оператора
@@ -26,10 +27,11 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
+from rob_box_core.speaker_wire import NAME_CONFIRMED, NAME_TENTATIVE
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.address import ALONE_PHRASE, ASK_REPLY, SOURCE_OPERATOR, SOURCE_TELEGRAM, VOICE
 from rob_box_dialog.command import ToolCall
@@ -196,11 +198,24 @@ def asked_other(asked: Asked, snapshot: Any) -> bool:
     return asked.person != getattr(snapshot.speaker, "person_ref", None)
 
 
+def by_the_asked(asked: Asked, snapshot: Any) -> Any:
+    """Снимок, с которым исполняется «да» того, у кого спросили (не :func:`asked_other`): собеседник в нём
+    подтверждён. «Да, забудь» - секунда речи, и имя по ней биометрия оставляет гипотезой: 28.12.2026 тот же голос дал
+    0,75, и робот ответил «Голос знакомый, но не уверен чей - стирать не буду» на свой же вопрос. Спрашивает тул
+    памяти только узнанного, так что доказывать второй раз, кто он, не нужно."""
+    speaker = snapshot.speaker
+    if asked.person is None or asked.person != getattr(speaker, "person_ref", None):
+        return snapshot
+    if speaker.name_state != NAME_TENTATIVE:
+        return snapshot
+    return replace(snapshot, speaker=replace(speaker, name_state=NAME_CONFIRMED))
+
+
 def describe(asked: Asked) -> str:
     """Строка лога окна: тул, причина, аргументы."""
     args: List[str] = [f"{k}={v}" for k, v in asked.args.items()]
     return f"{asked.tool} {asked.reason} {' '.join(args)}".strip()
 
 
-__all__ = ["ANSWER_SOURCES", "Asked", "Reply", "answer", "asked_other", "asked_tools", "close", "describe", "note",
-           "pending", "reply"]
+__all__ = ["ANSWER_SOURCES", "Asked", "Reply", "answer", "asked_other", "asked_tools", "by_the_asked", "close", "describe",
+           "note", "pending", "reply"]
