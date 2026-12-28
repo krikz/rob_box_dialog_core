@@ -79,7 +79,8 @@ def test_the_time_is_told_by_the_code(args, answer):
 
 
 @pytest.mark.parametrize("args, reason", [
-    ({**KETTLE, "when": "когда придёт Маша"}, "later_no_time"), ({**KETTLE, "when": ""}, "later_no_time"),
+    ({**KETTLE, "when": "когда придёт Маша"}, "later_event"), ({**KETTLE, "when": "если кто войдёт"}, "later_event"),
+    ({**KETTLE, "when": ""}, "later_no_time"),
     ({**KETTLE, "when": "через час после обеда"}, "later_no_time"), ({**KETTLE, "when": "каждые 2 дня в 9"}, "later_no_time"),
     ({**KETTLE, "when": "сегодня в 10 утра"}, "later_past"), ({**KETTLE, "when": "2026-12-27 10:00"}, "later_past"),
     ({**KETTLE, "what": " "}, "later_empty"), ({**TRIP, "when": "каждые 20 секунд"}, "later_often"),
@@ -89,6 +90,130 @@ def test_what_is_not_clear_is_refused_honestly(args, reason):
     deeds, _ = book()
     reply = deeds.call(args)
     assert (reply.done, reply.reason, deeds.items) == (False, reason, []) and reply.said
+
+
+@pytest.mark.parametrize("when, told", [
+    ("в Новый год", "в новогоднюю полночь"), ("1 января в 00:00", "в новогоднюю полночь"),
+    ("за пять минут до нового года", "в четверг в одиннадцать пятьдесят пять вечера"),
+    ("за минуту до полуночи", "сегодня в одиннадцать пятьдесят девять вечера"), ("за полчаса до девяти", "сегодня в восемь тридцать вечера"),
+    ("за час до обеда", "завтра в полдень"), ("завтра в обед", "завтра в час дня"), ("завтра после обеда", "завтра в три часа дня"),
+    ("перед сном", "сегодня в десять вечера"), ("на выходных", "в субботу в девять утра"), ("спустя десять минут", "через десять минут"),
+    ("около девяти", "сегодня в девять вечера"), ("в следующую пятницу утром", "восьмого января в девять утра"),
+    ("в следующий понедельник в 9", "четвертого января в девять утра"), ("завтра в обед, в час дня", "завтра в час дня"),
+    ("вечером перед сном в 23:00", "сегодня в одиннадцать вечера"), ("на выходных в 11", "в субботу в одиннадцать утра"),
+    ("в новый год в полночь", "в новогоднюю полночь"), ("в полночь тридцать первого декабря", "в новогоднюю полночь"),
+    ("в новогоднюю ночь в 00:00", "в новогоднюю полночь"), ("в новогоднюю полночь", "в новогоднюю полночь"),
+    ("31 декабря в 00:00", "в новогоднюю полночь"), ("первого января в полночь", "в новогоднюю полночь"),
+    ("завтра в полночь", "завтра в полночь"), ("в среду в 12 ночи", "послезавтра в полночь"), ("третьего января в 00:00", "в субботу в полночь"),
+])
+def test_a_time_that_has_a_name(when, told):
+    """Час не назван, а понять можно: робот говорит, на когда поставил, и его поправят."""
+    deeds, _ = book(Clock(datetime(2026, 12, 28, 19, 40)))
+    assert said(deeds.call({**KETTLE, "when": when})) == f"Напомню {told}: выключить чайник."
+
+
+@pytest.mark.parametrize("when", ["завтра", "в пятницу", "31 декабря", "каждый день", "каждый понедельник"])
+def test_a_day_without_an_hour_is_a_question(when):
+    deeds, _ = book()
+    reply = deeds.call({**TRIP, "when": when})
+    assert (reply.reason, reply.said) == ("later_no_hour", "Во сколько? Скажи час — запомню.")
+
+
+@pytest.mark.parametrize("when", ["за пять минут до конца", "за час до каждого дня в 9", "до обеда", "через час после обеда"])
+def test_a_name_that_is_not_a_time(when):
+    deeds, _ = book()
+    assert deeds.call({**KETTLE, "when": when}).reason == "later_no_time"
+
+
+def test_a_week_from_the_night_is_a_morning():
+    """«Через неделю напомни оплатить интернет» сказали в половине третьего ночи."""
+    deeds, _ = book(Clock(datetime(2026, 12, 28, 2, 36)))
+    assert said(deeds.call({**KETTLE, "when": "через неделю"})) == "Напомню четвертого января в десять утра: выключить чайник."
+    deeds, _ = book(Clock(datetime(2026, 12, 28, 14, 36)))
+    assert said(deeds.call({**KETTLE, "when": "через неделю"})) == "Напомню четвертого января в два тридцать шесть дня: выключить чайник."
+
+
+@pytest.mark.parametrize("args, answer", [
+    ({"when": "завтра в 10", "what": "завтра съезди на кухню", "promise": "завтра съезжу на кухню"}, "Завтра в десять утра съезжу на кухню."),
+    ({"when": "завтра в обед", "what": "позови всех за стол", "promise": "в обед позову всех за стол"}, "Завтра в час дня позову всех за стол."),
+    ({"do": "remind", "when": "перед сном", "what": "выключить свет перед сном"}, "Напомню сегодня в десять вечера: выключить свет."),
+    ({"do": "remind", "when": "завтра в 9", "what": "про завтрашний экзамен"}, "Напомню завтра в девять утра про завтрашний экзамен."),
+    ({"do": "remind", "when": "завтра в 9", "what": "завтра"}, "Напомню завтра в девять утра: завтра."),
+    ({"when": "завтра в 8 утра", "what": "разбуди Машу в восемь", "promise": "разбужу Машу в восемь"}, "Завтра в восемь утра разбужу Машу."),
+])
+def test_the_deed_does_not_repeat_its_term(args, answer):
+    deeds, _ = book()
+    assert said(deeds.call({"do": "act", **args})) == answer
+
+
+@pytest.mark.parametrize("what, answer", [
+    ("три минуты", "Таймер на три минуты поставил."), ("таймер", "Таймер на три минуты поставил."), ("на 3 минуты", "Таймер на три минуты поставил."),
+    ("для яиц", "Таймер для яиц на три минуты поставил."), ("три яйца", "Таймер «три яйца» на три минуты поставил."),
+])
+def test_the_timer_is_not_called_by_its_own_term(what, answer):
+    """Живая модель 28.12.2026: «засеки три минуты» - «Таймер «три минуты» на три минуты поставил» (4 из 5)."""
+    deeds, _ = book()
+    assert said(deeds.call({"do": "timer", "when": "3 минуты", "what": what})) == answer
+
+
+def test_wake_me_up_is_an_alarm():
+    """«Разбуди меня» модель ставит и делом робота, и напоминанием: будильник один, и «не надо меня будить» его находит."""
+    deeds, _ = book()
+    wake = {"do": "act", "when": "завтра в 7 утра", "what": "разбуди меня", "promise": "разбужу тебя"}
+    assert said(deeds.call(wake)) == "Напомню завтра в семь утра: пора вставать."
+    assert said(deeds.call({**wake, "what": "разбуди Машу", "promise": "разбужу Машу"})) == "Завтра в семь утра разбужу Машу."
+    assert deeds.call({"do": "cancel", "what": "будильник"}).reason == "later_which"
+    deeds.call({"do": "cancel", "what": "вставать"})
+    assert deeds.call({"do": "cancel", "what": "будильник"}).done and deeds.items == []
+
+
+@pytest.mark.parametrize("args, heard, answer", [
+    ({"when": "в 8 утра"}, "поставь будильник на восемь утра", "Напомню завтра в восемь утра: пора вставать."),
+    ({"when": "в 8 утра", "what": "будильник"}, "", "Напомню завтра в восемь утра: пора вставать."),
+    ({"when": "в 21:00"}, "поставь таймер на девять вечера", "Напомню сегодня в девять вечера: время вышло."),
+    ({"when": "в 21:00", "what": "пицца"}, "", "Напомню сегодня в девять вечера: пицца."),
+])
+def test_a_timer_at_an_hour_is_an_alarm(args, heard, answer):
+    """«Поставь будильник на восемь утра» модель шлёт и таймером (2 из 5): робот отвечал «Не понял, на какое время»."""
+    deeds, _ = book()
+    assert said(deeds.call({"do": "timer", **args}, heard=heard)) == answer
+
+
+@pytest.mark.parametrize("args, heard, left", [
+    ({"what": "время"}, "хватит говорить время", 1), ({"what": "время"}, "отмени время", 2),
+    ({"what": "разбудить меня"}, "не надо меня будить", 1), ({}, "не надо меня будить", 1),
+    ({"what": "разбудить меня завтра в семь"}, "не надо меня будить", 1), ({"what": "разбудить в девять"}, "не буди в девять", 2),
+])
+def test_what_to_stop_is_understood_by_the_sense(args, heard, left):
+    deeds, _ = book()
+    deeds.call({"do": "act", "when": "каждый час", "what": "скажи, который час", "promise": "буду говорить, который час"})
+    deeds.call({"do": "remind", "when": "завтра в 7 утра", "what": "пора вставать"})
+    deeds.call({"do": "cancel", **args}, heard=heard)
+    assert len(deeds.items) == left
+
+
+def test_the_number_after_a_minute_counts_the_words():
+    deeds, _ = book()
+    args = {"do": "act", "when": "через минуту", "what": "скажи пять раз слово кукуруза", "promise": "через минуту пять раз скажу слово кукуруза"}
+    assert said(deeds.call(args)) == "Через минуту пять раз скажу слово кукуруза."
+    assert said(deeds.call({**KETTLE, "when": "через час двадцать"})) == "Напомню через час двадцать минут: выключить чайник."
+
+
+def test_the_time_the_model_lost_is_taken_from_the_person():
+    """«Напомни перед сном выключить свет» - модель пришла без срока. Срок, которого код не понял, словами человека не подменяется."""
+    deeds, _ = book()
+    lost = {"do": "remind", "what": "выключить свет"}
+    assert said(deeds.call(lost, heard="напомни перед сном выключить свет")) == "Напомню сегодня в десять вечера: выключить свет."
+    assert deeds.call(lost, heard="напомни выключить свет").reason == "later_no_time"
+    assert deeds.call({**lost, "when": "когда придёт Маша"}, heard="напомни через час, когда придёт Маша").reason == "later_event"
+
+
+def test_the_new_year_that_has_come():
+    deeds, clock = book(Clock(datetime(2026, 12, 31, 23, 58)))
+    assert deeds.call({**KETTLE, "when": "за пять минут до нового года"}).reason == "later_past"
+    deeds.call({"do": "act", "when": "в новый год", "what": "поздравь всех с Новым годом", "promise": "поздравлю всех с Новым годом"})
+    clock.go(minutes=2)
+    assert [due.text for due in deeds.tick()] == ["поздравь всех с Новым годом"]
 
 
 def test_the_same_twice_is_one_deed_but_two_timers_are_two():
@@ -176,6 +301,26 @@ def test_the_term_is_moved_and_the_deed_stays_one(plan, args, heard, answer):
     deeds, _ = book()
     deeds.call(plan)
     assert (said(deeds.call({"do": "move", **args}, heard=heard)), len(deeds.items)) == (answer, 1)
+
+
+@pytest.mark.parametrize("plan, when, answer", [
+    ("каждый день в 10", "в полдень", "Хорошо: каждый день в полдень напомнить: выключить чайник."),
+    ("по средам в 10", "в 11 утра", "Хорошо: по средам в одиннадцать утра напомнить: выключить чайник."),
+    ("каждый день в 10", "в среду в полдень", "Хорошо: в среду в полдень напомнить: выключить чайник."),
+    ("каждый день в 10", "по будням в 11", "Хорошо: по будням в одиннадцать утра напомнить: выключить чайник."),
+    ("завтра в 9 утра", "в 10:00", "Хорошо: завтра в десять утра напомнить: выключить чайник."),
+    ("завтра в 9 утра", "в десять вечера", "Хорошо: завтра в десять вечера напомнить: выключить чайник."),
+    ("завтра в 7 вечера", "в восемь", "Хорошо: завтра в восемь вечера напомнить: выключить чайник."),
+    ("в пятницу в 18:00", "в полшестого", "Хорошо: в пятницу в пять тридцать вечера напомнить: выключить чайник."),
+    ("сегодня в 9 вечера", "в 7 вечера", "Хорошо: завтра в семь вечера напомнить: выключить чайник."),  # сегодня семь уже прошло
+    ("через 10 минут", "в 9 вечера", "Хорошо: сегодня в девять вечера напомнить: выключить чайник."),
+])
+def test_another_hour_keeps_the_day(plan, when, answer):
+    """Живая модель 28.12.2026: «каждый день напоминай пить воду» - «в полдень», и напоминание стало разовым (4 из 6); «завтра
+    съезди…» - «в десять», и поездка стала сегодняшней (1 из 6)."""
+    deeds, _ = book()
+    deeds.call({**KETTLE, "when": plan})
+    assert said(deeds.call({"do": "move", "when": when})) == answer
 
 
 @pytest.mark.parametrize("args, heard, reason", [
@@ -430,3 +575,12 @@ BACK = ToolCall(kn.LATER_TOOL, {"do": "act", "when": "через 10 минут",
 ])
 def test_a_trip_put_off_does_not_start_at_once(actions, dropped):
     assert lt.put_off(actions) == dropped
+
+
+@pytest.mark.parametrize("heard, what, dropped", [
+    ("в новый год включи музыку и поздравь всех", "включи музыку и поздравь всех", 1),
+    ("включи музыку, а в новый год поздравь всех", "поздравь всех", 0), ("включи музыку, а через час выключи", "выключи музыку", 0),
+])
+def test_the_music_of_the_feast_does_not_play_now(heard, what, dropped):
+    actions = (ToolCall("request_music", {"text": "новогодняя"}), ToolCall(kn.LATER_TOOL, {"do": "act", "when": "в новый год", "what": what}))
+    assert len(lt.put_off(actions, heard)) == dropped

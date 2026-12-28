@@ -12,9 +12,12 @@ from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases
 from rob_box_dialog.agents import agent_spec, tools_for
-from rob_box_dialog.when import names_time
-from rob_box_dialog.words import has_word
+from rob_box_dialog.waypoint_names import same_word, tokens
+from rob_box_dialog.when import by_name, names_new_year, names_time
+from rob_box_dialog.words import has_form, has_word
 
+#: «Хватит ездить»: после «хватит» - чего не делать, а не новая просьба.
+_INFINITIVE = ("ть", "ться", "ти", "тись", "чь")
 #: Раздел снимка хода: дела так, как их называют вслух.
 SECTION = "planned"
 
@@ -45,17 +48,42 @@ def with_tool(ports: Any, offered: Sequence[Any], snapshot: Any, text: str) -> S
     return tuple(get_tool(name) for name in (*names, kn.LATER_TOOL))
 
 
+def about(ports: Any, rest: str) -> bool:
+    """Слова после «хватит» - о том, что запланировано: «объезжать этаж», пока есть дело «буду объезжать этаж», или просто «ездить»,
+    пока есть повтор. Служебные слова не в счёт."""
+    said, deeds = [word for word in tokens(rest) if len(word) > 3], known(ports)
+    if not said or not deeds:
+        return False
+    if said[0].endswith(_INFINITIVE) and any(deed.again for deed in deeds):
+        return True
+    planned = [tokens(f"{deed.title} {deed.text}") for deed in deeds]
+    return any(all(any(same_word(word, other) for other in words) for word in said) for words in planned)
+
+
 def cancels(text: str) -> bool:
     """Слова об отмене: «отмени», «больше не надо», «перестань»."""
     return has_word(text or "", kn.LATER_CANCEL_STEMS)
 
 
-def forgotten(text: str, cmd: Any) -> bool:
-    """«Съезди в холл, а через час напомни мне про врача» - поездка в команде есть, а дела нет. Модель спросила или сама велит
-    молчать - не забыла."""
+def owed(text: str, cmd: Any, planned: bool = False) -> str:
+    """Дело на потом просили, а в команде его нет - причина повтора: «съезди в холл, а через час напомни мне про врача» - одна
+    поездка; «в новый год поздравь всех» - поздравляет сразу; «таймер отменил» - одними словами. ``planned`` - запланировано ли
+    что-нибудь. Модель спросила или сама велит молчать - не забыла: пусто."""
+    said = text or ""
     if cmd.ask is not None or cmd.passed or any(call.tool == kn.LATER_TOOL for call in cmd.actions):
-        return False
-    return has_word(text or "", kn.LATER_MUST_STEMS) and names_time(text)
+        return ""
+    if _only_claims(cmd.speech or "", planned):
+        return kn.VIOLATION_LATER_NOT_CANCELLED if planned else kn.VIOLATION_LATER_FORGOTTEN
+    if names_new_year(said) and has_word(said, kn.LATER_NEW_YEAR_STEMS):
+        return kn.VIOLATION_LATER_NOT_NOW
+    timed = has_word(said, kn.LATER_MUST_STEMS) and (names_time(said) or by_name(said) != said)
+    return kn.VIOLATION_LATER_FORGOTTEN if timed else ""
+
+
+def _only_claims(speech: str, planned: bool) -> bool:
+    """Модель говорит «таймер отменил», а он идёт, или «таймер поставил», а его нет."""
+    claims = kn.LATER_OFF_CLAIMS if planned else kn.LATER_PUT_CLAIMS
+    return has_form(speech, claims) and has_word(speech, kn.LATER_CLAIMED_STEMS)
 
 
 def retells(speech: Any) -> bool:
@@ -75,4 +103,4 @@ def goes_on(ports: Any, chain_run: Any) -> str:
     return phrases.text("later.goes_on", when=again) if again else ""
 
 
-__all__ = ["SECTION", "cancels", "forgotten", "goes_on", "known", "retells", "titles", "with_tool"]
+__all__ = ["SECTION", "about", "cancels", "goes_on", "known", "owed", "retells", "titles", "with_tool"]

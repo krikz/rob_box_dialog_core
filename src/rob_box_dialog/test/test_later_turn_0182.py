@@ -8,7 +8,7 @@ import pytest
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import later, later_plans, pickup_parties, tools_view
-from rob_box_dialog.address import SOURCE_TELEGRAM, VOICE, Addressed
+from rob_box_dialog.address import ASK_REPLY, SOURCE_TELEGRAM, VOICE, Addressed
 from rob_box_dialog.chats import ChatPorts
 from rob_box_dialog.command import parse
 from rob_box_dialog.later import Due, due_turn
@@ -111,6 +111,8 @@ def test_the_old_request_has_no_person_beside():
     ("через пять минут поезжай в столовую", True), ("в три часа включи музыку", True), ("каждый час говори время", True),
     ("напомни выключить чайник", True), ("поставь таймер", True), ("сколько ещё осталось?", True), ("постой в холле десять минут", True),
     ("когда придёт Маша, поздоровайся с ней", True), ("скажи, если кто войдёт", True), ("что у тебя запланировано?", True),
+    ("завтра съезди на кухню", True), ("вечером включи музыку", True), ("в новый год поздравь всех", True), ("в обед позови всех", True),
+    ("расскажи сказку перед сном", False), ("поздравь всех с новым годом", False), ("доброе утро", False),
     ("поезжай в столовую через холл", False), ("расскажи анекдот", False), ("поезжай в аудиторию сто один", False),
 ])
 def test_the_tool_is_seen_by_the_words_about_time(text, seen):
@@ -265,6 +267,25 @@ def test_the_cancel_in_the_same_phrase_is_done_by_the_tool():
     assert kn.LATER_TOOL in ports.asked[-1][1]
 
 
+@pytest.mark.parametrize("text", ["стоп таймер", "хватит напоминать", "хватит меня будить"])
+def test_the_stop_word_before_a_deed_is_not_a_stop(text):
+    """Живая модель 28.12.2026: код отрезал «стоп», модель видела «таймер» и отвечала, сколько осталось, - 5 из 5."""
+    ports = Planner([does(put(do="cancel", what="таймер"))], {"do": "timer", "when": "20 минут"})
+    run(ports, Addressed(text, VOICE), session=robot())
+    assert text in ports.asked[0][0][-1]["content"] and said(ports) == ["Отменил: таймер на двадцать минут."]
+
+
+@pytest.mark.parametrize("text, plan, whole", [
+    ("хватит объезжать этаж", ROUND, True), ("хватит ездить туда-сюда", ROUND, True), ("хватит, расскажи анекдот", ROUND, False),
+    ("хватит объезжать этаж", None, False),
+])
+def test_enough_of_the_plan_is_told_to_the_model_as_a_whole(text, plan, whole):
+    """Стоп делает код, а «объезжать этаж» без «хватит» звало бы объезжать."""
+    ports = Planner([words("Хорошо.")], *([plan] if plan else []))
+    run(ports, Addressed(text, VOICE), session=robot())
+    assert ("хватит" in ports.asked[0][0][-1]["content"].splitlines()[-1]) is whole
+
+
 def test_a_trip_that_was_asked_once_has_no_again():
     ports = Planner([does(trip("холл"), speech="Еду.")], {**ROUND, "when": "через час"})
     assert said(asyncio.run(stopped(ports, "Робот, стой")))[-1] == "Остановился."
@@ -288,6 +309,56 @@ def test_the_model_that_forgot_the_reminder_is_asked_again():
     asyncio.run(main())
     assert kn.LATER_FORGOTTEN_HINT in ports.asked[1][0][-1]["content"]
     assert [row for row in ports.log if row[0] in ("go", "later")] == [("later", "remind"), ("go", "холл")]
+
+
+def test_the_hour_is_asked_and_answered_without_the_name():
+    """«Завтра съезди в столовую» - «Во сколько?» - «в десять»: ответ без «робот», и тул в срезе по словам просьбы."""
+    ports = Planner([does(put(do="act", when="завтра", what="съезди в столовую")),
+                     does(put(do="act", when="завтра в десять", what="съезди в столовую", promise="съезжу в столовую"))])
+
+    async def main():
+        engine = engine_for(ports, robot())
+        await engine.run(Addressed("Робот, завтра съезди в столовую", VOICE))
+        assert said(ports) == ["Во сколько? Скажи час — запомню."]
+        frame = engine.session.snapshot.top(kn.ASK_REPLY_SCENE)
+        await engine.run(Addressed("в десять", ASK_REPLY))
+        return frame
+
+    assert asyncio.run(main()) is not None, "окно ответа без имени"
+    assert said(ports)[-1] == "Завтра в десять утра съезжу в столовую." and kn.LATER_TOOL in ports.asked[-1][1]
+
+
+def test_words_do_not_cancel_the_deed():
+    """«Хорошо, будильник на семь утра отменил. Спи спокойно.» - а тула нет: в семь робот разбудил бы (1 ответ из 5)."""
+    alarm = {"do": "remind", "when": "завтра в 7 утра", "what": "пора вставать"}
+    ports = Planner([words("Хорошо, будильник отменил. Спи спокойно."), does(put(do="cancel", what="будильник"))], alarm)
+    run(ports, Addressed("Робот, не надо меня будить", VOICE), session=robot())
+    assert kn.LATER_NOT_CANCELLED_HINT in ports.asked[1][0][-1]["content"]
+    assert (said(ports), ports.book.items) == (["Отменил: завтра в семь утра напомнить: пора вставать."], [])
+
+
+@pytest.mark.parametrize("answer, plans, asks", [
+    ("Таймер поставил.", (), 2), ("Таймер поставил, он ещё идёт.", ({"do": "timer", "when": "20 минут"},), 1), ("Таймер отменил.", (), 1),
+])
+def test_a_claim_is_checked_by_the_plan(answer, plans, asks):
+    ports = Planner([words(answer)] * 2, *plans)
+    run(ports, Addressed("Робот, что там с таймером?", VOICE), session=robot())
+    assert len(ports.asked) == asks
+
+
+def test_the_new_year_is_not_now():
+    """«В новый год поздравь всех с праздником»: модель поздравляла сразу - 12 ответов из 12."""
+    later_one = does(put(do="act", when="в новый год", what="поздравь всех с Новым годом", promise="поздравлю всех"))
+    ports = Planner([words("С Новым годом, друзья!"), later_one])
+    run(ports, Addressed("Робот, в новый год поздравь всех с праздником", VOICE), session=robot())
+    assert kn.LATER_NOT_NOW_HINT in ports.asked[1][0][-1]["content"]
+    assert said(ports) == ["В новогоднюю полночь поздравлю всех."]
+
+
+def test_a_question_about_the_new_year_is_answered_at_once():
+    ports = Planner([words("Буду катать гостей.")])
+    run(ports, Addressed("Робот, а что ты делаешь в новый год?", VOICE), session=robot())
+    assert (len(ports.asked), said(ports)) == (1, ["Буду катать гостей."])
 
 
 def test_the_deed_itself_is_not_put_off_again():

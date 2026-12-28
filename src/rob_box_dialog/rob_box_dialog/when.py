@@ -152,11 +152,14 @@ class Phrase:
 
 # ------------------------------------------------------------------ срок: «через полтора часа», «на 10 минут»
 
+#: Что считают, а не который час: «в двух словах», «на пять процентов», «в пятый кабинет».
+_COUNTED = ("мин|сек|дн|ден|недел|раз|процент|градус|слов|фраз|предложен|голос|строк|строч|куплет|част|мест|точк|точек|этаж|кабинет"
+            "|аудитор|комнат|метр|шаг|рубл|тысяч|балл|сторон|рук")
 _NUMBER = r"\d+(?:\.\d+)?"
 _PIECE = re.compile(rf"(?:и )?(?:(?P<number>{_NUMBER}) )?(?P<unit>{_UNIT})(?!\S)")
 #: Без числа это одна штука: «через час», «на минутку». «Минут» и «часа» без числа не говорят.
 _SINGLE = re.compile("час|часик|минут(?:у|ку|очку)|секунд(?:у|очку)|день|неделю")
-_MORE = re.compile(r"(?:и )?(?P<number>\d+)(?!\S)")
+_MORE = re.compile(rf"(?:и )?(?P<number>\d+)(?!\S)(?! (?:{_COUNTED}))")
 #: «минут через 20», «через минут 20», «часа на 2».
 _ABOUT = re.compile(r"(?:(?P<link>через|на) )?(?P<unit>часа|часов|минут|секунд|дня|дней) (?:(?P<inner>через|на) )?"
                     r"(?P<number>\d+)(?!\S)")
@@ -205,9 +208,6 @@ def spans(line: str) -> Iterator[Span]:
 _AT = r"(?:(?:часов |часа |часиков )?(?:в|во|на|к|ко) )?"
 _HOUR = r"(?P<hour>\d+|час)"
 _PART = r"(?: (?P<part>утра|дня|вечера|ночи))"
-#: Что считают, а не который час: «в двух словах», «на пять процентов», «в пятый кабинет».
-_COUNTED = ("мин|сек|дн|ден|недел|раз|процент|градус|слов|фраз|предложен|голос|строк|строч|куплет|част|мест|точк|точек|этаж|кабинет"
-            "|аудитор|комнат|метр|шаг|рубл|тысяч|балл|сторон|рук")
 #: Как называют время, от ясного к неясному: «в 7» последним — за ним может стоять что угодно.
 _TIMES = [re.compile(rf"(?<!\S){form}(?!\S)") for form in (
     rf"{_AT}(?P<whole>полдень|полночь)",
@@ -232,7 +232,7 @@ _DAYS = re.compile(
     r"|(?P<work>(?:по|в|кажд\w+) (?:будн|рабоч)\w+(?: день| дни| дням)?)"
     r"|(?P<rest>(?:по|в|кажд\w+) выходн\w+(?: день| дни| дням)?)"
     r"|(?:на )?(?P<near>сегодня|завтра|послезавтра)"
-    rf"|(?:в|во|на)(?: эт\w+| ближайш\w+)? (?P<week>{_WEEKDAY})"
+    rf"|(?:в|во|на)(?: эт\w+| ближайш\w+| (?P<next>следующ\w+))? (?P<week>{_WEEKDAY})"
     rf"|(?:на )?#?(?P<number>\d+) (?P<month>{'|'.join(_MONTHS)})"
     r"|(?:на )?(?P<part>утром|днем|вечером|ночью|утро|вечер))(?!\S)")
 
@@ -282,11 +282,22 @@ def _once(phrase: Phrase, now: datetime, waking: bool, free: bool) -> tuple:
         when, rest = _day_named(when, found, now), rest.cut(*found.span())
     hour, minute = _clock(named)
     hours = _hours(hour, when.part, named)
+    when = _till_midnight(when, hours, named)
     at = _first(now, hours, minute, when, waking)
     if when.week and at <= now:  # «в пятницу в семь» в пятницу вечером — о следующей
         at = _first(now, hours, minute, when._replace(day=when.day + timedelta(days=when.week)), waking)
     place = rest.line.split().index("@")
     return Moment(at, when.days), Phrase(rest.text, rest.words[:place] + rest.words[place + 1:])
+
+
+def _till_midnight(when: _Day, hours: tuple, named: re.Match) -> _Day:
+    """Полночь названного дня - когда он кончается: «тридцать первого декабря в полночь»; «31 декабря в 00:00» пишут о том же. «Первого
+    января в полночь» говорят о самом празднике, а «5 марта в 00:00» - начало дня."""
+    if not when.day or hours != (0,):
+        return when
+    date_of, by_word = (when.day.month, when.day.day), bool(named.groupdict().get("whole")) or when.part.startswith("ноч")
+    ends = date_of == (12, 31) or by_word and date_of != (1, 1)
+    return when._replace(day=when.day + timedelta(days=ends))
 
 
 def _named(line: str, later: Optional[Span]) -> Optional[re.Match]:
@@ -303,12 +314,71 @@ def _day_named(when: _Day, found: re.Match, now: datetime) -> _Day:
         # ложась в половине второго, «разбуди завтра в семь» говорят об этом же утре
         return when._replace(day=today + timedelta(days=ahead - (ahead > 0 and now.hour < 4)))
     if found["week"]:
-        return when._replace(day=today + timedelta(days=(_weekday(found["week"]) - now.weekday()) % 7), week=7)
+        ahead = (_weekday(found["week"]) - now.weekday()) % 7
+        # «в следующую пятницу» в четверг - не завтра, а на той неделе; «в следующий понедельник» - ближайший
+        later = 7 if found["next"] and (not ahead or now.weekday() + ahead < 7) else 0
+        return when._replace(day=today + timedelta(days=ahead + later), week=7)
     if found["number"]:
         return when._replace(day=_dated(int(found["number"]), _MONTHS.index(found["month"]) + 1, today))
     if found["part"]:
         return when
     return when._replace(days="".join(one for one in _repeats(found) if one in (when.days or _DAILY)))  # «по утрам в будни»
+
+
+#: Время, у которого есть своё имя: час в нём не назван. На когда поставлено, робот скажет, и час можно поправить.
+_BY_NAME = tuple((re.compile(rf"(?<!\w)(?:{words})(?!\w)", re.IGNORECASE), at) for words, at in (
+    (r"(?:в|на|под) новый год|нового года|в новогодн\w+ (?:пол)?ночь", "1 января в 00:00"), ("полуночи", "полночь"), ("полудня", "полдень"),
+    ("после обеда", "в 15:00"), ("(?:в|к) обеду?|обеда", "в 13:00"), ("перед сном", "в 22:00"), ("ближе к вечеру|под вечер", "вечером"),
+    ("на выходных", "в субботу утром"), ("спустя", "через"), ("около|примерно в|где-то в", "в"),
+))
+#: Час назван и так («в новый год в полночь», «завтра в обед, в час дня»): от имени остаётся только день.
+_BY_DAY = tuple((words, {"1 января в 00:00": "1 января", "в субботу утром": "в субботу", "через": at, "в": at, "полночь": at,
+                         "полдень": at}.get(at, " ")) for words, at in _BY_NAME)
+#: По каким из них просьба - на потом: «в новый год поздравь всех». «Перед сном» и «на выходных» - нет: «расскажи сказку перед сном»
+#: просят сейчас.
+_PUTS_OFF = re.compile(r"(?<!\w)(?:(?:в|на|под) новый год|в новогодн\w+ (?:пол)?ночь|(?:в|к) обеду?|после обеда)(?!\w)", re.IGNORECASE)
+
+
+#: День или часть суток без часа: «завтра съезди на кухню», «вечером включи музыку» - на потом, а час робот спросит или возьмёт обычный.
+_SOME_DAY = re.compile(r"(?<!\w)(?:после)?завтра(?!\w)|(?<!\w)(?:утром|вечером|ночью)(?!\w)", re.IGNORECASE)
+_NEW_YEAR = re.compile(r"(?<!\w)(?:(?:в|на|под) новый год|в новогодн\w+ (?:пол)?ночь)(?!\w)", re.IGNORECASE)
+
+
+def by_name(text: str, hour: bool = True) -> str:
+    """Те же слова, а время с именем - часом: «завтра в обед» - «завтра в 13:00». ``hour`` - нет: он назван и так, и от имени остаётся
+    только день (:data:`_BY_DAY`)."""
+    for words, at in _BY_NAME if hour else _BY_DAY:
+        text = words.sub(at, text)
+    return text
+
+
+#: Слова о дне, которые модель повторяет в самой просьбе.
+_DAY_SAID = re.compile(r"(?<!\w)(?:сегодня|(?:после)?завтра|утром|дн[её]м|вечером|ночью)(?!\w)", re.IGNORECASE)
+
+
+def without_term(text: str, term: str) -> str:
+    """Дело без слов срока ``term``: при «завтра в десять» обещание «завтра съезжу на кухню» прозвучало бы «Завтра в десять утра завтра
+    съезжу на кухню»."""
+    said = _DAY_SAID.findall(term) + [found[0] for words, _ in _BY_NAME for found in words.finditer(term)]
+    fresh = text
+    for word in said:
+        fresh = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)", " ", fresh, flags=re.IGNORECASE)
+    return " ".join(fresh.split()).strip(" ,") or text
+
+
+def names_new_year(text: str) -> bool:
+    """«В новый год поздравь всех» - просьба на праздник, а не на сейчас."""
+    return bool(_NEW_YEAR.search(text or ""))
+
+
+def names_day(text: str) -> bool:
+    """Назван ли день или часть суток: «завтра», «в пятницу», «31 декабря»."""
+    return bool(_DAYS.search(Phrase(text or "").line))
+
+
+def puts_off(text: str) -> bool:
+    """Может ли реплика просить на потом: назван срок, час (:func:`names_time`) или хотя бы день."""
+    return names_time(text) or bool(_SOME_DAY.search(text or ""))
 
 
 #: На вопрос «есть ли в словах срок» (:func:`names_time`) годится любой момент.
@@ -343,7 +413,9 @@ def _until(phrase: Phrase, now: datetime) -> tuple:
 def names_time(text: str) -> bool:
     """Назван ли в словах срок или час: «через пять минут», «завтра в семь», «постой десять минут». «Через холл» - нет."""
     phrase = Phrase(text or "")
-    return any(_is_term(phrase.line, span) for span in spans(phrase.line)) or moment(phrase, _ANY_NOON, free=True)[0] is not None
+    if _PUTS_OFF.search(text or "") or any(_is_term(phrase.line, span) for span in spans(phrase.line)):
+        return True
+    return moment(phrase, _ANY_NOON, free=True)[0] is not None
 
 
 def _is_term(line: str, span: Span) -> bool:
@@ -543,8 +615,10 @@ def moment_words(moment: Moment, now: datetime) -> str:
     if moment.after and moment.after < DAY:
         return f"через {span_words(moment.after)}"
     at, today = moment.at, now.date()
-    # два часа ночи после этого вечера — ещё «сегодня в два ночи»: «завтра» поняли бы как следующую ночь
-    night = at.hour < 4 <= now.hour and 0 < (at.date() - today).days < 3
+    if (at.month, at.day, at.hour, at.minute) == (1, 1, 0, 0) and not moment.days:
+        return "в новогоднюю полночь"
+    # два часа ночи после этого вечера — ещё «сегодня в два ночи»: «завтра» поняли бы как следующую ночь; полночь - конец дня
+    night = (at.hour, at.minute) == (0, 0) or at.hour < 4 <= now.hour and 0 < (at.date() - today).days < 3
     return f"{days_words(moment.days) or day_words(at.date() - timedelta(days=night), today)} в " + hour_words(
         at.hour, at.minute)
 
@@ -577,5 +651,6 @@ def days_words(days: str) -> str:
     return "по " + " и ".join([", ".join(names[:-1])] * bool(names[:-1]) + names[-1:])
 
 
-__all__ = ["DAY", "HOUR", "MINUTE", "Moment", "Phrase", "Span", "WEEK", "date_words", "day_words", "days_words", "every_words",
-           "hour_words", "moment", "moment_words", "names_time", "plural", "span_words", "spans", "spelled", "until_words"]
+__all__ = ["DAY", "HOUR", "MINUTE", "Moment", "Phrase", "Span", "WEEK", "by_name", "date_words", "day_words", "days_words", "every_words",
+           "hour_words", "moment", "moment_words", "names_day", "names_new_year", "names_time", "plural", "puts_off", "span_words", "spans",
+           "spelled", "until_words", "without_term"]
