@@ -23,6 +23,7 @@ from typing import Any, List, Mapping, Optional, Sequence, Tuple
 from rob_box_dialog import alone
 from rob_box_dialog import forget_ask
 from rob_box_dialog import knowledge as kn
+from rob_box_dialog import later_plans
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog.words import (STOP_CLEAR, STOP_DISPUTED, StopCall, StopScope, clauses, has_form, has_word,
                                   music_off_rest, name_tokens, names_deed, silence_noun_asked, speech_manner, stop_command,
@@ -303,9 +304,10 @@ def _music_off(text: str, snapshot: SessionSnapshot, _voices: Voices) -> Optiona
     """«Теперь и музыку выключай», «выключи её» → ``music_off``, только пока музыка играет или готовится (снимок плеера,
     ``SessionSnapshot.music_ahead``; #4349): стоп музыки решает код, а не LLM. Без музыки, без объекта музыки
     («выключи свет») и с «не» перед формой («музыку не выключай») — не Tier-1, как раньше. Слова —
-    ``knowledge.MUSIC_OFF_*``, разбор — ``words.music_off_rest``."""
+    ``knowledge.MUSIC_OFF_*``, разбор — ``words.music_off_rest``. Просьба на потом («когда все уйдут, выключи музыку») —
+    тоже не Tier-1 (``later_plans.off_later``, ADR-0182)."""
     rest = music_off_rest(text) if snapshot.music_ahead else None
-    return None if rest is None else Tier1Command(kn.MUSIC_OFF_KIND, rest=rest)
+    return None if rest is None or later_plans.off_later(snapshot, text, rest) else Tier1Command(kn.MUSIC_OFF_KIND, rest=rest)
 
 
 def _new_session(text: str, _snapshot: SessionSnapshot, _voices: Voices) -> Optional[Tier1Command]:
