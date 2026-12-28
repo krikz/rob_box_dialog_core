@@ -106,10 +106,10 @@ def test_a_question_and_a_trip_do_not_wait(text):
     assert not later_meet.waits(text)
 
 
-def test_leaving_is_not_seen_but_is_told():
-    """«Когда Маша уйдёт, выключи музыку» - «Как уйдёт, выключу»: без тула модель обещала; его описание велит сказать «не умею»."""
+def test_sleep_is_not_seen_but_is_told():
+    """«Когда Маша уснёт, выключи музыку» - «Как уснёт, выключу»: без тула модель обещала бы, а он скажет, что такого не заметит."""
     snapshot = Session(kn.AGENTS[0], clock=lambda: 0.0, session_id="t").snapshot
-    assert kn.LATER_GROUP in groups_for(snapshot, "когда Маша уйдёт, выключи музыку")
+    assert kn.LATER_GROUP in groups_for(snapshot, "когда Маша уснёт, выключи музыку")
     assert kn.LATER_GROUP not in groups_for(snapshot, "если хочешь, спой")
 
 
@@ -153,7 +153,7 @@ def test_the_robot_repeats_whom_it_waits_for(deed, who, answer):
     (({"do": "remind", "when": "когда она придёт", "what": "ужин"}, ""), "", "later_who"),
     (({"do": "remind", "when": "когда кто-нибудь придёт", "what": "ужин готов"}, "передай ей, что ужин готов, когда она придёт"), "", "later_who"),
     (({"do": "remind", "when": "когда придут Маша и Петя", "what": "обед в час"}, ""), "", "later_one"),
-    (({"do": "act", "when": "когда Маша уйдёт", "what": "выключи музыку"}, ""), "", "later_event"),
+    (({"do": "act", "when": "когда Маша уснёт", "what": "выключи музыку"}, ""), "", "later_event"),
     (({"do": "act", "when": "когда кто-нибудь придёт", "what": "скажи, что этот человек в столовой", "promise": "скажу, что он в столовой"},
       "если меня будут искать, скажи, что я в столовой"), "", "later_from_whom"),
     (({"do": "remind", "when": "когда увижу Машу", "what": "позвонить тебе"}, "если увидишь Машу, пусть она мне позвонит"), "", "later_from_whom"),

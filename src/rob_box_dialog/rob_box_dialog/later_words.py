@@ -48,10 +48,10 @@ def waiting(deed: Deed, since: Optional[datetime], now: datetime) -> str:
 
 def promise_to_wait(deed: Deed, waited: str, known: bool) -> str:
     """«Запомнил»: «Когда придёт Маша, передам: ужин в холодильнике.» ``known`` - знает ли робот этого человека в лицо. О проводе он узнаёт
-    по вольтам, и не сразу."""
+    по вольтам, и не сразу, а что все ушли - когда давно никого."""
     told = f"{capital(waited)}."
-    if deed.meet == later_events.UNPLUGGED:
-        told = f"{told} {phrases.text('later.happened.slowly')}"
+    if deed.meet in (later_events.UNPLUGGED, later_events.LEFT):
+        told = f"{told} {phrases.text('later.happened.slowly' if deed.meet == later_events.UNPLUGGED else 'later.happened.alone')}"
     if deed.each:
         told = f"{told} {phrases.text('later.met.enough')}"
     if known:

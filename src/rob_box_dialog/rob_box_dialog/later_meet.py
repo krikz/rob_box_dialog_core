@@ -43,8 +43,8 @@ _ANY = frozenset("кто кого кто-нибудь кого-нибудь кт
                  "посетитель посетителя посетители посетителей клиент клиента клиенты клиентов".split())
 #: «Если меня будут искать» - придёт кто-нибудь; так же и «когда ко мне придут».
 _SEEKS, _ANYBODY_COMES = ("искать", "ищ", "спрашива", "спрос"), "когда кто-нибудь придёт"
-#: Чего робот не заметит, а просят часто: «когда Маша уйдёт, выключи музыку» - пусть скажет сам.
-_LEAVES = re.compile(r"(?<!\w)(?:когда|как только|если)(?: [\w-]+){0,4} (?:уйд|уед|выйд|уход|усн|засн|просн)", re.IGNORECASE)
+#: Чего робот не заметит, а просят часто: «когда Маша уснёт, выключи музыку» - пусть скажет сам.
+_SLEEPS = re.compile(r"(?<!\w)(?:когда|как только|если)(?: [\w-]+){0,4} (?:усн|засн|просн)", re.IGNORECASE)
 #: Такого не узнать: чужой он или свой, все ли пришли.
 _UNSEEN, _ALL = ("незнаком", "чуж", "посторон", "неизвест"), frozenset("все всех всем никто никого".split())
 _SHE = frozenset("он она они его ее их него нее них".split())
@@ -125,9 +125,9 @@ def unnamed(heard: str, met: Meeting) -> bool:
     return asked is not None and not asked.who and not asked.me
 
 
-def leaves(text: str) -> bool:
-    """«Когда Маша уйдёт, выключи музыку»: робот этого не увидит, но без тула обещал бы словами."""
-    return bool(_LEAVES.search(text or ""))
+def sleeps(text: str) -> bool:
+    """«Когда Маша уснёт, выключи музыку»: робот этого не увидит, но без тула обещал бы словами."""
+    return bool(_SLEEPS.search(text or ""))
 
 
 def waits(text: str) -> bool:
@@ -233,6 +233,11 @@ def about_coming(word: str, who: str = ANYONE) -> bool:
     """Слово лишь о том, что кто-то пришёл: «сообщи», «здесь», «вижу», само имя."""
     return (word in _NOTICE or word in _ANY or word in _SHE or word.startswith((*_COMES, *_SAY, "вижу", "увид"))
             or who != ANYONE and same_person(word, who))
+
+
+def lifeless(word: str) -> bool:
+    """Приходит и уходит не человек: «дождь», «поезд», «почта». С большой буквы - имя."""
+    return word[:1].islower() and _plain(word).startswith(_THINGS)
 
 
 def is_seen(word: str) -> bool:
@@ -350,5 +355,5 @@ def _flat(text: str) -> str:
 
 
 __all__ = ["ANYONE", "Meeting", "REMINDS", "TELLS", "about_coming", "about_himself", "asked", "asks", "asks_more", "clause_end", "cut", "each_time",
-           "from_himself", "is_coming", "is_him", "is_seen", "leaves", "meeting", "names_him", "only_tells", "retold", "saying", "to_me", "told",
+           "from_himself", "is_coming", "is_him", "is_seen", "lifeless", "meeting", "names_him", "only_tells", "retold", "saying", "sleeps", "to_me", "told",
            "turned", "unnamed", "waits", "without", "words_to_say"]
