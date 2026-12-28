@@ -61,6 +61,30 @@ def test_one_phrase_per_change_and_throttled_ten_minutes():
     assert len(a.observe(dead, prio, now=ANNOUNCE_MIN_INTERVAL_S + 1)) == 1
 
 
+@pytest.mark.parametrize("health", ["timeout", "network", "down"])
+def test_a_stalled_voice_is_said_in_plain_words(health):
+    """Слово Шифу 28.12.2026 вместо «minimax (озвучка) не отвечает. Переключаюсь на yandex.»."""
+    states = [ProviderState("minimax", "tts", health), ProviderState("yandex", "tts", "ok")]
+    out = ProviderAnnouncer().observe(states, ["minimax", "yandex"], now=0.0)
+    assert out == ["Голос подвис, договорю запасным."]
+
+
+def test_a_stalled_voice_is_said_once_whatever_the_reason():
+    announcer, order = ProviderAnnouncer(), ["minimax", "yandex"]
+    spare = ProviderState("yandex", "tts", "ok")
+    assert len(announcer.observe([ProviderState("minimax", "tts", "timeout"), spare], order, now=0.0)) == 1
+    assert announcer.observe([ProviderState("minimax", "tts", "ok"), spare], order, now=60.0) == []
+    assert announcer.observe([ProviderState("minimax", "tts", "network"), spare], order, now=120.0) == []
+
+
+def test_without_a_spare_voice_and_without_money_the_reason_stays():
+    alone = ProviderAnnouncer().observe([ProviderState("minimax", "tts", "timeout")], ["minimax"], now=0.0)
+    assert len(alone) == 1 and "не отвечает" in alone[0] and "Запасного нет" in alone[0]
+    states = [ProviderState("minimax", "tts", "quota"), ProviderState("yandex", "tts", "ok")]
+    out = ProviderAnnouncer().observe(states, ["minimax", "yandex"], now=0.0)
+    assert len(out) == 1 and "кончились деньги" in out[0]
+
+
 def test_kinds_do_not_mix():
     states = [ProviderState("minimax", "tts", "quota"), ProviderState("deepseek", "llm", "ok")]
     out = ProviderAnnouncer().observe(states, ["minimax", "yandex"], now=0.0)

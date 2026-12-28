@@ -3577,6 +3577,7 @@ PHRASE_KEYS: Tuple[str, ...] = (
     "speak_aloud.rejected.unsupported_script", "speak_aloud.rejected.operator_hold", "speak_aloud.timeout",
     "speak_aloud.lost",
     "motion.rejected.not_asked", "provider.switched", "provider.no_fallback", "provider.switched.stt",
+    "provider.stalled.tts",
     *ALONE_PHRASES.values(),
     *(f"provider.subject.{kind}" for kind in PROVIDER_KINDS),
     "voice.applied", "voice.unavailable", "voice.rejected", "voice.timeout", "voice.already_default",
