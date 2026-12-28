@@ -864,6 +864,9 @@ class DeepSeekProvider(_OpenAICompatibleProvider):
         model: str = DEFAULT_MODEL,
         timeout: float = 30.0,
         client: Optional[AsyncOpenAI] = None,
+        # ``None`` — повторы SDK по умолчанию (два скрытых); агентская цепочка харнеса передаёт 0 (0.7.369, как MiniMax
+        # в #2939): 28.12.2026 вызов DeepSeek на роботе шёл 42 с, из них два скрытых «Retrying request».
+        max_retries: Optional[int] = None,
     ) -> None:
         super().__init__(
             name="deepseek",
@@ -872,6 +875,7 @@ class DeepSeekProvider(_OpenAICompatibleProvider):
             api_key=api_key,
             timeout=timeout,
             client=client,
+            max_retries=max_retries,
         )
 
     @property

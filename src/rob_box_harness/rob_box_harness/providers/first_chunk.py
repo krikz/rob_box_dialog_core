@@ -17,7 +17,26 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Awaitable
 
-__all__ = ["await_with_deadline"]
+from rob_box_llm.errors import TimeoutError as _ProviderTimeoutError
+
+__all__ = ["FIRST_CHUNK_TIMEOUT_S", "FirstChunkTimeoutError", "await_with_deadline"]
+
+#: Сколько агентская цепочка ждёт ответа провайдера, прежде чем счесть его молчащим и уйти в следующий (#2718): для
+#: ``complete()`` это весь ответ, для стрима — первый чанк. Обоснование числа — у
+#: ``rob_box_harness.providers.minimax.DEFAULT_FIRST_CHUNK_TIMEOUT_S``. С 0.7.369 тот же срок у DeepSeek и других
+#: OpenAI-совместимых провайдеров таблицы (``catalog.build_provider``): 28.12.2026 вызов DeepSeek на роботе шёл 42 с.
+FIRST_CHUNK_TIMEOUT_S: float = 10.0
+
+
+class FirstChunkTimeoutError(_ProviderTimeoutError):
+    """Провайдер молчит дольше first-chunk-гуарда (issue #2939).
+
+    Подкласс :class:`rob_box_llm.errors.TimeoutError`, чтобы health-цепочка по-прежнему
+    считала его транзиентным, — но СВОИ ретраи на нём не делаем:
+    молчащий провайдер за следующие 10 с не оживёт, а бюджет хода
+    (сравним с бюджетом фразы STT #2767 — 20 с) уйдёт на ожидание
+    вместо фолбека на следующий провайдер. Общий для MiniMax и DeepSeek (0.7.369).
+    """
 
 
 def _swallow_result(task: "asyncio.Future[Any]") -> None:
