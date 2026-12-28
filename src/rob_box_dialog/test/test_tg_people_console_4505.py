@@ -25,6 +25,7 @@ class _Turn:
         self.text, self.pickup, self.turn_id = text, pickup, "t1"
         self.wake_words = None  # таблица вейков хода (``turn._Turn.wake_words``): сессия теста без профиля
         self.reason = None  # не «поехали» на вопрос о маршруте (``turn.TRIP_CONFIRMED``)
+        self.met = ""  # не дело до встречи
 
 
 class Ports:

@@ -8,7 +8,9 @@
 * отложенная просьба ждёт свободного робота: маршрут, песню и разговор не рвёт. Не дождалась за :data:`ACT_WAIT_S` - робот
   говорит, что не сделал; повторяющуюся молча пропускает до следующего раза;
 * дело до встречи («когда придёт Маша…», ``meet_watch``) ждать не может - человек пройдёт мимо: робот говорит с ним, как только умолк,
-  и на ходу тоже; второй раз не повторяет. Только новая поездка ждёт конца прежней;
+  и на ходу тоже; второй раз не повторяет. Только новая поездка ждёт конца прежней. Просили из чата - сначала «Маша здесь.»: там не
+  видно, отчего робот вдруг взялся за дело;
+* снимок в чат («пришли фото») никому не мешает - ни песне, ни поездке: его робот шлёт сразу;
 * «спроси у Степаныча, где ключи»: ответ в окне после вопроса - тому, кто просил (:meth:`LaterTurns.answered`). Просили из чата, а
   Степаныч молчит :data:`ANSWER_WAIT_S` - робот так и напишет.
 
@@ -27,7 +29,7 @@ from rob_box_dialog.address import Addressed
 from rob_box_dialog.chats import chat_of
 from rob_box_dialog.later import ACT, Due, due_turn
 from rob_box_dialog.later_meet import ANYONE
-from rob_box_dialog.tools_view import rides
+from rob_box_dialog.tools_view import camera_asked, requested_groups, rides, speech_asked
 from rob_box_dialog.turn import robot_sounds, routes, trips_in_flight
 from rob_box_dialog.words import asks_question, has_word, name_tokens
 
@@ -51,6 +53,17 @@ _GREETED = ("GreetingReply",)
 #: Чем отвечают на напоминание, не обращаясь к роботу по имени, - коротко, не длиннее стольких слов.
 _GOT_IT: Tuple[str, ...] = ("спасиб", "поня", "хорошо", "ладно", "окей", "ага", "угу", "слыш", "иду", "бегу", "помню", "уже", "принят")
 _GOT_IT_WORDS = 4
+
+
+def _here(due: Due) -> str:
+    """«Маша здесь.», «Здесь кто-то есть.» - кто пришёл."""
+    return later_words.here("" if due.met == ANYONE else due.met)
+
+
+def _only_photo(due: Due) -> bool:
+    """Просят только снимок в чат: ни ехать, ни говорить, ни играть для него не надо."""
+    others = set(requested_groups(due.text)) - {kn.CAMERA_GROUP, kn.FACES_GROUP}
+    return bool(due.chat) and camera_asked(due.text) and not others and not speech_asked(due.text)
 
 
 async def _sleep(seconds: float) -> None:
@@ -122,6 +135,11 @@ class LaterTurns:
         if same in self._waiting:
             self._log("⏰ [later] прошлый раз ещё ждёт - этот пропускаю")
             return
+        if due.chat and due.met:
+            await self._turn(due._replace(say=_here(due)), era)
+        if _only_photo(due):
+            await self._turn(due, era)
+            return
         import asyncio  # noqa: PLC0415
 
         self._order, until = self._order or asyncio.Lock(), self._clock() + ACT_WAIT_S
@@ -143,8 +161,7 @@ class LaterTurns:
         await self._sleep(ANSWER_WAIT_S)
         if self._question is question:
             self._question = None
-            here = later_words.here("" if due.met == ANYONE else due.met)
-            await self._turn(due._replace(say=phrases.text("later.met.silent", here=here), chat=due.report), era)
+            await self._turn(due._replace(say=phrases.text("later.met.silent", here=_here(due)), chat=due.report), era)
 
     async def _give_up(self, due: Due) -> None:
         """Робот так и не освободился. Обещал - значит, скажет, что не сделал; повторяющееся сделает в следующий раз."""

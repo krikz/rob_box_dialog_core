@@ -431,6 +431,16 @@ def test_the_model_knows_who_answers():
     assert all(note not in messages[-1]["content"] for messages, _ in (ports.asked[0], *ports.asked[3:]))
 
 
+@pytest.mark.parametrize("speech, heard", [(None, "Спасибо, передам."), ("Спасибо, Степаныч! Передам.", "Спасибо, Степаныч! Передам.")])
+def test_the_answer_goes_to_the_one_who_asked_and_not_to_the_memory(speech, heard):
+    """«Ключи у вахтёра» модель клала в память, незнакомому голосу та отказывала: «Не узнаю твой голос, поэтому не запомню»."""
+    due = Due("act", "спроси, где ключи", asked_at="в 15:20", met="Степаныч", by="Саша")
+    note = {"tool": kn.MEMORY_SAVE_TOOL, "args": {"text": "ключи у вахтёра"}}
+    ports = Ports([words("Степаныч, а где ключи?"), does(note, speech=speech)])
+    run(ports, due_turn(due), Addressed("ключи у вахтёра", ASK_REPLY), session=robot())
+    assert said(ports)[-1] == heard and not any(kn.MEMORY_SAVE_TOOL in map(str, row) for row in ports.log)
+
+
 def test_what_was_done_is_in_the_picture():
     """«Ты передал Маше?» - отвечает раздел снимка; отменять уже нечего, и тула дел в срезе нет."""
     ports = Planner([words("Да, передал.")], DINNER)

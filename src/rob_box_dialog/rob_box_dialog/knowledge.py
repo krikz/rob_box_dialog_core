@@ -826,6 +826,12 @@ MAP_ITEM_TRIP_TOOL = "go_to_map_item"
 MAP_ITEM_NAME_TOOL = "rename_map_item"
 MAP_ITEM_TOOLS: Tuple[str, ...] = (MAP_ITEMS_TOOL, MAP_ITEM_PHOTO_TOOL, MAP_ITEM_NAME_TOOL, MAP_ITEM_TRIP_TOOL)
 MAP_ITEM_ARG = "target"
+#: Живой снимок с камеры - в чат: «пришли фото», «покажи, что видишь», «когда кто-нибудь придёт, пришли фото» (ADR-0182). Тул
+#: называет камеру, кадр берёт и отправляет бот - как по команде /photo. Без него на «пришли фото» модель 8 раз из 8 перечисляла
+#: знакомые лица, а «через час пришли фото с камеры» бралась сделать - и через час отвечала «не могу» (сухой стенд 28.12.2026).
+CAMERA_PHOTO_TOOL = "camera_photo"
+#: Аргументы, что самого действия не меняют: с ними и без них вызов тот же (``turn._same_call``). ``people`` - просить ли улыбнуться.
+MANNER_ARGS: Mapping[str, Tuple[str, ...]] = MappingProxyType({CAMERA_PHOTO_TOOL: ("people",)})
 #: Взгляд робота рядом с перечнем предметов (``tools_view.item_slice``): «где диван?» - и память карты, и кадр сейчас.
 MAP_ITEM_LOOK_TOOL = "get_perception_context"
 LATE_SPOKEN_TOOLS: Tuple[str, ...] = ("navigate_to_waypoint", "navigate_to_coordinates", *FOLLOW_TOOLS, FIND_TOOL,
@@ -898,8 +904,8 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
         "search_web", "show_metrics", "topic_echo", "topic_stats", "vesc_telemetry",
     )},
     **{t: "action.local" for t in (
-        "add_music_material", "clear_waypoints", "delete_map", "delete_waypoint", "find_similar", "later", "memory_forget",
-        "memory_save",
+        "add_music_material", "camera_photo", "clear_waypoints", "delete_map", "delete_waypoint", "find_similar", "later",
+        "memory_forget", "memory_save",
         "merge_people", "name_person", "personality_task", "power_off", "rename_map_item", "topic_publish",
         "play_animation", "save_waypoint", "set_music_volume", "set_pitch", "set_speed", "set_tts_provider", "set_voice",
         "set_volume",
@@ -979,7 +985,8 @@ LATER_NOTE = " [эту просьбу дали раньше, в {asked}, на с
 LATER_MET_NOTE = (" [эту просьбу дали раньше, {asked}{by}, и ждали человека: {who} сейчас перед тобой. Выполни её: говори с этим человеком, а "
                   "не с тем, кто просил; снова не откладывай]")
 LATER_MET_CHAT_NOTE = (" [эту просьбу дали раньше, {asked}, и ждали человека: {who} сейчас перед роботом. Выполни её; сказать что-то этому "
-                       "человеку - только вслух, через say_aloud: чата он не видит; снова не откладывай]")
+                       "человеку - только вслух, через say_aloud: чата он не видит; снять его - camera_photo, он в кадре; снова не "
+                       "откладывай]")
 LATER_MET_STRANGER = "человек, имени которого ты не знаешь,"
 #: Ответ того, кого робот спросил по чужой просьбе: без пометки модель говорила ему о нём же - «Степаныч сказал, что ключи у вахтёра».
 LATER_ANSWER_NOTE = (" [это говорит {who} - ты спросил по чужой просьбе. Ответил - поблагодари одной фразой: слова передаст код; переспросил - "
@@ -1803,10 +1810,20 @@ FACES_STEMS: Tuple[str, ...] = (
     "лиц", "имя", "имени", "назови", "назвать", "назов", "зовут", "кто это", "людей", "люди", "кличк", "фото",
     "снимок", "снимк", "незнаком", "похож", "дубл", "склей", "склеи", "слей", "объедин",
 )
+#: ...из них - о похожих и склейке: просят тулы с хвоста группы, и другим группам места в срезе нет.
+FACES_MERGE_STEMS: Tuple[str, ...] = ("похож", "дубл", "склей", "склеи", "слей", "объедин")
 #: id лица в реплике: 8 hex целым словом. Структура, а не грамматика музыки (мораторий #3132 не касается).
 FACE_ID_RE = re.compile(r"(?<![0-9a-f])[0-9a-f]{8}(?![0-9a-f])", re.IGNORECASE)
 #: Группа пульта по лицам; у голоса её тулов нет (``llm_visible=False``).
 FACES_GROUP = "faces"
+#: Живой снимок (:data:`CAMERA_PHOTO_TOOL`, ``tools_view.camera_asked``): слова о самом снимке или «покажи» - и что: что робот
+#: видит, что вокруг, комнату. «Покажи CPU» и «покажи анимацию» - не о камере.
+CAMERA_GROUP = "camera"
+CAMERA_STEMS: Tuple[str, ...] = ("фот", "сфот", "снимок", "снимк", "камер", "кадр", "селфи")
+CAMERA_SHOW_STEMS: Tuple[str, ...] = ("покаж", "показыв", "показать")
+CAMERA_VIEW_STEMS: Tuple[str, ...] = (
+    "видишь", "видно", "виден", "перед тобой", "перед собой", "вокруг", "там", "тут", "здесь", "у тебя", "у вас", "дома", "дом",
+    "комнат", "кухн", "квартир", "коридор", "двор", "зал", "улиц", "окн", "офис", "потол", "обстановк", "происход", "творит")
 #: Предметы карты (rob_box_project#4369). Группу открывают слова «мебель», «какие предметы ты знаешь», «что у тебя на
 #: карте»; чаще тулы открывает сам предмет - слово класса (``rob_box_core.object_classes.STATIC_CLASS_WORDS``) или
 #: кличка реестра (порт хода ``map_items``) рядом с глаголом движения или со словами ниже
@@ -1897,6 +1914,9 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
     # дела на потом - первыми: на «через полчаса включи музыку» шесть схем музыки вытеснили бы тул из среза, и робот включал
     # бы сразу; рядом со сроком группу открывает ``tools_view.later_named``
     LATER_GROUP: ToolGroup(LATER_STEMS + LATER_EVENT_STEMS, (LATER_TOOL,), verbs=("сколько",), objects=("остал",)),
+    # живой снимок - раньше музыки и поездок: «поезжай на кухню и пришли фото» занимает срез тулами движения целиком; рядом -
+    # взгляд: «и скажи, кто там». Слова - ``tools_view.camera_asked``
+    CAMERA_GROUP: ToolGroup((), (CAMERA_PHOTO_TOOL, "get_perception_context")),
     "music": ToolGroup(
         # «сет» основой цепляет «сеть» (#4297: «как сеть» открывало музыку, она вытесняла тулы сети) - только формами
         tuple(s for s in MUSIC_STEMS if s != "сет") + MUSIC_GROUP_EXTRA_STEMS,
@@ -2794,6 +2814,8 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     FOLLOW_OBJECT_TOOL: FOLLOW_OBJECT_TOOL_PHRASES,
     # поиск знакомого (rob_box_project#6151): «Ищу: Максим.», «Нашёл: Максим.», «Не нашёл: … Последний раз видел …»
     FIND_TOOL: FIND_TOOL_PHRASES,
+    # живой снимок не ушёл, потому что слать некому: словами тула
+    CAMERA_PHOTO_TOOL: MappingProxyType({"rejected": MAP_ITEM_SAID}),
     # предмет карты (rob_box_project#4369): поездка к нему, его кличка и отказ снимка - готовой фразой тула
     MAP_ITEM_TRIP_TOOL: MAP_ITEM_TRIP_PHRASES,
     MAP_ITEM_NAME_TOOL: MAP_ITEM_NAME_PHRASES,
@@ -3024,22 +3046,23 @@ OUTCOME_OWNER_TEXT: Mapping[str, OwnerText] = MappingProxyType({
 #: ``/perception/people``), у ``map_item_photo`` - снимок предмета у слоя карты (rob_box_project#4369).
 PHOTO_TOOL = "person_photo"
 COLLAGE_TOOL = "find_similar"
-PHOTO_TOOLS: Tuple[str, ...] = (PHOTO_TOOL, COLLAGE_TOOL, MAP_ITEM_PHOTO_TOOL)
+PHOTO_TOOLS: Tuple[str, ...] = (PHOTO_TOOL, COLLAGE_TOOL, MAP_ITEM_PHOTO_TOOL, CAMERA_PHOTO_TOOL)
 #: Снимок в чат ещё не ушёл: тул только подтвердил id у владельца. Фразу «отправил» строит бот из результата
 #: ``send_photo`` (``person_photo.sent_phrase``), а не message тула и не query_fallback (ADR-0148, #4694 Л).
 PHOTO_SEND_PHRASE = "chat.photo.sent"
 PHOTO_SEND_FAIL_PHRASE = "chat.photo.not_sent"
 #: «Пришли их» без id и без группы: не обещать отправку (#4505).
 PHOTO_GROUP_MISSING_PHRASE = "chat.photo.no_group"
-#: Значения ``photo_kind`` у коллажа и у снимка предмета карты: они же - поле ``kind`` в тексте
-#: ``DialogOutput(kind=photo)``, у снимка лица этого поля нет.
+#: Значения ``photo_kind`` у коллажа, у снимка предмета карты и у живого снимка (``photo_id`` - какая камера): они же - поле
+#: ``kind`` в тексте ``DialogOutput(kind=photo)``, у снимка лица этого поля нет.
 COLLAGE_KIND = "collage"
 ITEM_PHOTO_KIND = "map_item"
-PHOTO_KINDS: Tuple[str, ...] = (COLLAGE_KIND, ITEM_PHOTO_KIND)
+CAMERA_PHOTO_KIND = "camera"
+PHOTO_KINDS: Tuple[str, ...] = (COLLAGE_KIND, ITEM_PHOTO_KIND, CAMERA_PHOTO_KIND)
 #: Действия, чей успех - сам себе доказательство: фразы об исходе done нет (§4.1; Шифу 21.10: «включил щелчок и ещё
 #: сказал, что он заиграл, бред же»). Неудача (rejected/timeout) говорится одной фразой кода. Исключение - звукоподражание
-#: (:data:`SOUND_IMITATIONS`).
-SILENT_DONE_TOOLS: Tuple[str, ...] = ("play_sound", "play_animation")
+#: (:data:`SOUND_IMITATIONS`). Живой снимок с подписью - сам ответ, а не вышел он - скажет бот.
+SILENT_DONE_TOOLS: Tuple[str, ...] = ("play_sound", "play_animation", CAMERA_PHOTO_TOOL)
 #: Тул звука: его аргумент ``sound`` - ключ :data:`SOUND_IMITATIONS`.
 SOUND_TOOL = "play_sound"
 #: Звукоподражание к тихому звуку (идея Шифу 26.10: «сирена - сказать „виу-виу“, это будет круто»): триггер
@@ -3073,7 +3096,8 @@ SHOW_FIELDS: Tuple[str, str, str] = ("animation", "duration", "face")
 #: (``command._speechless``, ``turn.sound_owed``). Не :data:`SILENT_DONE_TOOLS`: там - чей успех код не объявляет, и
 #: продукт дописывает туда тул, который говорит сам (``chimera_say`` колонки: «скажи химерой доброе утро» исполнено, а
 #: ход просил модель ответить ещё и словами и кончался «Рассказать не вышло»).
-WORDLESS_TOOLS: Tuple[str, ...] = (SOUND_TOOL, SHOW_TOOL)
+#: Снимок в чат - тоже без слов: на «пришли фото и расскажи анекдот» одно фото - половина ответа.
+WORDLESS_TOOLS: Tuple[str, ...] = (SOUND_TOOL, SHOW_TOOL, CAMERA_PHOTO_TOOL)
 #: Слова, при которых ``ambulance`` в ответе модели считается неправильным выбором для сирены/мигалки
 #: и заменяется кодом на ``police_lights`` (#4694): в тексте есть ``сирен*``/``мигалк*`` и нет явной скорой помощи
 #: (``скорая/скорой/скорую``) или ``амбуланс*``.
@@ -4543,7 +4567,7 @@ VIOLATION_SPEECH_WITH_ACTIONS = "speech_with_actions"
 #: словами модели, поэтому ``speech`` рядом с ними законен и звучит. Успех таких действий молчит (фразу «Запомнил: …»
 #: не добавляем), провал говорит код. Остальные действия (звук, музыка, движение, громкость, голос) - прежнее правило
 #: ``VIOLATION_SPEECH_WITH_ACTIONS``. Единственная таблица: валидатор, фраза хода и промпт читают её.
-QUIET_WITH_SPEECH_TOOLS: Tuple[str, ...] = ("memory_save", "register_speaker", "play_animation", "play_sound")
+QUIET_WITH_SPEECH_TOOLS: Tuple[str, ...] = ("memory_save", "register_speaker", "play_animation", "play_sound", CAMERA_PHOTO_TOOL)
 #: Запросы, рядом с которыми слова модели — не рассказ до данных, а вопрос перед ожиданием ответа (``listen_for_response``):
 #: правило «слова рядом с одними запросами уходят в dropped» (``command._drop_speech_beside_queries``, rob_box_project#3930)
 #: их не трогает — речь судит ``speech_with_actions``, как раньше.
@@ -4575,6 +4599,9 @@ class MusicPromise:
     #: Пусто у всех, кроме ``DONE_CLAIMS["remember_person"]``: «запомнил двоих», «запомнил по голосу двоих» называют
     #: счёт уже записанного, а не новую запись человека.
     unless_after: Tuple[str, ...] = ()
+    #: Строка :data:`DONE_CLAIMS` - обещание («пришлю фото»), а не слова о сделанном: планом до шагов вереницы оно законно, а вопрос и
+    #: предложение (:data:`OFFER_WORDS`: «хочешь, пришлю фото?», «скажи - и пришлю») ничего не обещают.
+    promise: bool = False
 
 
 #: Слова о музыке, рядом с которыми глагол «включу/выключу/поставлю» обещает музыку (уже, чем ``MUSIC_STEMS``: «бит» -
@@ -4767,6 +4794,9 @@ SEARCH_PROMISES: Mapping[str, MusicPromise] = MappingProxyType({
 #: записи человека - пустое обещание (#4541, живой ход 08.11 07:00Z: «Голос, выходит, детский - так и буду тебя
 #: узнавать», ``actions=[]``). Слова - целые, строчные, без «ё».
 DONE_CLAIM_UNLESS_BEFORE: Tuple[str, ...] = ("уже", "не", "раньше", "ранее")
+#: С этими словами робот предлагает, а не обещает (``MusicPromise.promise``): «могу: скажи - и пришлю фото».
+OFFER_WORDS: Tuple[str, ...] = ("если", "скажи", "скажите", "скажешь", "скажете", "хочешь", "хотите", "могу", "можем", "умею", "давай",
+                                "давайте", "попроси", "попросишь", "чтобы")
 #: Служебные слова перед головой утверждения (``MusicPromise.heads``) в части предложения: «ну, еду», «я иду»,
 #: «хорошо еду». «Уже» и «не» сюда не входят: «уже еду» и «не еду» - не утверждение этого хода
 #: (:data:`DONE_CLAIM_UNLESS_BEFORE`), с ними голова части - они сами.
@@ -4784,6 +4814,8 @@ REMEMBER_PERSON_COUNT_AFTER: Tuple[str, ...] = (
     "шестерых", "семерых", "восьмерых", "девятерых", "десятерых", "нескольких", "несколько", "многих", "много", "всех",
     "все", "никого", "пару")
 PERSON_RECORD_TOOLS: Tuple[str, ...] = ("register_speaker", "name_person")
+#: Вид обещания снимка (:data:`DONE_CLAIMS`): снимок этого хода уже ушёл - «отправляю» правда и без тула в команде (``Form.shot``).
+PHOTO_CLAIM = "photo_send"
 DONE_CLAIMS: Mapping[str, MusicPromise] = MappingProxyType({
     ERASED_CLAIM: MusicPromise(
         alone=("удалил", "удалила", "удалили", "удалено", "удалена", "удален", "удалены", "стер", "стерла", "стерли",
@@ -4831,11 +4863,15 @@ DONE_CLAIMS: Mapping[str, MusicPromise] = MappingProxyType({
         unless_before=DONE_CLAIM_UNLESS_BEFORE),
     # отправка снимков (#4505): «Сейчас пришлю снимки…» без тула снимка - то же слово без действия; say_aloud лишь
     # озвучивает обещание и не делает его правдой. Другие отправки (ссылки, сообщения) словами фото/снимка не ловятся.
-    "photo_send": MusicPromise(
-        with_near=("пришлю", "пришлем", "отправлю", "отправим"),
-        near=("сним", "фот", "изображ"),
-        tools=(PHOTO_TOOL, MAP_ITEM_PHOTO_TOOL),
-        unless_before=DONE_CLAIM_UNLESS_BEFORE),
+    # «Секунду, смотрю в камеру и делаю снимок» без тула - то же (сухой стенд 28.12.2026); «пришлю фото, когда придёт» с делом
+    # на потом - правда
+    PHOTO_CLAIM: MusicPromise(
+        alone=("сфотографирую", "сфоткаю", "фотографирую"),
+        with_near=("пришлю", "пришлем", "отправлю", "отправим", "присылаю", "отправляю", "сделаю", "делаю"),
+        near=("снимок", "снимк", "фот", "изображ", "кадр"),
+        tools=(CAMERA_PHOTO_TOOL, PHOTO_TOOL, MAP_ITEM_PHOTO_TOOL, LATER_TOOL),
+        unless_before=DONE_CLAIM_UNLESS_BEFORE,
+        promise=True),
     # громкость (#4480, М14 n511: «Сделал звук глуше и тише.» без единого тула, музыка играла дальше): прошедшее об
     # уровне - тоже утверждение о сделанном; исполняет его тул громкости (оба канала, как у ``MUSIC_PROMISES["volume"]``)
     "volume": MusicPromise(
@@ -5479,6 +5515,7 @@ CHAIN_TOOL_NOUNS: Mapping[str, str] = MappingProxyType({
     MEMORY_SAVE_TOOL: "факт",
     # у поиска дублей лица аргумент - только код лица (CHAIN_LABEL_CODE_SUFFIX)
     "find_similar": "поиск дублей",
+    CAMERA_PHOTO_TOOL: "снимок",
     LATER_TOOL: "дело на потом",
 })
 #: Статус шага вереницы, который не начинался (стоп, срок, несостоявшаяся поездка). Только внутри вереницы: исполнитель
@@ -5502,6 +5539,8 @@ CHAIN_TOO_LONG_HINT = (f"маршрут длиннее {CHAIN_ROUTE_ACTIONS_MAX}
 #: позже). Оценка сроком класса - верхняя граница: одна музыка (10 с) или одна поездка (120 с) иначе считались бы
 #: «долгими». То же - для ``chain_mixed``: «звук и шутка» (``play_sound`` + ``perform``) - законная команда.
 CHAIN_MIN_STEPS = 2
+#: ...и тихие шаги в этом счёте. Снимок в чат - не из них: «съезди в столовую и пришли фото» - сначала доехать, потом снять.
+CHAIN_QUIET_TOOLS: Tuple[str, ...] = tuple(tool for tool in QUIET_WITH_SPEECH_TOOLS if tool != CAMERA_PHOTO_TOOL)
 #: Короткая команда без поездки - до стольких действий (ADR-0165 §4, таблица: «одно-три быстрых действия» - короткая):
 #: они исполняются разом и итог - фраза исхода, как раньше («говори ниже и медленнее», «удали три точки»). Больше или
 #: с поездкой - вереница с фразой плана. Оценка сроками классов без замеров (``CHAIN_EXPECTED_S`` пуст) этого не

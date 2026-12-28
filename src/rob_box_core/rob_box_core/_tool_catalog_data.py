@@ -97,6 +97,53 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
         'skill': ('navigation',)},
     {   'llm_visible': True,
         'operator_visible': False,
+        'read_only': True,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'fast',
+        'event_source': '',
+        'telegram_visible': True,
+        'name': 'camera_photo',
+        'description': 'Снять камерой робота то, что перед ним прямо сейчас, и отправить '
+                       'снимок в Telegram. Звать на «пришли фото», «сфотографируй меня», '
+                       '«сфоткай нас», «покажи комнату», «покажи, что видишь» (вслух - '
+                       'расскажи) и когда пора снять по просьбе на потом. Просят в чате - '
+                       'снимок придёт туда же; вслух - уйдёт хозяину, больше некуда. '
+                       'Снимает и отправляет код, вслух он сам просит улыбнуться и считает '
+                       '«три, два, один»: без вызова снимок не обещай, что на нём - не '
+                       'описывай. Просят и рассказать, что или кто там, - рядом '
+                       'get_perception_context; просят другое («и расскажи анекдот») - '
+                       'ответ в speech той же командой: после снимка слова тебе уже не '
+                       'дадут. Лицо из базы - это person_photo, предмет с карты - '
+                       'map_item_photo.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'camera': {   'type': 'string',
+                                                          'description': 'front - перед '
+                                                                         'роботом (по '
+                                                                         'умолчанию); '
+                                                                         'ceiling - та, '
+                                                                         'что смотрит в '
+                                                                         'потолок: только '
+                                                                         'если просят её '
+                                                                         'или потолок.',
+                                                          'enum': ['front', 'ceiling'],
+                                                          'default': 'front'},
+                                            'people': {   'type': 'boolean',
+                                                          'description': 'true - снимают '
+                                                                         'людей: «меня», '
+                                                                         '«нас», «Машу»; '
+                                                                         'комнату и что '
+                                                                         'вокруг - false.',
+                                                          'default': False}},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {   'params': ['camera', 'people', 'chat'],
+                         'required': [],
+                         'accepts_kwargs': False},
+        'skill': ('core',)},
+    {   'llm_visible': True,
+        'operator_visible': False,
         'read_only': False,
         'destructive': True,
         'idempotent': False,
@@ -969,6 +1016,7 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
         'execution_type': 'fast',
         'event_source': 'inproc:later',
         'name': 'later',
+        'telegram_visible': True,
         'description': 'Дела на потом: таймер, напоминание и любая просьба не на сейчас, а '
                        'на срок или до встречи с человеком: «через пять минут поезжай в '
                        'столовую», «в три часа включи музыку», «каждые десять минут '
@@ -1003,6 +1051,7 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                                                                      'remind; act - самому '
                                                                      'сделать в срок: '
                                                                      'поехать, включить, '
+                                                                     'прислать фото, '
                                                                      'рассказать, '
                                                                      'спросить, '
                                                                      'поздороваться, '
@@ -1091,9 +1140,15 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                                                                           'этаж».'}},
                           'required': ['do'],
                           'additionalProperties': False},
-        'signature': {   'params': ['do', 'when', 'what', 'promise'],
+        'signature': {   'params': [   'do',
+                                       'when',
+                                       'what',
+                                       'promise',
+                                       'chat',
+                                       'known_speaker_name',
+                                       'heard_text'],
                          'required': ['do'],
-                         'accepts_kwargs': False},
+                         'accepts_kwargs': True},
         'skill': ('core',)},
     {   'llm_visible': True,
         'operator_visible': False,
