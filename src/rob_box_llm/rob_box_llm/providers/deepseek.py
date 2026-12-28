@@ -62,6 +62,44 @@ _log = logging.getLogger(__name__)
 NO_THINKING_BODY: Mapping[str, Any] = MappingProxyType({"thinking": {"type": "disabled"}})  # внутри обычный dict
 
 
+@dataclasses.dataclass(frozen=True)
+class DeepSeekHome:
+    """Где отвечает DeepSeek: адрес, быстрая модель, старшая (пусто - её там нет), переменная с ключом и есть ли у ключа
+    свой счёт, который можно спросить заранее."""
+
+    base_url: str
+    model: str
+    writer_model: str
+    key_env: str
+    own_balance: bool
+
+
+#: Настройка (переменная окружения): через кого звать DeepSeek. Пусто - напрямую, на своём счёте.
+VIA_ENV = "DEEPSEEK_VIA"
+#: ``minimax`` - та же DeepSeek V4.1 Flash внутри подписки MiniMax: тратит недельную квоту плана, а не деньги
+#: (platform.minimax.io/docs/token-plan/intro). 28.12.2026 счёт DeepSeek опустел посреди дня, и Шифу велел думать через
+#: MiniMax. Замер с Sound Pi тем же днём, промпт робота в 12,5 тыс. токенов, 16 просьб: ответов 16 из 16, вызов 1,7 с по
+#: медиане; у MiniMax-M3 - 14 из 16 и 1,3 с. Обязательный тул, ``json_object`` и выключенное размышление работают,
+#: старшей модели нет: на ``deepseek-v4-pro`` ответ 400.
+HOMES: Mapping[str, DeepSeekHome] = MappingProxyType({
+    "deepseek": DeepSeekHome("https://api.deepseek.com", "deepseek-flash", "deepseek-v4-pro", "DEEPSEEK_API_KEY", True),
+    "minimax": DeepSeekHome("https://api.minimax.io/v1", "DeepSeek-Flash", "", "MINIMAX_API_KEY", False),
+})
+
+
+def deepseek_home(env: Optional[Mapping[str, str]] = None) -> DeepSeekHome:
+    """Дом DeepSeek по :data:`VIA_ENV`. Опечатка не роняет узлы робота: в журнал - ошибка, дом - прежний."""
+    name = str((os.environ if env is None else env).get(VIA_ENV) or "").strip().lower() or "deepseek"
+    if name not in HOMES:
+        _log.error("%s=%r не знаю (есть %s) - зову DeepSeek напрямую", VIA_ENV, name, ", ".join(sorted(HOMES)))
+        name = "deepseek"
+    return HOMES[name]
+
+
+#: Читается один раз, при импорте: пока процесс жив, дом не меняется.
+HOME = deepseek_home()
+
+
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
@@ -791,14 +829,14 @@ _LAST_SAFE_JSON_TRUNCATED: bool = False
 class DeepSeekProvider(_OpenAICompatibleProvider):
     """DeepSeek Chat (OpenAI-compatible).
 
-    Default base URL: ``https://api.deepseek.com``.
-    Default model:    ``deepseek-flash`` - постоянное имя DeepSeek для их текущей Flash (с 14.12.2026 -
+    Адрес и модель - из :data:`HOME`: напрямую у DeepSeek или через MiniMax (:data:`VIA_ENV`).
+    У самого DeepSeek модель - ``deepseek-flash``, постоянное имя DeepSeek для их текущей Flash (с 14.12.2026 -
     DeepSeek-V4.1-Flash-1214). Прежнее ``deepseek-v4-flash`` DeepSeek принимает лишь временно, переадресуя на неё же
     (api-docs.deepseek.com, «Models & Pricing»; rob_box_project, вопрос владельца 16.12.2026).
     """
 
-    DEFAULT_BASE_URL = "https://api.deepseek.com"
-    DEFAULT_MODEL = "deepseek-flash"
+    DEFAULT_BASE_URL = HOME.base_url
+    DEFAULT_MODEL = HOME.model
 
     #: Диалог Flash не рассуждает ни в одном запросе (почему - у :data:`NO_THINKING_BODY`).
     _ALWAYS_BODY = NO_THINKING_BODY
@@ -831,3 +869,10 @@ class DeepSeekProvider(_OpenAICompatibleProvider):
             timeout=timeout,
             client=client,
         )
+
+    def _post_process_response(self, resp: Any) -> Any:
+        """Отказ (квота, ключ) MiniMax кладёт в тело ответа с кодом 200; у самого DeepSeek такого конверта нет."""
+        from rob_box_llm.providers.minimax import raise_for_base_resp  # noqa: PLC0415 - minimax берёт базу отсюда
+
+        raise_for_base_resp(resp)
+        return resp

@@ -218,8 +218,8 @@ def _default_balance_checkers(
     """
     if spec.health_balance_checkers:
         return dict(spec.health_balance_checkers)
-    if "deepseek" not in spec.provider_chain:
-        return {}
+    if "deepseek" not in spec.provider_chain or not LLM_PROVIDER_REGISTRY["deepseek"]["has_balance_api"]:
+        return {}  # DeepSeek через MiniMax (``DEEPSEEK_VIA``) - по подписке: счёта, который можно спросить, нет
     async def _deepseek_probe() -> Any:  # pragma: no cover — network probe
         return await check_deepseek_balance(
             DEEPSEEK_DEFAULT_BASE_URL,
