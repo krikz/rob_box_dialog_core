@@ -5094,7 +5094,7 @@ async def answer_tool(engine: "TurnEngine", turn: _Turn, reply: tool_ask.Reply, 
     if tool_ask.asked_other(asked, snap):
         results = [_by_code(turn.turn_id, 0, call, snap, "rejected", kn.SPEAKER_CHANGED_REASON)]
     else:
-        results = await engine._execute(turn, (call,), snap)
+        results = await engine._execute(turn, (call,), tool_ask.by_the_asked(asked, snap))
     if engine._stale(turn, "results"):
         return
     forget_the_talk(engine, turn, results)
