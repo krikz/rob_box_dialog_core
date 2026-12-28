@@ -28,7 +28,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.command import Command, bare_answer
 from rob_box_dialog.session import SessionSnapshot
-from rob_box_dialog import later_events, later_meet, phrases, waypoint_names
+from rob_box_dialog import later_events, later_meet, later_pass, phrases, waypoint_names
 from rob_box_dialog.when import puts_off
 from rob_box_dialog.words import (asks_robot_to_act, has_form, has_speech_manner, has_word, introduces_self,
                                   name_tokens, names_where_to, silence_noun_asked, without_forms)
@@ -460,6 +460,7 @@ def _by_rule(text: str) -> set:
         (kn.LATER_GROUP, puts_off),  # «через пять минут поезжай», «в три часа включи», «завтра съезди» (ADR-0182)
         (kn.LATER_GROUP, later_events.waits),  # «когда придёт Маша, передай ей», «расскажи анекдот, когда закончится песня»
         (kn.LATER_GROUP, later_meet.sleeps),  # «когда Маша уснёт» - не умеет, и скажет об этом сам тул
+        (kn.LATER_GROUP, later_pass.whom),  # «передай Маше, что ужин готов» - при встрече
         (kn.SELF_INTRO_GROUP, introduces_self),  # «здравствуй, я Саша»
         (kn.FACE_ASK_GROUP, face_asked),  # «покажи победу»: «покажи» без «победы» лицо не просит
         (kn.VOICE_STEP_GROUP, has_speech_manner),  # «хватит тянуть резину» - про темп речи
@@ -543,9 +544,12 @@ def _motion_opened(text: str, moving: bool) -> Tuple[bool, Tuple[str, ...], Tupl
     на …» (группа лиц чата) и «найди трек» (музыка) - не поиск человека: поиск впереди вытеснял из среза последний тул
     группы (``TOOLS_VISIBLE_MAX``; склейку лиц ``merge_people`` у чата, тесты каталога робота 17.12.2026). Просьба
     доложить или передать (:func:`report_named`) ставит поиск перед группами всегда: с глаголом движения и словами
-    наблюдения («съезди в санузел — там курят, доложи Петру Сергеевичу») срез полон, и после групп поиск не влез бы."""
+    наблюдения («съезди в санузел — там курят, доложи Петру Сергеевичу») срез полон, и после групп поиск не влез бы.
+    «Передай Маше, что ужин готов» без слов о поездке - дело до встречи (``later_pass``, ADR-0182): с поиском в срезе
+    модель бралась ехать искать (сухой стенд 28.12.2026)."""
     drive = _drive(text, moving)
-    head = _driven(drive, follow_named(text), group_named(text)) + ((kn.FIND_TOOL,) if report_named(text) else ())
+    reports = report_named(text) and (drive or not later_pass.whom(text))
+    head = _driven(drive, follow_named(text), group_named(text)) + ((kn.FIND_TOOL,) if reports else ())
     find = (kn.FIND_TOOL,) if find_named(text) and kn.FIND_TOOL not in head else ()
     if find and _named(text, "stems"):
         return drive, head, find

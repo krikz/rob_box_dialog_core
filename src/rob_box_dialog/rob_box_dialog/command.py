@@ -39,6 +39,7 @@ from rob_box_dialog import waypoint_names
 from rob_box_dialog.cast import Role
 from rob_box_dialog.expression import shows
 from rob_box_dialog.face_scene import FIELDS as FACE_FIELDS, FaceScene, problem as face_problem
+from rob_box_dialog.later_events import of_now
 from rob_box_dialog.place_words import says_it_goes
 from rob_box_dialog.trip_confirm import asks_to_go
 from rob_box_dialog.words import (approach_promised, done_claims, going_claims, has_form, music_promises,
@@ -306,6 +307,9 @@ class Form:
     #: Снимок в этом ходе уже ушёл (``turn.answer_form``): «Отправляю фото. Передо мной один человек» по данным взгляда - правда. Не в
     #: ``FORM_FIELDS``.
     shot: bool = False
+    #: Что-то отложено на потом (``later_plans.known``, ADR-0182): слова об этом - не обещание сделать сейчас (:func:`_of_now`). Не в
+    #: ``FORM_FIELDS``.
+    planned: bool = False
     #: Имена и клички знакомых лиц (порт хода ``people``: тема ``/perception/people/names``, rob_box_project#6159):
     #: поиск или подъезд по имени не из них - нарушение ``VIOLATION_UNKNOWN_PERSON`` (:func:`_check_people`). ``None`` -
     #: имён не знаем: не сверяются. Не в ``FORM_FIELDS``.
@@ -900,8 +904,8 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
         lambda: _check_waypoints(cmd, form),
         lambda: _check_people(cmd, form),
         lambda: _check_speech_with_actions(cmd, agent),
-        lambda: _check_promises(cmd, agent, form),
-        lambda: _check_done_claim(cmd, agent, busy, form),
+        lambda: _check_promises(_of_now(cmd, form), agent, form),
+        lambda: _check_done_claim(_of_now(cmd, form), agent, busy, form),
         lambda: _check_stop_approach(cmd, agent, form),
         lambda: _check_trip_question(cmd, form),
         lambda: _check_places_due(cmd, form),
@@ -1428,6 +1432,11 @@ def _speech_is_dropped(cmd: Command, agent: str) -> bool:
     Одна поездка - тоже: речь рядом с ней звучит до поездки как её план (:func:`plans_trip`)."""
     return bool(cmd.speech and loud_actions(cmd) and cmd.perform is None and agent != kn.TEXT_CHANNEL_AGENT
                 and not action_chain.runs_as_chain(cmd.actions) and not plans_trip(cmd))
+
+
+def _of_now(cmd: Command, form: Form) -> Command:
+    """Команда без слов о том, что отложено (``later_events.of_now``), пока такое дело есть (``Form.planned``)."""
+    return replace(cmd, speech=of_now(cmd.speech) or None) if form.planned and cmd.speech else cmd
 
 
 def _check_promises(cmd: Command, agent: str, form: Form) -> None:

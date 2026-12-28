@@ -10,13 +10,13 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import later, later_plans, pickup_parties, tools_view
 from rob_box_dialog.address import ASK_REPLY, SOURCE_TELEGRAM, VOICE, Addressed
 from rob_box_dialog.chats import ChatPorts
-from rob_box_dialog.command import parse
+from rob_box_dialog.command import Command, Form, parse, validate
 from rob_box_dialog.later import Due, due_turn
 from rob_box_dialog.later_wait import Seen
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.respond import ActionResult
-from rob_box_dialog.session import Session, SpeakerRef
-from rob_box_dialog.turn import Answer, name_answered, settle
+from rob_box_dialog.session import MusicStateRef, Session, SpeakerRef
+from rob_box_dialog.turn import Answer, name_answered, settle, tier1_of
 from stop_stand import Ports, Road, engine_for, trip, words  # noqa: E402 — стенд рядом
 
 TRIP = Due("act", "поезжай в столовую", asked_at="19:40")
@@ -551,3 +551,83 @@ def test_no_time_in_the_words_no_retry(text):
     run(ports, Addressed(text, VOICE), session=robot())
     assert len(ports.asked) == 1
 
+
+# -- музыка уже играет ------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def music_on():
+    """Робот, у которого играет музыка."""
+    session = robot()
+    session.set_music(MusicStateRef(state="playing"))
+    return session
+
+
+OFF_LATER = put(do="act", when="когда все уйдут", what="выключи музыку", promise="выключу музыку")
+
+
+@pytest.mark.parametrize("text", [
+    "Робот, когда все уйдут, выключи музыку", "робот когда все уйдут выключи музыку", "Робот, выключи музыку, когда придёт Маша",
+    "Робот, через час выключи музыку", "Робот, выключи музыку, через час", "Робот, через час выключи музыку и включи свет",
+])
+def test_the_music_is_not_stopped_before_its_time(music_on, text):
+    """Код выключал музыку на первых же словах «выключи музыку»: робот замолчал сразу, а ждать стало нечего (№38, 28.12.2026)."""
+    ports = Planner([does(OFF_LATER)])
+    run(ports, Addressed(text, VOICE), session=music_on)
+    assert len(ports.asked) == 1 and [row for row in ports.log if row[0] not in ("ask", "say")] == [("later", "act")]
+
+
+@pytest.mark.parametrize("text, rest", [
+    ("Робот, выключи музыку", ""), ("Робот, выключи музыку, на сегодня хватит", ""), ("робот если не сложно выключи музыку", ""),
+    ("Робот, выключи музыку и через час включи снова", "через час включи снова"),
+    ("Робот, выключи музыку, а когда придёт Маша, скажи ей привет", "когда придёт Маша, скажи ей привет"),
+])
+def test_the_music_is_stopped_now(music_on, text, rest):
+    command, _used = tier1_of(text, "", music_on.snapshot)
+    assert command is not None and command.kind in (kn.MUSIC_OFF_KIND, "stop_all") and command.rest == rest
+
+
+def test_a_product_without_the_tool_stops_it_at_once():
+    """Колонка ждать не умеет - пусть хоть замолчит."""
+    session = Session("personality", owners=())
+    session.set_music(MusicStateRef(state="playing"))
+    assert tier1_of("когда все уйдут выключи музыку", "", session.snapshot)[0].kind == kn.MUSIC_OFF_KIND
+
+
+# -- что запланировано ------------------------------------------------------------------------------------------------
+
+
+CAT = {"do": "act", "when": "когда увидишь кошку", "what": "пришли фото", "promise": "пришлю фото"}
+
+
+@pytest.mark.parametrize("text", ["Робот, что у тебя запланировано?", "робот что он тебя запланировано", "Робот, чего ты ждёшь?", "Робот, какие у тебя планы?"])
+def test_the_list_is_told_by_the_code(text):
+    """Модель отвечала из разговора и назвала слово, которое уже забыла по просьбе (№38, 28.12.2026)."""
+    ports = Planner([], CAT)
+    run(ports, Addressed(text, VOICE), session=robot())
+    assert ports.asked == [] and said(ports) == ["Когда увижу кошку, пришлю фото."]
+
+
+def test_nothing_is_planned():
+    ports = Planner([words("Захватить мир. Шучу.")])
+    run(ports, Addressed("Робот, что у тебя запланировано?", VOICE), Addressed("Робот, какие у тебя планы?", VOICE), session=robot())
+    assert said(ports) == ["На потом ничего не запланировано.", "Захватить мир. Шучу."] and len(ports.asked) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Робот, запланируй поездку на завтра", "Робот, отмени всё, что запланировано", "Робот, что ты делаешь?", "Робот, какой план у этого здания?",
+    "Робот, через час скажи, что у нас запланировано",
+])
+def test_not_a_question_about_plans(text):
+    assert not later_plans.asked(text, True)
+
+
+@pytest.mark.parametrize("speech, planned, valid", [
+    ("Помню: когда увижу кошку, пришлю фото.", True, True), ("Жду слова «вечеринка» - когда скажешь, включу весёлую музыку.", True, True),
+    ("В семь утра включу музыку.", True, True), ("Когда увижу кошку, пришлю фото.", False, False),
+    ("Когда увижу кошку, пришлю фото. А сейчас включу музыку.", True, False), ("Хорошо, пришлю фото.", True, False),
+])
+def test_words_about_the_plan_are_not_a_promise_for_now(speech, planned, valid):
+    """«Когда увижу кошку - пришлю фото» отбили дважды как обещание без тула, и робот сказал «Этого я не сделал» (№38, 28.12.2026)."""
+    verdict = validate(parse({"speech": speech}), ["later"], form=Form(planned=planned))
+    assert isinstance(verdict, Command) is valid

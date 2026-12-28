@@ -40,6 +40,12 @@ _FATHER = re.compile(r"(?P<root>\w{2,}?)(?:(?:ов|ев)?ич|ыч)(?:а|у|ем
 _FATHER_OF_HER = re.compile(r"(?P<root>\w{2,}?)(?:овн|евн|иничн|ичн)(?:а|ы|е|у|ой|ою)")
 #: Отчества, что в речи теряют половину: «Саныч» - «Александрович», «Палыч» - «Павлович».
 _WORN: Mapping[str, str] = {"сан": "александр", "пал": "павл", "михал": "михайл", "ван": "иван"}
+#: Кому - кого, по последней букве имени: «Маше» - «Машу», «Игорю» - «Игоря»; остальные - на согласную.
+_WHOM: Mapping[str, Tuple[str, str]] = {"а": ("е", "у"), "я": ("е", "ю"), "й": ("ю", "я"), "ь": ("ю", "я")}
+_WHOM_CONSONANT = ("у", "а")
+#: ...и слово не из словаря имён: «начальнику», «маме», «Седому усачу». «Шифу» и «Марио» не склоняются.
+_WHOM_ENDS = (("ому", "ого"), ("ему", "его"), ("ии", "ию"), ("у", "а"), ("ю", "я"), ("е", "у"))
+_WHOM_ODD: Mapping[str, str] = {"шифу": "Шифу", "тете": "тётю", "дяде": "дядю", "бабуле": "бабулю", "дедуле": "дедулю", "матери": "мать", "дочери": "дочь"}
 #: Как зовут не имя, а человека при нём: «тётя Оля», «товарищ Шифу».
 _TITLES = frozenset("тетя тетю тети тете дядя дядю дяди дяде товарищ товарища товарищу господин госпожа баба бабушка дед дедушка".split())
 
@@ -53,6 +59,36 @@ def same_person(said: str, name: str) -> bool:
 def known_person(said: str, names: Iterable[str]) -> bool:
     """Есть ли такой среди знакомых."""
     return any(same_person(said, name) for name in names)
+
+
+def is_name(word: str) -> bool:
+    """Имя или отчество в любом падеже."""
+    said = word.lower().replace("ё", "е")
+    return said in _forms() or bool(_father(said))
+
+
+def seen(whom: str) -> str:
+    """Кому - кого: «маше» - «Машу», «дяде марио» - «дядю Марио», «Петру Сергеевичу» - «Петра Сергеевича»."""
+    words, titled = [], False
+    for word in whom.split():
+        him = _seen(word)
+        words.append(him.capitalize() if titled else him)
+        titled = word.lower().replace("ё", "е") in _TITLES
+    return " ".join(words)
+
+
+def _seen(word: str) -> str:
+    said = word.lower().replace("ё", "е")
+    if said in _WHOM_ODD:
+        return _WHOM_ODD[said]
+    for name in sorted(_forms().get(said, ())):
+        to_whom, him = _WHOM.get(name[-1], _WHOM_CONSONANT)
+        stem = _FLEETING.get(name, name[:-1] if name[-1] in _WHOM else name)
+        if said == stem + ("и" if name.endswith("ия") else to_whom):
+            return (stem + him).capitalize()
+    end, him = next(((end, him) for end, him in _WHOM_ENDS if said.endswith(end) and len(said) > len(end) + 1), ("", ""))
+    changed = word[:len(word) - len(end)] + him
+    return changed.capitalize() if _father(said) else changed
 
 
 def _words(name: str) -> List[str]:
@@ -71,7 +107,7 @@ def _same(one: str, other: str) -> bool:
     if father or his:
         return father == his
     names, others = _names(one), _names(other)
-    return not names.isdisjoint(others) if names and others else same_word(one, other)
+    return not names.isdisjoint(others) if names or others else same_word(one, other)  # «Марио» - не «Мария», хотя и похож
 
 
 def _father(word: str) -> str:
@@ -104,4 +140,4 @@ def _forms() -> Dict[str, Set[str]]:
     return forms
 
 
-__all__ = ["known_person", "same_person"]
+__all__ = ["is_name", "known_person", "same_person", "seen"]
