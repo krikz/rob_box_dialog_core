@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_events, later_pass, later_spoken, phrases
+from rob_box_dialog import later_events, later_manner, later_pass, later_spoken, phrases
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.waypoint_names import same_word, tokens
 from rob_box_dialog.when import by_name, names_moment, names_new_year, names_time, only_moment
@@ -33,7 +33,7 @@ def known(ports: Any) -> Tuple[Any, ...]:
 
 def titles(ports: Any) -> List[str]:
     """Раздел снимка: что впереди и что уже сделано при встрече - «ты передал Маше?»."""
-    return [deed.title for deed in _listed(ports)]
+    return [deed.title for deed in _listed(ports) if not getattr(deed, "manner", "")]  # чужая манера не подсказка этой реплике
 
 
 def _listed(ports: Any) -> Tuple[Any, ...]:
@@ -63,6 +63,8 @@ def about(ports: Any, rest: str) -> bool:
     said, deeds = [word for word in tokens(rest) if len(word) > 3], known(ports)
     if not said or not deeds:
         return False
+    if any(later_manner.mentioned(rest, getattr(deed, "manner", "")) for deed in deeds):  # «хватит говорить по-китайски»
+        return True
     if said[0].endswith(_INFINITIVE) and any(deed.again for deed in deeds):
         return True
     planned = [tokens(f"{deed.title} {deed.text}") for deed in deeds]

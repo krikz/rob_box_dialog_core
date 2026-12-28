@@ -119,7 +119,7 @@ from rob_box_dialog import theme_switch
 from rob_box_dialog import phrases
 from rob_box_dialog import tool_ask
 from rob_box_dialog import track_ref
-from rob_box_dialog import later, later_pass, later_plans, look_ask, search_offer, trip_ask, way_back
+from rob_box_dialog import later, later_manner, later_pass, later_plans, look_ask, search_offer, trip_ask, way_back
 from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import ASK_REPLY, GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
@@ -375,6 +375,7 @@ class _Turn:
     background_summary: Mapping[str, Any] = field(default_factory=dict)  # сводка голосов фона кодом (#4212)
     said: List[str] = field(default_factory=list)
     queried: Tuple[ActionResult, ...] = ()  # исходы выполненного в этом ходе query (для страховки от молчания)
+    phrase_faces: Tuple[str, ...] = ()  # имена или #id только за время этой голосовой реплики
     first_look: Optional[str] = None  # данные взгляда до первого вопроса модели; ей можно вернуть их один раз
     replacing: bool = False  # ход заказал новую музыку, пока играла прежняя (#4313): фразы ожидания - по этому факту
     waiting: str = "llm"  # чего ждёт ход: ответа LLM или события владельца (класс действия) — фразы В31
@@ -1368,7 +1369,9 @@ def words_for_another(turn: "_Turn", snap: SessionSnapshot) -> Optional[Command]
     снова не откладывает."""
     if turn.source == kn.LATER_SOURCE or turn.met or kn.LATER_TOOL not in own_tools(snap):
         return None
-    args = later_pass.order(strip_wake_word(asked_by_person(turn), turn.wake_words))
+    words = strip_wake_word(asked_by_person(turn), turn.wake_words)
+    rule = later_manner.request(words)
+    args = rule.arguments() if rule else later_pass.order(words)
     return Command(actions=(ToolCall(kn.LATER_TOOL, args),)) if args else None
 
 
@@ -5437,7 +5440,7 @@ class TurnEngine:
                      heard=picked_heard(addressed), recent=recent_section(addressed),
                      background=background_section(addressed), background_summary=addressed.background_summary,
                      command=addressed.command, speaker=speaker, pickup_view=view, wake_words=snap.wake_words,
-                     utterance_id=addressed.utterance_id, forward_meter=addressed.forward_meter,
+                     utterance_id=addressed.utterance_id, forward_meter=addressed.forward_meter, phrase_faces=addressed.phrase_faces,
                      hypotheses_alternatives=addressed.hypotheses.alternatives,
                      greeted=greeted_name(snap, addressed.source), later=addressed.later, met=addressed.met,
                      planned=bool(later_plans.known(self._ports)), forgotten=later_plans.forgets(self._ports, addressed.text))
@@ -5705,6 +5708,7 @@ class TurnEngine:
         messages: List[Any] = [{"role": "system", "content": self._system}] if self._system else []
         messages += [{"role": e.role, "content": e.for_llm()} for e in history]
         words = f"{user_text(turn, self._voices())}{places_note(self, turn)}{route_note(self, turn)}{confirm_note(self, turn)}"
+        words += later_manner.note(self._ports, turn_speaker(snap, turn), turn.phrase_faces, turn.source)
         messages.append({"role": "user", "content": f"{context}\n\n{words}"})
         return messages
 

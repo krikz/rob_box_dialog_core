@@ -60,7 +60,9 @@ def promise_to_wait(deed: Deed, waited: str, known: bool) -> str:
         return f"{told}{name} {phrases.text('later.word.enough')}"
     if deed.meet in (later_events.UNPLUGGED, later_events.LEFT):
         told = f"{told} {phrases.text('later.happened.slowly' if deed.meet == later_events.UNPLUGGED else 'later.happened.alone')}"
-    if deed.each:
+    if deed.manner:
+        told = f"{told} {phrases.text('later.manner.kept')}"
+    elif deed.each:
         told = f"{told} {phrases.text('later.met.enough')}"
     if known:
         return told

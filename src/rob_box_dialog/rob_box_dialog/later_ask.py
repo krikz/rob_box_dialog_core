@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from rob_box_dialog import later_events, later_meet, later_pass, later_spoken
+from rob_box_dialog import later_events, later_manner, later_meet, later_pass, later_spoken
 from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed
 from rob_box_dialog.later_meet import Meeting
 from rob_box_dialog.waypoint_names import same_word, tokens
@@ -64,12 +64,18 @@ class Order(NamedTuple):
     since: Optional[datetime] = None
     mine: bool = False
     own: str = ""
+    manner: str = ""
 
 
 def order_of(args: Mapping[str, Any], now: datetime, heard: str = "") -> Tuple[Optional[Order], str]:
     """Вызов тула - просьба или причина, почему её не понять (ключ ``later.refused.*``). ``heard`` - слова человека: что
     отменить, решают они."""
     do, said, text = str(args.get("do") or ""), str(args.get("when") or "").strip(" ."), _clean(args.get("what"))
+    rule = later_manner.from_call(heard, args)
+    if rule is not None:
+        said = later_meet.meeting(rule.when)
+        meeting = Meeting(rule.whom, said.said if said else rule.when, again=True)
+        return Order(do, text=f"говори {rule.mode}", promise=f"буду отвечать {rule.mode}", meet=meeting, manner=rule.mode), ""
     if do == LIST:
         return Order(LIST), ""
     if do == CANCEL:
@@ -272,8 +278,15 @@ def _shift(said: str, heard: str) -> int:
 
 
 def meant(deeds: Sequence[Tuple[Deed, datetime]], order: Order) -> List[Deed]:
-    """О каких делах речь: вид, час и слова; ``datetime`` - срок дела. Модель пересказывает просьбу («объезд столовой и холла», а
-    просили «объезжай столовую и холл») - то дело, где её слов больше; ни одного - такого дела нет."""
+    """О каких делах речь; ``datetime`` - срок дела. О манере - с тем же человеком та же манера, иначе - вид, час и слова."""
+    if order.manner and order.meet:
+        return _with_manner([deed for deed, _ in deeds], order.manner, order.meet.who)
+    return _by_words(deeds, order)
+
+
+def _by_words(deeds: Sequence[Tuple[Deed, datetime]], order: Order) -> List[Deed]:
+    """Вид, час и слова. Модель пересказывает просьбу («объезд столовой и холла», а просили «объезжай столовую и холл») - то дело, где
+    её слов больше; ни одного - такого дела нет."""
     kinds, words = _told_apart(order.text)
     hour = order.when.at if order.when and order.do == CANCEL else None
     fit = [deed for deed, at in deeds if _is_kind(deed, kinds) and (not hour or not deed.meet and _same_hour(at, hour))]
@@ -281,6 +294,11 @@ def meant(deeds: Sequence[Tuple[Deed, datetime]], order: Order) -> List[Deed]:
     if most or not words:
         return [deed for deed in fit if _said(deed, words) == most]
     return _the_repeat(fit) if order.enough else []
+
+
+def _with_manner(deeds: Sequence[Deed], mode: str, who: str) -> List[Deed]:
+    """«Хватит говорить с Денчиком на китайском» - манера с ним (``later_manner``)."""
+    return [deed for deed in deeds if deed.manner == mode and later_meet.is_him(deed.meet, (who,))]
 
 
 def _the_repeat(deeds: Sequence[Deed]) -> List[Deed]:

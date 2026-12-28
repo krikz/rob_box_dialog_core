@@ -29,7 +29,7 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Seq
 
 from rob_box_core.stt_hypotheses import NO_HYPOTHESES
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_events, later_meet, later_spoken, later_wait, later_words, phrases
+from rob_box_dialog import later_events, later_manner, later_meet, later_spoken, later_wait, later_words, phrases
 from rob_box_dialog.address import SOURCE_TELEGRAM, VOICE, Addressed
 from rob_box_dialog.command import ToolCall
 from rob_box_dialog.later_ask import CANCEL, EVERY_MIN_S, LIST, MOVE, Order, hour_on, meant, order_of
@@ -95,6 +95,8 @@ class Planned(NamedTuple):
     again: str = ""
     text: str = ""
     done: bool = False
+    meet: str = ""
+    manner: str = ""
 
 
 def seen(deeds: Sequence[Deed], clock: LocalClock, chat: str = "", done: bool = False) -> List[Deed]:
@@ -115,7 +117,8 @@ def titled(deed: Deed, clock: LocalClock, left: bool = False) -> str:
 def planned(deeds: Sequence[Deed], clock: LocalClock, chat: str = "") -> Tuple[Planned, ...]:
     """Список глазами собеседника - ходу (``turn.known_plans``); следом - что робот уже сделал при встрече."""
     now = clock.now()
-    ahead = [Planned(titled(deed, clock, left=True), later_words.again(deed, clock.local(clock.due(deed)), now), deed.text)
+    ahead = [Planned(titled(deed, clock, left=True), later_words.again(deed, clock.local(clock.due(deed)), now), deed.text,
+                     meet=deed.meet if deed.manner else "", manner=deed.manner)
              for deed in seen(deeds, clock, chat)]
     return (*ahead, *(Planned(titled(deed, clock), text=deed.text, done=True) for deed in seen(deeds, clock, chat, done=True)))
 
@@ -289,7 +292,7 @@ class Later:
             self._follow()
             changed = [due for one in later_wait.changes(self._own, self.items) for due in self.met(one)]
             now = self._time.second()
-            ripe = [deed for deed in self.items if self._time.due(deed) <= now and not self._sleeps(deed, now)]
+            ripe = [deed for deed in self.items if not deed.manner and self._time.due(deed) <= now and not self._sleeps(deed, now)]
             return (*changed, *self._ripe(ripe, now)) if ripe else tuple(changed)
 
     def _ripe(self, deeds: Sequence[Deed], now: float) -> List[Due]:
@@ -393,6 +396,9 @@ def _answered(items: Sequence[Deed], person: later_wait.Seen, clock: LocalClock,
 
 def _at_meeting(deed: Deed, name: str, clock: LocalClock, held: bool) -> Tuple[Due, ...]:
     """Дождался: просьбу исполняет модель, слова говорит код. Просили из чата - туда уходит и отчёт."""
+    if deed.manner:
+        said = later_manner.greeting(deed.manner, name)  # здоровается код: сохранённые слова не исполняются как просьба
+        return (Due(REMIND, "", say=said),) if said else ()
     asked, event = later_wait.asked_words(clock.local(deed.asked), clock.now()), later_events.is_event(deed.meet)
     here = later_events.happened(deed.meet, deed.said) if event else later_words.here(name)
     due = Due(deed.kind, deed.text, chat=deed.chat, asked_at=asked, met=name or later_meet.ANYONE, by=deed.who, here=here)
@@ -449,7 +455,7 @@ def _deed(order: Order, clock: LocalClock, chat: str, who: str) -> Deed:
     when, now = order.when, clock.second()
     if order.meet is not None:
         text = order.own if order.own and not later_meet.names_him(order.text, who) else order.text  # «Саша задержится» - понятно и так
-        deed = Deed(order.do, text, order.promise, chat=chat, who=who, asked=now, mine=order.mine)
+        deed = Deed(order.do, text, order.promise, chat=chat, who=who, asked=now, mine=order.mine, manner=order.manner)
         return later_wait.waiting(deed, order.meet, clock.second_of(order.since) if order.since else None, now)
     assert when is not None
     wait = when.every or when.after
@@ -517,6 +523,8 @@ def _next(deed: Deed, now: float, clock: LocalClock) -> Optional[Deed]:
 def _same_deed(old: Deed, new: Deed) -> bool:
     """Просят то же и на то же время: «завтра в семь» дважды - один будильник; «когда придёт Маша» дважды - одно дело. У условного слова
     просьба одна, последняя: «вечеринка» значит то, что сказали о ней теперь."""
+    if new.manner or old.manner:
+        return _same_manner(old, new)
     if later_spoken.same(old.meet, new.meet):
         return not old.done and (old.kind == new.kind == ACT or old.chat == new.chat)
     if old.done or old.meet or new.meet:
@@ -524,6 +532,11 @@ def _same_deed(old: Deed, new: Deed) -> bool:
     if (old.kind, old.text, old.chat, old.every, old.days) != (new.kind, new.text, new.chat, new.every, new.days):
         return False
     return old.at == new.at and bool(new.at or new.every)
+
+
+def _same_manner(old: Deed, new: Deed) -> bool:
+    """Манера с одним человеком одна, последняя: «на английском» вместо «на китайском»."""
+    return bool(new.manner and old.manner) and later_meet.is_him(old.meet, (new.meet,))
 
 
 def _refusal(reason: str, **slots: Any) -> Reply:

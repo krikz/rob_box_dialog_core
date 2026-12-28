@@ -11,6 +11,7 @@ import json
 from datetime import datetime
 from typing import Any, List, NamedTuple, Optional, Sequence, Tuple
 
+from rob_box_dialog import later_manner
 from rob_box_dialog.later_deed import ACT, REMIND, Deed
 from rob_box_dialog.later_events import FREE, LEFT, LEFT_S, UNPLUGGED, OwnState, is_event, is_thing
 from rob_box_dialog.later_meet import ANYONE, TELLS, Meeting, is_him
@@ -58,6 +59,8 @@ def seen_of(line: Any) -> Optional[Seen]:
 def waiting(deed: Deed, met: Meeting, since: Optional[float], now: float) -> Deed:
     """Дело - до встречи ``met``: ``since`` - не раньше этой секунды («завтра, когда придёт Степаныч»)."""
     who = deed.who if met.me else met.who
+    if deed.manner:
+        return deed._replace(meet=who, said=met.said, each=True, since=since or 0.0, until=now + later_manner.COMPAT_WINDOW_S)
     lasts = KEPT_S if is_spoken(who) else WAIT_S
     return deed._replace(meet=who, said=met.said, since=since or 0.0, until=max(now, since or 0.0) + lasts, each=met.again,
                          gap=_gap(met, who, deed.who))
@@ -77,6 +80,8 @@ def is_time(deed: Deed, seen: Seen, now: float) -> bool:
     """Тот ли это, кого ждали, и пришёл ли он: «когда я вернусь» - не раньше, чем уйдёт."""
     if not deed.meet or deed.done or now < deed.since or not _is_who(deed, seen):
         return False
+    if deed.manner and deed.last:
+        return seen.away >= later_manner.REARM_S and now - seen.here > deed.last and now - deed.last >= later_manner.REARM_S
     if deed.meet == LEFT:  # ``here`` - сколько никого нет; в чате просят, когда рядом уже пусто, - срок всё равно с просьбы
         return min(seen.here, now - deed.asked) >= LEFT_S and now - seen.here > deed.last
     return not deed.gap or seen.away >= deed.gap and now - seen.here >= max(deed.asked, deed.last)
@@ -111,7 +116,7 @@ def after(deed: Deed, seen: Seen, now: float) -> Deed:
 def asked_of(deeds: Sequence[Deed], seen: Seen, now: float) -> Optional[Deed]:
     """О каком деле ответ: последнее, что робот сделал при этом человеке, - и только что."""
     who = seen.name or ANYONE
-    done = [deed for deed in deeds if deed.kind == ACT and deed.met == who and now - (deed.done or deed.last) < ANSWER_S]
+    done = [deed for deed in deeds if deed.kind == ACT and not deed.manner and deed.met == who and now - (deed.done or deed.last) < ANSWER_S]
     return max(done, key=lambda deed: deed.done or deed.last, default=None)
 
 

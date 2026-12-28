@@ -133,6 +133,8 @@ class Addressed:
     later: str = ""
     #: С кем дело до встречи (``later.Due.met``): «когда встретишь Степаныча, спроси, где ключи» - ход говорит с ним.
     met: str = ""
+    #: Кто был в кадре, пока звучала фраза микрофона (``Heard.faces``): ``later_manner.note`` судит по нему, если голос не узнан.
+    phrase_faces: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -258,6 +260,7 @@ def _of_phrase(decision: Decision, heard: Heard, wake_words: Sequence[str]) -> D
         return replace(
             decision,
             utterance_id=heard.utterance_id,
+            phrase_faces=tuple(sorted(heard.faces)) if heard.source == SOURCE_RESPEAKER else (),
             hypotheses=heard.hypotheses,
             forward_meter=(
                 decision.source == VOICE
