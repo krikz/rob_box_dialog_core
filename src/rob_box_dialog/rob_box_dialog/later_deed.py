@@ -49,6 +49,7 @@ class Deed(NamedTuple):
     done: float = 0.0
     met: str = ""
     answer: str = ""
+    manner: str = ""  # только ключ из later_manner.GREETINGS, не текст поручения
 
 
 class LocalClock:
