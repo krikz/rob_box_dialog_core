@@ -12,10 +12,11 @@ from rob_box_dialog.address import ASK_REPLY, SOURCE_TELEGRAM, VOICE, Addressed
 from rob_box_dialog.chats import ChatPorts
 from rob_box_dialog.command import parse
 from rob_box_dialog.later import Due, due_turn
+from rob_box_dialog.later_wait import Seen
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session, SpeakerRef
-from rob_box_dialog.turn import Answer, settle
+from rob_box_dialog.turn import Answer, name_answered, settle
 from stop_stand import Ports, Road, engine_for, trip, words  # noqa: E402 — стенд рядом
 
 TRIP = Due("act", "поезжай в столовую", asked_at="19:40")
@@ -326,6 +327,117 @@ def test_the_hour_is_asked_and_answered_without_the_name():
 
     assert asyncio.run(main()) is not None, "окно ответа без имени"
     assert said(ports)[-1] == "Завтра в десять утра съезжу в столовую." and kn.LATER_TOOL in ports.asked[-1][1]
+
+
+DINNER = {"do": "remind", "when": "когда придёт Маша", "what": "ужин в холодильнике"}
+
+
+def test_a_promise_to_wait_for_a_person_needs_the_tool():
+    """«Расскажи Маше анекдот, когда она придёт» - «Договорились, как только увижу Машу, расскажу», и ничего (12 из 12)."""
+    ports = Planner([words("Хорошо, передам."), does(put(**DINNER))])
+    run(ports, Addressed("Робот, когда придёт Маша, передай ей, что ужин в холодильнике", VOICE), session=robot())
+    assert kn.LATER_FORGOTTEN_HINT in ports.asked[1][0][-1]["content"]
+    assert said(ports) == ["Когда придёт Маша, передам: ужин в холодильнике."]
+
+
+@pytest.mark.parametrize("text", ["Робот, когда придёт Маша?", "Робот, ты не знаешь, когда придёт Маша?", "Робот, когда Маша уйдёт, выключи музыку"])
+def test_when_she_comes_is_a_question(text):
+    ports = Planner([words("Не знаю.")])
+    run(ports, Addressed(text, VOICE), session=robot())
+    assert len(ports.asked) == 1
+
+
+def test_the_request_survives_the_question_about_the_name():
+    """«Когда я вернусь, напомни про цветы» - «Как тебя зовут?» - «меня зовут Саша»: модель знакомилась, а о цветах забывала
+    (15 из 24). Теперь ход знает просьбу, а команду без неё модели возвращают."""
+    flowers = put(do="remind", when="когда я вернусь", what="про цветы")
+    ports = Planner([does(flowers), words("Приятно познакомиться, Саша!"), does(flowers)])
+    heard = iter(["когда я вернусь, напомни про цветы", "меня зовут Саша"])
+    usual = ports.book.call
+    ports.book.call = lambda args: usual(args, heard=next(heard))
+    run(ports, Addressed("Робот, когда я вернусь, напомни про цветы", VOICE), Addressed("меня зовут Саша", ASK_REPLY), session=robot())
+    assert "просьба «Робот, когда я вернусь, напомни про цветы» ещё не записана" in ports.asked[1][0][-1]["content"]
+    assert kn.LATER_FORGOTTEN_HINT in ports.asked[2][0][-1]["content"]
+    assert said(ports) == ["А как тебя зовут? Без имени я тебя потом не узнаю.", "Когда вернёшься, напомню про цветы."]
+
+
+@pytest.mark.parametrize("answer, meets", [("Саша", True), ("меня зовут Саша", True), ("не скажу", False)])
+def test_a_bare_name_is_an_introduction(answer, meets):
+    """«Как тебя зовут?» - «Саша»: робот знакомится, иначе ждать Сашу ему нечем - ни лица, ни голоса под этим именем."""
+    ports = Planner([does(put(do="remind", when="когда я вернусь", what="про цветы")), words("Хорошо."), words("Хорошо.")])
+
+    async def main():
+        engine = engine_for(ports, robot())
+        await engine.run(Addressed("Робот, когда я вернусь, напомни про цветы", VOICE))
+        named = name_answered(engine, ASK_REPLY, answer)
+        await engine.run(Addressed(answer, ASK_REPLY))
+        return named, name_answered(engine, ASK_REPLY, answer)
+
+    named, later_on = asyncio.run(main())
+    assert (named, later_on) == ("Саша" if meets else "", ""), "вопрос - одному ходу"
+    assert (kn.NAME_OWNER_TOOL in ports.asked[1][1]) is meets
+
+
+def test_from_whom_is_answered_by_his_own_name():
+    """«Передай ей, что я задержусь» - «От кого?» - «Саша»: это он сам, с ним и знакомимся."""
+    late = put(do="remind", when="когда придёт Маша", what="я задержусь")
+    ports = Planner([does(late), words("Хорошо."), words("Хорошо.")])
+    run(ports, Addressed("когда придёт Маша, передай ей, что я задержусь", VOICE), Addressed("Саша", ASK_REPLY), session=robot())
+    assert said(ports)[0] == "От кого передать? Назови имя." and kn.NAME_OWNER_TOOL in ports.asked[1][1]
+
+
+def test_another_request_after_the_question_is_not_the_answer():
+    """«Как тебя зовут?» - «Робот, расскажи анекдот»: с именем робота просят и о другом - модель решает сама."""
+    ports = Planner([does(put(do="remind", when="когда я вернусь", what="про цветы")), words("Приходит муж домой с цветами…")])
+    run(ports, Addressed("Робот, когда я вернусь, напомни про цветы", VOICE), Addressed("Робот, расскажи анекдот", VOICE), session=robot())
+    assert "если это ответ на твой вопрос" in ports.asked[1][0][-1]["content"] and len(ports.asked) == 2
+
+
+def test_never_mind_is_not_a_request():
+    ports = Planner([does(put(do="act", when="завтра", what="съезди в столовую")), words("Хорошо.")])
+    run(ports, Addressed("Робот, завтра съезди в столовую", VOICE), Addressed("не надо, забудь", ASK_REPLY), session=robot())
+    assert len(ports.asked) == 2 and said(ports)[-1] == "Хорошо."
+
+
+def test_the_model_talks_to_the_one_who_came():
+    """Просил Саша, а перед роботом Степаныч: говорить - с ним; памяти и имени Саши ходу не нужно."""
+    due = Due("act", "спроси, где ключи", asked_at="в 15:20", met="Степаныч", by="Саша")
+    ports = Ports([words("Степаныч, а где ключи?")])
+    run(ports, due_turn(due))
+    told = ports.asked[0][0][-1]["content"].splitlines()[-1]
+    assert told == "спроси, где ключи" + kn.LATER_MET_NOTE.format(asked="в 15:20", by=" (просит Саша)", who="Степаныч")
+    assert said(ports) == ["Степаныч, а где ключи?"]
+    assert kn.LATER_MET_STRANGER in due_turn(due._replace(met="*")).later
+
+
+def test_the_one_who_came_answers_without_the_name_of_the_robot():
+    """Просил Саша, а отвечает Степаныч - другим голосом и с другой стороны: ответ всё равно его, а не мимо."""
+    session = robot()
+    session.set_speaker(SpeakerRef(person_ref="p1", name="Саша", name_state="confirmed", azimuth_deg=-60.0))
+    ports = Ports([words("Степаныч, а где ключи?")])
+    run(ports, due_turn(Due("act", "спроси, где ключи", asked_at="в 15:20", met="Степаныч", by="Саша")), session=session)
+    frame = session.snapshot.top(kn.ASK_REPLY_SCENE)
+    assert frame is not None and (frame.payload["person_ref"], frame.payload["azimuth_deg"]) == (None, None)
+
+
+def test_the_model_knows_who_answers():
+    """«Ключи у вахтёра» говорит Степаныч, а модель сказала ему же: «Степаныч сказал, что ключи у вахтёра»."""
+    due = Due("act", "спроси, где ключи", asked_at="в 15:20", met="Степаныч", by="Саша")
+    ports = Ports([words("Степаныч, а где ключи?"), words("От кабинета, не знаете?"), words("Спасибо!"), words("Полдень.")])
+    run(ports, due_turn(due), Addressed("какие ключи", ASK_REPLY), Addressed("у вахтёра", ASK_REPLY), Addressed("Робот, который час?", VOICE),
+        session=robot())
+    note = kn.LATER_ANSWER_NOTE.format(who="Степаныч")
+    assert [note in messages[-1]["content"] for messages, _ in ports.asked[1:3]] == [True, True], "и после встречного вопроса"
+    assert all(note not in messages[-1]["content"] for messages, _ in (ports.asked[0], *ports.asked[3:]))
+
+
+def test_what_was_done_is_in_the_picture():
+    """«Ты передал Маше?» - отвечает раздел снимка; отменять уже нечего, и тула дел в срезе нет."""
+    ports = Planner([words("Да, передал.")], DINNER)
+    ports.now += 600
+    ports.book.met(Seen("Маша", (), 1e6, 0.0))
+    told, tools = seen_by(ports, "Робот, ты видел Машу?")
+    assert "уже сделано в 19:50, встретил: Маша" in told and kn.LATER_TOOL not in tools
 
 
 def test_words_do_not_cancel_the_deed():

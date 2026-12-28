@@ -6,7 +6,11 @@
 * напоминание и таймер звучат, как только робот договорил, не позже :data:`SAY_WAIT_S`; никто не отозвался - ещё раз через
   :data:`AGAIN_S`: с первого раза можно и не услышать;
 * отложенная просьба ждёт свободного робота: маршрут, песню и разговор не рвёт. Не дождалась за :data:`ACT_WAIT_S` - робот
-  говорит, что не сделал; повторяющуюся молча пропускает до следующего раза.
+  говорит, что не сделал; повторяющуюся молча пропускает до следующего раза;
+* дело до встречи («когда придёт Маша…», ``meet_watch``) ждать не может - человек пройдёт мимо: робот говорит с ним, как только умолк,
+  и на ходу тоже; второй раз не повторяет. Только новая поездка ждёт конца прежней;
+* «спроси у Степаныча, где ключи»: ответ в окне после вопроса - тому, кто просил (:meth:`LaterTurns.answered`). Просили из чата, а
+  Степаныч молчит :data:`ANSWER_WAIT_S` - робот так и напишет.
 
 Чистый модуль: тему и цикл даёт хост.
 """
@@ -15,15 +19,17 @@ from __future__ import annotations
 
 import math
 import time
-from typing import Any, Awaitable, Callable, Sequence, Set, Tuple
+from typing import Any, Awaitable, Callable, Optional, Sequence, Set, Tuple
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_plans, phrases
+from rob_box_dialog import later_plans, later_words, phrases
 from rob_box_dialog.address import Addressed
 from rob_box_dialog.chats import chat_of
 from rob_box_dialog.later import ACT, Due, due_turn
+from rob_box_dialog.later_meet import ANYONE
+from rob_box_dialog.tools_view import rides
 from rob_box_dialog.turn import robot_sounds, routes, trips_in_flight
-from rob_box_dialog.words import has_word, name_tokens
+from rob_box_dialog.words import asks_question, has_word, name_tokens
 
 #: Контракт темы: ``std_msgs/String`` с :meth:`rob_box_dialog.later.Due.wire`.
 TOPIC = "/dialog/later"
@@ -33,11 +39,15 @@ SAY_WAIT_S, ACT_WAIT_S = 60.0, 900.0
 AGAIN_S = 30.0
 #: Человек только что говорил с роботом - идёт разговор, с.
 TALK_S = 6.0
+#: Сколько ждать ответа на вопрос, который просили задать, с: сам вопрос звучит, потом окно ответа.
+ANSWER_WAIT_S = 40.0
 POLL_S = 1.0
 #: Кадры сессии, при которых сам робот ничего не начинает: руль у оператора, рот заклеен.
 _HANDS_OFF = ("OperatorHold", "Silence")
 #: ...и при которых он ждёт ответа на свой вопрос: своя реплика закрыла бы человеку окно.
 _ASKING = (kn.ASK_REPLY_SCENE, kn.TOOL_ASK_SCENE, kn.TRIP_ASK_SCENE, kn.STOP_TALK_SCENE, "GreetingReply", "PerformAsk", "Identity")
+#: Поздоровался - и ждёт «привет» в ответ: тому, кто пришёл, скажет и просили передать.
+_GREETED = ("GreetingReply",)
 #: Чем отвечают на напоминание, не обращаясь к роботу по имени, - коротко, не длиннее стольких слов.
 _GOT_IT: Tuple[str, ...] = ("спасиб", "поня", "хорошо", "ладно", "окей", "ага", "угу", "слыш", "иду", "бегу", "помню", "уже", "принят")
 _GOT_IT_WORDS = 4
@@ -60,12 +70,25 @@ class LaterTurns:
         self._moving = moving
         self._heard_at = -math.inf
         self._waiting: Set[str] = set()
+        self._question: Optional[Tuple[Due, float]] = None  # что просили спросить у того, кто пришёл, и когда робот спросил
         self._order: Any = None  # просьбы - по одной: вторая ждёт, пока робот доедет по первой
         self._era = 0  # начались или кончились проверки (:meth:`forget`)
 
-    def heard(self) -> None:
-        """Человек обратился к роботу: напоминание услышано, а своё робот пока не начинает."""
+    def heard(self, reply: bool = False) -> None:
+        """Человек обратился к роботу: напоминание услышано, а своё робот пока не начинает. ``reply`` - это ответ на вопрос робота, а не
+        новый разговор."""
         self._heard_at = self._clock()
+        if not reply:
+            self._question = None
+
+    def answered(self, text: str, wake_words: Optional[Sequence[str]] = None) -> Optional[Due]:
+        """Ответ на вопрос робота: дело, если спросить просили. «Какие ключи?» - ещё не ответ: робот объяснит и спросит снова."""
+        due, at = self._question or (None, 0.0)
+        if due is None or self._clock() - at > ANSWER_WAIT_S:
+            return None
+        again = asks_question(text, wake_words)
+        self._question = (due, self._clock()) if again else None
+        return None if again else due
 
     def overheard(self, text: str) -> None:
         """Фраза не роботу: «спасибо», «понял, иду» - напоминание услышано."""
@@ -85,10 +108,10 @@ class LaterTurns:
         if due.chat:
             await self._turn(due, era)
             return
-        await self._free(self._clock() + SAY_WAIT_S, self._talking, era)
+        await self._free(self._clock() + SAY_WAIT_S, self._speaking if due.met else self._talking, era)
         said_at = self._clock()
         await self._turn(due, era)
-        if due.kind == ACT:  # почему не поехал - говорит один раз: сделать тут нечего
+        if due.kind == ACT or due.met:  # почему не поехал - говорит один раз: сделать тут нечего; а человек уже ушёл
             return
         await self._sleep(AGAIN_S)
         if self._heard_at < said_at:
@@ -102,12 +125,26 @@ class LaterTurns:
         import asyncio  # noqa: PLC0415
 
         self._order, until = self._order or asyncio.Lock(), self._clock() + ACT_WAIT_S
+        busy = self._speaking if due.met and not rides(due.text) else self._busy
         self._waiting.add(same)
         try:
             async with self._order:
-                await self._turn(due, era) if await self._free(until, self._busy, era) else await self._give_up(due)
+                await self._turn(due, era) if await self._free(until, busy, era) else await self._give_up(due)
         finally:
             self._waiting.discard(same)
+        if due.met and self._frame((kn.ASK_REPLY_SCENE,)):
+            await self._asked(due, era)
+
+    async def _asked(self, due: Due, era: int) -> None:
+        """Спросил того, кто пришёл. Ждут ответа в чате, а его нет - пишет и об этом."""
+        question = self._question = (due, self._clock())
+        if not due.report:
+            return
+        await self._sleep(ANSWER_WAIT_S)
+        if self._question is question:
+            self._question = None
+            here = later_words.here("" if due.met == ANYONE else due.met)
+            await self._turn(due._replace(say=phrases.text("later.met.silent", here=here), chat=due.report), era)
 
     async def _give_up(self, due: Due) -> None:
         """Робот так и не освободился. Обещал - значит, скажет, что не сделал; повторяющееся сделает в следующий раз."""
@@ -137,11 +174,19 @@ class LaterTurns:
         snapshot = self._engine().session.snapshot
         return any(snapshot.top(kind) is not None for kind in kinds)
 
-    def _talking(self) -> bool:
-        """Звучит ли робот, говорят ли с ним, ждёт ли он ответа."""
+    def ready(self) -> bool:
+        """Можно ли заговорить с тем, кто пришёл (``meet_watch.MeetWatch``): рот не заклеен, руль не у оператора, робот молчит."""
+        return not self._frame(_HANDS_OFF) and not self._speaking()
+
+    def _speaking(self) -> bool:
+        """Звучит ли робот, говорят ли с ним, ждёт ли он ответа на вопрос."""
         engine = self._engine()
         spoke = self._clock() - self._heard_at < TALK_S or bool(robot_sounds(engine) or engine.log.performing())
-        return spoke or self._frame(_ASKING)
+        return spoke or self._frame([kind for kind in _ASKING if kind not in _GREETED])
+
+    def _talking(self) -> bool:
+        """...или ответа на приветствие."""
+        return self._speaking() or self._frame(_GREETED)
 
     def _busy(self) -> bool:
         """...или едет, или распоряжается оператор."""

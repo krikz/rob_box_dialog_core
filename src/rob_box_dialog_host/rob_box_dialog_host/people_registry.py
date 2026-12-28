@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
 from .latched_registry import LatchedRegistry
 
@@ -25,16 +25,21 @@ TOPIC = "/perception/people/names"
 
 def parse(text: Any) -> Optional[Tuple[str, ...]]:
     """Имена и клички из сообщения темы, без повторов, в порядке темы, или ``None``: не JSON-объект, список пуст."""
-    try:
-        data = json.loads(text)
-    except (TypeError, ValueError):
-        return None
-    people = data.get("people") if isinstance(data, dict) else None
     known: Dict[str, None] = {}
-    for row in people if isinstance(people, list) else ():
+    for row in _rows(text):
         for name in _spoken(row):
             known.setdefault(name, None)
     return tuple(known) or None
+
+
+def _rows(text: Any) -> Sequence[Any]:
+    """Записи людей из сообщения темы."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return ()
+    people = data.get("people") if isinstance(data, dict) else None
+    return people if isinstance(people, list) else ()
 
 
 def _spoken(row: Any) -> Tuple[str, ...]:
@@ -51,6 +56,15 @@ class PeopleRegistry(LatchedRegistry):
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__(parse, clock)
+        self._rows: Tuple[Tuple[str, ...], ...] = ()
+
+    def feed(self, text: Any) -> None:
+        super().feed(text)
+        self._rows = tuple(_spoken(row) for row in _rows(text))
+
+    def called(self, name: str) -> Tuple[str, ...]:
+        """Имя и клички того же человека: «Пётр Сергеевич» - ещё и «Седой усач». Незнакомый - только имя."""
+        return next((row for row in self._rows if name in row), (name,))
 
 
 __all__ = ["PeopleRegistry", "TOPIC", "parse"]

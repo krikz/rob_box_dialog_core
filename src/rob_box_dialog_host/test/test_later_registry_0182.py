@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from rob_box_dialog.later import Later
+from rob_box_dialog.later_wait import Seen
 from rob_box_dialog_host.later_registry import LaterRegistry
 
 MOSCOW = ZoneInfo("Europe/Moscow")
@@ -43,6 +44,16 @@ def test_the_list_comes_at_once_after_the_restart(tmp_path):
     first.book.call({"do": "remind", "when": "через час", "what": "про врача"}, chat="telegram:7")
     second = Pair(tmp_path / "later.json")
     assert (second.titles("telegram:7"), second.titles()) == (["через час напомнить про врача"], [])
+
+
+def test_the_registry_knows_that_somebody_is_waited_for():
+    pair = Pair()
+    pair.book.call({"do": "timer", "when": "5 минут"})
+    assert not pair.registry.waiting()
+    pair.book.call({"do": "remind", "when": "когда придёт Маша", "what": "ужин в холодильнике"})
+    assert pair.registry.waiting()
+    pair.book.met(Seen("Маша", (), 100.0, 0.0))
+    assert not pair.registry.waiting() and "уже сделано" in pair.titles()[-1]
 
 
 @pytest.mark.parametrize("line", [None, "", "{", "7", "[7]", "[{}]", '{"kind": "act"}'])

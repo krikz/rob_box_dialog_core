@@ -38,5 +38,9 @@ class LaterRegistry(LatchedRegistry):
         """Дела глазами собеседника: ``chat`` - чат, пусто - голос."""
         return planned(self.names() or (), self._time, chat)
 
+    def waiting(self) -> bool:
+        """Ждёт ли хоть одно дело встречи с человеком (``meet_watch.MeetWatch``)."""
+        return any(deed.meet and not deed.done for deed in self.names() or ())
+
 
 __all__ = ["LaterRegistry", "TOPIC", "parse"]

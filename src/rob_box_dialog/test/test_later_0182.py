@@ -79,7 +79,7 @@ def test_the_time_is_told_by_the_code(args, answer):
 
 
 @pytest.mark.parametrize("args, reason", [
-    ({**KETTLE, "when": "когда придёт Маша"}, "later_event"), ({**KETTLE, "when": "если кто войдёт"}, "later_event"),
+    ({**KETTLE, "when": "когда закипит чайник"}, "later_event"), ({**KETTLE, "when": "если Маша уйдёт"}, "later_event"),
     ({**KETTLE, "when": ""}, "later_no_time"),
     ({**KETTLE, "when": "через час после обеда"}, "later_no_time"), ({**KETTLE, "when": "каждые 2 дня в 9"}, "later_no_time"),
     ({**KETTLE, "when": "сегодня в 10 утра"}, "later_past"), ({**KETTLE, "when": "2026-12-27 10:00"}, "later_past"),
@@ -205,7 +205,7 @@ def test_the_time_the_model_lost_is_taken_from_the_person():
     lost = {"do": "remind", "what": "выключить свет"}
     assert said(deeds.call(lost, heard="напомни перед сном выключить свет")) == "Напомню сегодня в десять вечера: выключить свет."
     assert deeds.call(lost, heard="напомни выключить свет").reason == "later_no_time"
-    assert deeds.call({**lost, "when": "когда придёт Маша"}, heard="напомни через час, когда придёт Маша").reason == "later_event"
+    assert deeds.call({**lost, "when": "когда стемнеет"}, heard="напомни через час, когда стемнеет").reason == "later_event"
 
 
 def test_the_new_year_that_has_come():

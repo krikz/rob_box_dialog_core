@@ -43,13 +43,14 @@ def offer(session: Session, speech_id: Optional[str], source: str = "", tool_ask
     """Кадр окна ответа на вопрос, который звучит репликой ``speech_id``: кого спросили - собеседник сессии (голос и
     направление). Окна ещё нет - вопрос звучит. Реплики нет, открыто окно вопроса кода или у хода ``source`` своё
     окно (остановка маршрута, задание оператора) - кадра нет. ``tool_asks`` - это и есть вопрос тула: его кадр
-    (``TOOL_ASK_SCENE``) окну не помеха."""
+    (``TOOL_ASK_SCENE``) окну не помеха. Дело на потом («когда встретишь Степаныча, спроси, где ключи», ADR-0182)
+    спрашивает того, кто сейчас перед роботом, а собеседник сессии - тот, кто просил: чей голос ждать, не знаем."""
     session.pop_scene(kn.ASK_REPLY_SCENE)
     snapshot = session.snapshot
     others = [kind for kind in kn.CODE_ASK_SCENES if not (tool_asks and kind == kn.TOOL_ASK_SCENE)]
     if not speech_id or source in _OWN_WINDOW_SOURCES or any(snapshot.top(kind) is not None for kind in others):
         return
-    speaker = snapshot.speaker
+    speaker = None if source == kn.LATER_SOURCE else snapshot.speaker
     session.push_scene(kn.ASK_REPLY_SCENE, "code", ttl_s=kn.ASK_REPLY_QUESTION_WAIT_S + kn.REPLY_WINDOW_S,
                        payload={_SPEECH_ID: speech_id, _ASKED_AT: None,
                                 _PERSON: getattr(speaker, "person_ref", None),
