@@ -6,13 +6,16 @@ CoinGecko); не ответили — честный отказ, а не ста�
 
 Остальное — по порядку (ADR-0148: кто отвечает и что значит ответ, решает код, а не модель):
 
-1. ``ddgs`` — DuckDuckGo. Ответом считаются только непустые строки. Пустая выдача (``DDGSException("No results found.")``
-   или ``[]``) — не вердикт: ddgs бросает то же самое, когда запрос ничего не нашёл и когда источник заблокировал
-   запрос или отдал анти-бот страницу с пустым разбором (n907/n908 23.10). Поэтому пусто и любой другой сбой (сеть,
-   лимит, пакет не установлен) одинаково отправляют дальше, к DeepSeek.
-2. ``deepseek`` — ``POST /v1/tools/search`` с ключом ``DEEPSEEK_API_KEY``. Модели отдаётся ``summary`` (он написан для
-   модели), ``snippet`` — запасной. Только ответ этого источника — 200 с пустым ``results[]`` — честное «0 результатов».
-3. Промолчали оба — отказ ``search_unavailable``: «пусто у одного источника» не выдаётся за «в сети нет».
+1. ``minimax`` — поиск из подписки MiniMax: ``POST /v1/coding_plan/search`` с ключом ``MINIMAX_API_KEY``. Отказ приходит
+   с HTTP 200 и кодом в ``base_resp``. Пустая выдача — не вердикт: спрашиваем дальше.
+2. ``deepseek`` — ``POST /v1/tools/search`` с ключом ``DEEPSEEK_API_KEY``, деньги — со счёта. Модели отдаётся
+   ``summary`` (он написан для модели), ``snippet`` — запасной. Только ответ этого источника — 200 с пустым
+   ``results[]`` — честное «0 результатов».
+3. ``ddgs`` — DuckDuckGo, без ключа. Ответом считаются только непустые строки. Пустая выдача
+   (``DDGSException("No results found.")`` или ``[]``) — не вердикт: ddgs бросает то же самое, когда запрос ничего не
+   нашёл и когда источник заблокировал запрос или отдал анти-бот страницу с пустым разбором (n907/n908 23.10). За
+   десять дней до 28.12.2026 он с робота не ответил ни разу из тринадцати, поэтому — последним.
+4. Промолчали все — отказ ``search_unavailable``: «пусто у одного источника» не выдаётся за «в сети нет».
 
 Кто ответил — в логе (``backend=``) и в ``data.backend``.
 """
@@ -38,8 +41,9 @@ Rows = List[Dict[str, str]]
 #: Источник: имя в логе и в ``data.backend`` — и как его спросить.
 Source = Tuple[str, Callable[[], Rows]]
 
-BACKEND_DDGS = "ddgs"
+BACKEND_MINIMAX = "minimax"
 BACKEND_DEEPSEEK = "deepseek"
+BACKEND_DDGS = "ddgs"
 BACKEND_WEATHER = "open-meteo"
 BACKEND_NEWS = "rss"
 BACKEND_RATES = "rates"
@@ -49,13 +53,17 @@ HOME_ENV, HOME = "HOME_PLACE", "Москва"
 NEWS_MIN = 6
 #: Причины отказа — не ответил никто, искать нечего (поле ``reason``: по нему диалог выбирает фразу).
 SEARCH_UNAVAILABLE, EMPTY_QUERY = "search_unavailable", "empty_query"
+MINIMAX_SEARCH_URL = "https://api.minimax.io/v1/coding_plan/search"
+MINIMAX_KEY_ENV = "MINIMAX_API_KEY"
 DEEPSEEK_SEARCH_URL = "https://api.deepseek.com/v1/tools/search"
 DEEPSEEK_KEY_ENV = "DEEPSEEK_API_KEY"
 #: API: запрос 1–128 символов.
 DEEPSEEK_QUERY_MAX = 128
 #: Вместе — внутри срока класса ``query`` (15 с, ``rob_box_dialog.knowledge.ACTION_CLASSES``) с запасом в секунду.
-DDGS_TIMEOUT_S = 10
+#: MiniMax с колонки 28.12.2026: девять запросов, от 1,1 до 3,4 с.
+MINIMAX_TIMEOUT_S = 5.0
 DEEPSEEK_TIMEOUT_S = 4.0
+DDGS_TIMEOUT_S = 5
 #: Погода ждёт дважды: место и прогноз.
 LIVE_TIMEOUT_S = 6.0
 #: Прогноз, лента и курс за десять минут не меняются; источник молчит — годится ответ не старше трёх часов. На колонке
@@ -67,8 +75,9 @@ MAX_RESULTS = 10
 SNIPPET_CHARS = 280
 #: ``summary`` DeepSeek написан для модели и длиннее сниппета DuckDuckGo; обрезка — потолок на токены.
 SUMMARY_CHARS = 500
-#: Честная причина по коду HTTP у DeepSeek (остальные — просто код).
+#: Честная причина по коду HTTP у DeepSeek и по ``base_resp.status_code`` у MiniMax (остальные — просто код).
 _DEEPSEEK_WHY = {401: "ключ отвергнут", 402: "на балансе пусто", 429: "лимит запросов"}
+_MINIMAX_WHY = {1004: "ключ отвергнут", 1008: "на балансе пусто", 1002: "лимит запросов", 2056: "лимит подписки"}
 
 
 @dataclass(frozen=True)
@@ -166,8 +175,9 @@ class WebSearch:
         if feed is not None:
             return [(BACKEND_NEWS, lambda: news.rows(feed, self._get, now, max(count, NEWS_MIN)))]
         return [
-            (BACKEND_DDGS, lambda: self._ddgs(query, count)),
+            (BACKEND_MINIMAX, lambda: self._minimax(query, count)),
             (BACKEND_DEEPSEEK, lambda: self._deepseek(query, count)),
+            (BACKEND_DDGS, lambda: self._ddgs(query, count)),
         ]
 
     def _found(self, query: str, backend: str, rows: Rows, silent: List[str]) -> SearchAnswer:
@@ -235,21 +245,41 @@ class WebSearch:
             raise _Silent("выдача пуста — от блока источника не отличить, вердикта нет")
         return rows
 
+    def _minimax(self, query: str, count: int) -> Rows:
+        """Поиск из подписки MiniMax. Сколько строк отдать, она не спрашивает: отдаёт до десятка."""
+        told = self._ask(MINIMAX_SEARCH_URL, MINIMAX_KEY_ENV, {"q": query}, MINIMAX_TIMEOUT_S, {})
+        base = told.get("base_resp")
+        status = base.get("status_code") if isinstance(base, dict) else None
+        if status:
+            raise _Silent(_why(status, _MINIMAX_WHY))
+        rows = _rows((r.get("title"), r.get("snippet"), r.get("link"), r.get("date")) for r in _pages(told, "organic"))
+        if not rows:
+            raise _Silent("выдача пуста — спрашиваем следующего")
+        return rows[:count]
+
     def _deepseek(self, query: str, count: int) -> Rows:
-        key = str(self._environ.get(DEEPSEEK_KEY_ENV) or "").strip()
+        told = self._ask(DEEPSEEK_SEARCH_URL, DEEPSEEK_KEY_ENV, {"query": query[:DEEPSEEK_QUERY_MAX], "count": count},
+                         DEEPSEEK_TIMEOUT_S, _DEEPSEEK_WHY)
+        return _rows(((r.get("title"), r.get("summary") or r.get("snippet"), r.get("url"), r.get("date"))
+                      for r in _pages(told, "results")), SUMMARY_CHARS)
+
+    def _ask(self, url: str, key_env: str, wish: Mapping[str, Any], timeout: float, whys: Mapping[int, str]) -> dict:
+        """Спросить источник с ключом. Нет ключа, отказ или не JSON — источник не ответил."""
+        key = str(self._environ.get(key_env) or "").strip()
         if not key:
-            raise _Silent(f"нет ключа {DEEPSEEK_KEY_ENV} — ступень пропущена")
-        body = json.dumps({"query": query[:DEEPSEEK_QUERY_MAX], "count": count}, ensure_ascii=False).encode("utf-8")
+            raise _Silent(f"нет ключа {key_env} — ступень пропущена")
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-        status, raw = self._transport("POST", DEEPSEEK_SEARCH_URL, headers, body, DEEPSEEK_TIMEOUT_S)
+        body = json.dumps(wish, ensure_ascii=False).encode("utf-8")
+        status, raw = self._transport("POST", url, headers, body, timeout)
         if status != 200:
-            why = _DEEPSEEK_WHY.get(status)
-            raise _Silent(f"HTTP {status}" + (f" ({why})" if why else ""))
-        return _rows(
-            ((r.get("title"), r.get("summary") or r.get("snippet"), r.get("url"), r.get("date"))
-             for r in _deepseek_results(raw) if isinstance(r, dict)),
-            SUMMARY_CHARS,
-        )
+            raise _Silent("HTTP " + _why(status, whys))
+        try:
+            told = json.loads(raw)
+        except ValueError as exc:
+            raise _Silent(f"ответ не разобрать: {type(exc).__name__}") from exc
+        if not isinstance(told, dict):
+            raise _Silent("ответ не разобрать: не объект")
+        return told
 
 
 def _ddgs_class() -> Optional[type]:
@@ -277,12 +307,13 @@ def _rows(found: Any, limit: int = SNIPPET_CHARS) -> Rows:
     return rows
 
 
-def _deepseek_results(raw: bytes) -> list:
-    """``results[]`` ответа DeepSeek; тело не JSON или без ``results`` — источник не ответил."""
-    try:
-        results = json.loads(raw).get("results")
-    except (ValueError, AttributeError) as exc:
-        raise _Silent(f"ответ не разобрать: {type(exc).__name__}") from exc
-    if not isinstance(results, list):
-        raise _Silent("в ответе нет results[]")
-    return results
+def _why(status: int, whys: Mapping[int, str]) -> str:
+    return f"{status} ({whys[status]})" if status in whys else str(status)
+
+
+def _pages(told: Mapping[str, Any], field: str) -> List[Mapping[str, Any]]:
+    """Страницы из ответа; без ``field[]`` — источник не ответил."""
+    pages = told.get(field)
+    if not isinstance(pages, list):
+        raise _Silent(f"в ответе нет {field}[]")
+    return [page for page in pages if isinstance(page, dict)]

@@ -89,25 +89,47 @@ def search(monkeypatch, caplog):
     return build
 
 
-def test_ddgs_answers_and_deepseek_is_not_called(search, caplog):
-    seen: dict = {}
-    web, net = search(ddgs_with([ROW], seen=seen))
-    answer = web.find("рецепт борща")
-    assert answer.success and answer.data["backend"] == "ddgs" and not answer.note
-    assert answer.data["results"] == [{"title": "Борщ", "body": "Свёкла и капуста.", "url": "https://example.org/b"}]
-    assert net.calls == [] and seen == {"timeout": web_search.DDGS_TIMEOUT_S}
-    assert "→ 1 results backend=ddgs" in caplog.text
+#: Ответ поиска MiniMax: выдача и свой код отказа — HTTP при этом всегда 200.
+PLAN = {"organic": [{"title": "Борщ — рецепт", "link": "https://example.org/r", "snippet": "Варить час.", "date": ""},
+                    {"title": "Борщ", "link": "https://example.org/b", "snippet": "Свёкла.", "date": "Sep 13, 2026"}],
+        "related_searches": [], "base_resp": {"status_code": 0, "status_msg": "success"}}
+BOTH_KEYS = {"MINIMAX_API_KEY": KEY, "DEEPSEEK_API_KEY": KEY + "-2"}
 
 
-@pytest.mark.parametrize("engine,why", [
-    (ddgs_with(error=DDGSException("Ratelimit 202")), "DDGSException: Ratelimit 202"),
-    (ddgs_with(error=NOTHING_FOUND), "DDGSException: No results found."),
-    (ddgs_with([]), "выдача пуста"),
-    (ddgs_with([{"title": "t", "body": "", "href": "h"}]), "выдача пуста"),
-    (None, "пакет ddgs не установлен"),
+def refused(code, words="no"):
+    return {"base_resp": {"status_code": code, "status_msg": words}}
+
+
+def test_minimax_answers_and_nobody_else_is_asked(search, caplog):
+    web, net = search(ddgs_with([ROW]), Net((200, PLAN)), BOTH_KEYS)
+    answer = web.find("рецепт борща", max_results=1)
+    assert answer.success and answer.data["backend"] == "minimax" and not answer.note
+    assert answer.data["results"] == [{"title": "Борщ — рецепт", "body": "Варить час.", "url": "https://example.org/r"}]
+    call, = net.calls
+    assert (call.method, call.url) == ("POST", "https://api.minimax.io/v1/coding_plan/search")
+    assert call.headers == {"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"}
+    assert call.body == {"q": "рецепт борща"} and call.timeout == web_search.MINIMAX_TIMEOUT_S
+    assert "→ 1 results backend=minimax" in caplog.text
+    assert web.find("рецепт борща").data["results"][1]["date"] == "Sep 13, 2026"
+
+
+@pytest.mark.parametrize("reply,why", [
+    ((200, refused(1004, "login fail")), "1004 (ключ отвергнут)"), ((200, refused(1008)), "1008 (на балансе пусто)"),
+    ((200, refused(2056)), "2056 (лимит подписки)"), ((200, refused(7)), "minimax не дал ответа: 7"),
+    ((200, {**PLAN, "organic": []}), "выдача пуста"), ((200, {"base_resp": None}), "в ответе нет organic[]"),
+    ((200, []), "ответ не разобрать"), ((502, b"<html>"), "HTTP 502"), (TimeoutError("timed out"), "TimeoutError"),
 ])
-def test_silent_ddgs_is_not_a_verdict_deepseek_is_asked(search, caplog, engine, why):
-    web, net = search(engine)
+def test_when_minimax_is_silent_deepseek_is_asked(search, caplog, reply, why):
+    web, net = search(net=Net(lambda url: (200, {"results": [PAGE]}) if "deepseek" in url else reply),
+                      environ=BOTH_KEYS)
+    answer = web.find("рецепт борща")
+    assert answer.data["backend"] == "deepseek" and answer.data["results"][0]["body"] == "Варить час."
+    assert [call.headers["Authorization"] for call in net.calls] == [f"Bearer {KEY}", f"Bearer {KEY}-2"]  # каждому свой
+    assert why in caplog.text and "backend=minimax не дал ответа" in caplog.text
+
+
+def test_deepseek_is_told_what_it_understands(search):
+    web, net = search()
     answer = web.find("рецепт борща", max_results=3)
     assert answer.success and answer.data["backend"] == "deepseek"
     assert answer.data["results"] == [
@@ -117,6 +139,34 @@ def test_silent_ddgs_is_not_a_verdict_deepseek_is_asked(search, caplog, engine, 
     assert (call.method, call.url) == ("POST", "https://api.deepseek.com/v1/tools/search")
     assert call.headers == {"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"}
     assert call.body == {"query": "рецепт борща", "count": 3} and call.timeout == web_search.DEEPSEEK_TIMEOUT_S
+
+
+def test_without_keys_there_is_still_duckduckgo(search, caplog):
+    seen: dict = {}
+    web, net = search(ddgs_with([ROW], seen=seen), environ={})
+    answer = web.find("рецепт борща")
+    assert answer.success and answer.data["backend"] == "ddgs" and not answer.note
+    assert answer.data["results"] == [{"title": "Борщ", "body": "Свёкла и капуста.", "url": "https://example.org/b"}]
+    assert net.calls == [] and seen == {"timeout": web_search.DDGS_TIMEOUT_S}
+    assert "→ 1 results backend=ddgs" in caplog.text
+
+
+def test_everybody_together_fits_the_time_of_a_question():
+    """Срок класса ``query`` — 15 с (``rob_box_dialog.knowledge.ACTION_CLASSES``)."""
+    assert web_search.MINIMAX_TIMEOUT_S + web_search.DEEPSEEK_TIMEOUT_S + web_search.DDGS_TIMEOUT_S <= 14
+
+
+@pytest.mark.parametrize("engine,why", [
+    (ddgs_with(error=DDGSException("Ratelimit 202")), "DDGSException: Ratelimit 202"),
+    (ddgs_with(error=NOTHING_FOUND), "DDGSException: No results found."),
+    (ddgs_with([]), "выдача пуста"),
+    (ddgs_with([{"title": "t", "body": "", "href": "h"}]), "выдача пуста"),
+    (None, "пакет ddgs не установлен"),
+])
+def test_silent_ddgs_is_not_a_verdict(search, caplog, engine, why):
+    web, _ = search(engine, environ={})
+    answer = web.find("рецепт борща", max_results=3)
+    assert not answer.success and answer.data["reason"] == SEARCH_UNAVAILABLE
     assert f"backend=ddgs не дал ответа: {why}" in caplog.text and "→ 0 results" not in caplog.text
 
 
@@ -135,9 +185,9 @@ def test_long_query_and_count_are_clipped_and_empty_pages_dropped(search):
 
 def test_only_an_empty_answer_of_deepseek_is_an_honest_zero(search, caplog):
     """07.10: «танец утят» по одной строке не нашёлся — робот сказал «в сети нет». Промах — про эту строку."""
-    web, _ = search(ddgs_with(error=NOTHING_FOUND), Net((200, {"results": []})))
+    web, _ = search(ddgs_with([ROW]), Net((200, {"results": []})))
     answer = web.find('"танец маленьких утят" ноты')
-    assert answer.success and answer.data["results"] == [] and answer.data["tried"] == ["ddgs", "deepseek"]
+    assert answer.success and answer.data["results"] == [] and answer.data["tried"] == ["minimax", "deepseek"]
     assert "вернул 0 результатов" in answer.note and "танец маленьких утят" in answer.note
     assert "не про то, что такого нет в сети" in answer.note and "→ 0 results backend=deepseek" in caplog.text
 
@@ -157,8 +207,9 @@ def test_nobody_answered_is_a_refusal_never_zero_results(search, caplog, reply, 
     web, net = search(ddgs_with(error=NOTHING_FOUND), Net(reply), environ)
     answer = web.find("рецепт борща")
     assert not answer.success and answer.data["status"] == "rejected" and answer.data["reason"] == SEARCH_UNAVAILABLE
-    assert answer.data["results"] == [] and answer.data["tried"] == ["ddgs", "deepseek"]
-    assert answer.error.startswith("search_unavailable: ddgs: DDGSException: No results found.") and why in answer.error
+    assert answer.data["results"] == [] and answer.data["tried"] == ["minimax", "deepseek", "ddgs"]
+    assert answer.error.startswith("search_unavailable: minimax: нет ключа MINIMAX_API_KEY") and why in answer.error
+    assert answer.error.endswith("ddgs: DDGSException: No results found.")
     assert "это сбой, а не «ничего не найдено»" in answer.note and len(net.calls) == (environ is None)
     assert "→ 0 results" not in caplog.text and KEY not in repr(answer) + caplog.text
 
@@ -226,6 +277,7 @@ def test_news_are_read_from_the_feed_and_a_named_topic_is_searched(search):
     answer = web.find("новости сегодня главное", max_results=3)
     assert answer.data["backend"] == "rss" and answer.data["results"][0]["body"] == "О чём"
     assert [call.url for call in net.calls] == ["https://www.interfax.ru/rss.asp"]
+    net.reply = 503, b""
     assert web.find("новости Илона Маска").data["backend"] == "ddgs"
 
 

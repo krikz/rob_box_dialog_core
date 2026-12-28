@@ -381,7 +381,11 @@ name = "rob-box-dialog-core"
 # 0.7.351: DEEPSEEK_VIA=minimax - DeepSeek V4.1 Flash через подписку MiniMax: адрес, модель и ключ меняются разом у всех,
 #          кто его зовёт (цепочка хода, выбор музыки, build_deepseek_provider). Пусто - на своём счёте, как раньше.
 #          Каталог провайдеров называет старшую модель (writer_model), отказ в теле ответа с кодом 200 - ошибка.
-version = "0.7.351"
+# 0.7.352: поиск в интернете - из подписки MiniMax (rob_box_core.web_search): POST /v1/coding_plan/search, ключ
+#          MINIMAX_API_KEY. DuckDuckGo с робота за десять дней не ответил ни разу из тринадцати, отвечал один DeepSeek,
+#          а у него 28.12 кончились деньги - искать стало некому. Порядок теперь MiniMax, DeepSeek, DuckDuckGo, вместе
+#          до 14 с. Продуктам делать нечего: ключ у обоих в окружении уже есть.
+version = "0.7.352"
 description = "Ядро диалога РОББОКСа без ROS: ход, адресация, мост команд LLM, память (ADR-0150, ADR-0160 §8)"
 license = "MIT"
 requires-python = ">=3.10"
