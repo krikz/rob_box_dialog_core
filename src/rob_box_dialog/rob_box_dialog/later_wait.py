@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any, List, NamedTuple, Optional, Sequence, Tuple
 
 from rob_box_dialog.later_deed import ACT, REMIND, Deed
-from rob_box_dialog.later_events import FREE, UNPLUGGED, OwnState, is_event, is_thing
+from rob_box_dialog.later_events import FREE, LEFT, LEFT_S, UNPLUGGED, OwnState, is_event, is_thing
 from rob_box_dialog.later_meet import ANYONE, TELLS, Meeting, is_him
 from rob_box_dialog.when import DAY, MINUTE
 
@@ -29,8 +29,8 @@ ANSWER_S = 3 * MINUTE
 
 
 class Seen(NamedTuple):
-    """Кто перед роботом: ``name`` - имя (не узнан - пусто), ``aliases`` - клички, ``away`` - сколько секунд его не было до этого (не видел
-    ни разу - сколько робот смотрит), ``here`` - сколько он уже здесь. Кличку ему самому не говорят (ADR-0164). ``said`` - что он ответил,
+    """Кто перед роботом: ``name`` - имя (не узнан - пусто) или ключ события (``later_events``), ``aliases`` - клички, ``away`` - сколько
+    секунд его не было до этого (не видел ни разу - сколько робот смотрит), ``here`` - сколько он уже здесь. Кличку ему самому не говорят (ADR-0164). ``said`` - что он ответил,
     когда робот спросил его по чужой просьбе."""
 
     name: str = ""
@@ -75,6 +75,8 @@ def is_time(deed: Deed, seen: Seen, now: float) -> bool:
     """Тот ли это, кого ждали, и пришёл ли он: «когда я вернусь» - не раньше, чем уйдёт."""
     if not deed.meet or deed.done or now < deed.since or not _is_who(deed, seen):
         return False
+    if deed.meet == LEFT:  # ``here`` - сколько никого нет; в чате просят, когда рядом уже пусто, - срок всё равно с просьбы
+        return min(seen.here, now - deed.asked) >= LEFT_S and now - seen.here > deed.last
     return not deed.gap or seen.away >= deed.gap and now - seen.here >= max(deed.asked, deed.last)
 
 

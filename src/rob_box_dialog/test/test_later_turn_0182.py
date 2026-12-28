@@ -365,7 +365,7 @@ def test_a_promise_to_wait_for_a_person_needs_the_tool():
     assert said(ports) == ["Когда придёт Маша, передам: ужин в холодильнике."]
 
 
-@pytest.mark.parametrize("text", ["Робот, когда придёт Маша?", "Робот, ты не знаешь, когда придёт Маша?", "Робот, когда Маша уйдёт, выключи музыку"])
+@pytest.mark.parametrize("text", ["Робот, когда придёт Маша?", "Робот, ты не знаешь, когда придёт Маша?", "Робот, когда Маша уйдёт?"])
 def test_when_she_comes_is_a_question(text):
     ports = Planner([words("Не знаю.")])
     run(ports, Addressed(text, VOICE), session=robot())

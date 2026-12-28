@@ -7,7 +7,10 @@
 
 Одному кадру не верим: чужое лицо на миг похоже на знакомое, вешалка - на человека. Нужны :data:`FACE_FRAMES` кадра с лицом или
 :data:`BODY_FRAMES` с человеком подряд; маркеру Встречи и узнанному голосу верим сразу. Так же - кошка, собака и мяч: «когда увидишь
-кошку, пришли фото» (``rob_box_dialog.later_events``). Чистый модуль: события и часы даёт хост.
+кошку, пришли фото» (``rob_box_dialog.later_events``).
+
+«Когда все уйдут» - десять минут никого не видно и не слышно (``later_events.LEFT_S``), а камера при этом жива: шлёт кадры, в которых людей
+нет. Чистый модуль: события и часы даёт хост.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Dict, Sequence, Tuple
 
-from rob_box_dialog.later_events import THINGS, is_event
+from rob_box_dialog.later_events import LEFT, LEFT_S, THINGS, is_event
 from rob_box_dialog.later_meet import ANYONE
 from rob_box_dialog.later_wait import Seen
 from rob_box_dialog.words import name_key
@@ -36,6 +39,8 @@ TELL_S = 4.0
 WHO_S = 3.0
 #: Уверенность детектора, ниже которой это ещё не человек.
 BODY_SURE = 0.6
+#: Пустого кадра не было дольше - камера молчит, и «никого» она не говорит; как часто повторять, что рядом никого, с.
+EYES_S, LEFT_TELL_S = 30.0, 30.0
 #: Ключ «кто угодно» среди встреч.
 _SOMEBODY = ""
 
@@ -62,6 +67,7 @@ class MeetWatch:
         self._start = clock()
         self._visits: Dict[str, _Visit] = {}
         self._hints: Dict[str, Tuple[float, float, int]] = {}  # кому ещё не верим: первый кадр, последний, сколько их
+        self._anyone, self._empty, self._left_told = self._start, -math.inf, -math.inf  # кто-то рядом, пустой кадр, сказали «никого»
 
     def face(self, name: str = "", nickname: str = "", sure: bool = False) -> None:
         """Лицо в кадре; ``name`` пусто - имени не знаем, ``nickname`` - кличка такого лица; ``sure`` - маркер Встречи: он по многим
@@ -89,6 +95,14 @@ class MeetWatch:
             self._note(name_key(name), FACE_FRAMES, FACE_FRAMES, name)
             self._note(_SOMEBODY, BODY_FRAMES, BODY_FRAMES)
 
+    def heard(self) -> None:
+        """Рядом говорят, роботу или нет: кто-то здесь, хоть его и не видно."""
+        self._anyone = self._clock()
+
+    def nobody(self) -> None:
+        """Кадр, в котором людей нет: камера жива."""
+        self._empty = self._clock()
+
     def tick(self) -> None:
         """Сказать, кто здесь. Хост зовёт и сам, раз в секунду: робот освободился, а нового кадра нет."""
         if not self._waiting():
@@ -98,12 +112,20 @@ class MeetWatch:
         known = any(key != _SOMEBODY and not is_event(key) for key in here)
         if known or now - here.get(_SOMEBODY, _Visit(now, now, 0.0)).since < WHO_S:
             here.pop(_SOMEBODY, None)  # кто это, уже знаем - или вот-вот узнаем
-        due = [visit for visit in here.values() if now - visit.told >= TELL_S]
-        if not due or not self._ready():
+        due, alone = [visit for visit in here.values() if now - visit.told >= TELL_S], self._alone(now)
+        if not (due or alone) or not self._ready():
             return
         for visit in due:
             visit.told = now
             self.tell(Seen(visit.name, visit.aliases, round(visit.away, 1), round(now - visit.since, 1)))
+        if alone:
+            self._left_told = now
+            self.tell(Seen(LEFT, here=alone))
+
+    def _alone(self, now: float) -> float:
+        """Сколько секунд рядом никого. Кто-то есть, камера молчит или об этом только что сказано - 0."""
+        quiet = now - self._anyone
+        return round(quiet, 1) if quiet >= LEFT_S and now - self._empty <= EYES_S and now - self._left_told >= LEFT_TELL_S else 0.0
 
     def _note(self, key: str, frames: int, enough: int, name: str = "", nickname: str = "") -> None:
         """Кадр или фраза: человек всё ещё здесь - или пришёл, если кадров хватает."""
@@ -111,6 +133,7 @@ class MeetWatch:
         visit = self._visits.get(key)
         if visit is not None and now - visit.last <= GONE_S:
             visit.last = now
+            self._anyone = self._anyone if is_event(key) else now
             return
         first, last, count = self._hints.pop(key, (now, now, 0))
         if now - last > FRAME_GAP_S:
@@ -121,6 +144,7 @@ class MeetWatch:
         known = tuple(self._called(name)) if name and not is_event(name) else ()
         aliases = tuple(one for one in (*known, nickname) if one and one != name)
         self._visits[key] = _Visit(first, now, first - (visit.last if visit else self._start), name, aliases)
+        self._anyone = self._anyone if is_event(key) else now
 
 
-__all__ = ["BODY_FRAMES", "BODY_SURE", "FACE_FRAMES", "GONE_S", "HERE_S", "MeetWatch", "TELL_S", "TOPIC", "WHO_S"]
+__all__ = ["BODY_FRAMES", "BODY_SURE", "EYES_S", "FACE_FRAMES", "GONE_S", "HERE_S", "LEFT_TELL_S", "MeetWatch", "TELL_S", "TOPIC", "WHO_S"]

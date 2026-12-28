@@ -2,7 +2,8 @@
 
 import pytest
 
-from rob_box_dialog_host.meet_watch import BODY_FRAMES, GONE_S, HERE_S, TELL_S, WHO_S, MeetWatch
+from rob_box_dialog.later_events import LEFT, LEFT_S
+from rob_box_dialog_host.meet_watch import BODY_FRAMES, EYES_S, GONE_S, HERE_S, LEFT_TELL_S, TELL_S, WHO_S, MeetWatch
 
 
 class Eyes:
@@ -152,3 +153,50 @@ def test_the_cat_does_not_hide_the_one_who_came_with_it():
         eyes.watch.thing("dog", 0.8)
         eyes.now += 0.5
     assert set(eyes.names()) == {"", "*dog"}
+
+
+# -- «когда все уйдут» ------------------------------------------------------------------------------------------------
+
+
+def empty(eyes, seconds):
+    """Столько секунд камера видит пустую комнату."""
+    for _ in range(round(seconds)):
+        eyes.now += 1
+        eyes.watch.nobody()
+        eyes.watch.tick()
+    return [seen for seen in eyes.told if seen.name == LEFT]
+
+
+def test_nobody_for_ten_minutes_is_told():
+    eyes = Eyes().see("Маша")
+    assert empty(eyes, LEFT_S - 10) == []
+    told = empty(eyes, 10 + 2 * LEFT_TELL_S)
+    assert len(told) == 3 and told[0].here == pytest.approx(LEFT_S, abs=2) and told[-1].here > told[0].here
+
+
+def test_the_one_who_talks_beside_has_not_left():
+    """Сел сбоку, и камера его не видит, а он говорит."""
+    eyes = Eyes().see("Маша")
+    assert empty(eyes, 400) == []
+    eyes.watch.heard()
+    assert empty(eyes, 400) == []
+
+
+def test_the_silent_camera_does_not_say_nobody():
+    eyes = Eyes().see("Маша")
+    eyes.now += LEFT_S + 60
+    eyes.watch.tick()
+    assert [seen.name for seen in eyes.told if seen.name == LEFT] == []
+    eyes.watch.nobody()
+    eyes.now += EYES_S - 1
+    eyes.watch.tick()
+    assert eyes.told[-1].name == LEFT
+
+
+def test_the_cat_alone_is_nobody():
+    eyes = Eyes()
+    for _ in range(round(LEFT_S) + 5):
+        eyes.now += 1
+        eyes.watch.thing("cat", 0.9)
+        eyes.watch.nobody()
+    assert LEFT in eyes.names()

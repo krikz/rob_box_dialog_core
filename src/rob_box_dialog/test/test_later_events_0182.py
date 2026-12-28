@@ -8,7 +8,7 @@ import pytest
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import later as lt
 from rob_box_dialog import later_events, later_plans
-from rob_box_dialog.later_events import FREE, MUSIC_OVER, PLUGGED, SETTLE_S, THINGS, UNPLUGGED
+from rob_box_dialog.later_events import FREE, LEFT, LEFT_S, MUSIC_OVER, PLUGGED, SETTLE_S, THINGS, UNPLUGGED
 from rob_box_dialog.later_wait import AGAIN_S, HELD_S, WAIT_S, Seen
 from rob_box_dialog.session import Session
 from rob_box_dialog.tools_view import groups_for
@@ -60,6 +60,9 @@ class Robot:
     ("когда закончится песня", MUSIC_OVER, "когда закончится песня"), ("после этой песни", MUSIC_OVER, "после этой песни"),
     ("после того как закончится песня", MUSIC_OVER, "когда закончится песня"), ("когда допоёшь", MUSIC_OVER, "когда допою"),
     ("когда ты освободишься", FREE, "когда освобожусь"), ("когда закончится сказка", FREE, "когда закончится сказка"),
+    ("когда все уйдут", LEFT, "когда все уйдут"), ("когда я уйду", LEFT, "когда уйдёшь"), ("когда Маша уедет", LEFT, "когда Маша уедет"),
+    ("когда мы уйдём", LEFT, "когда вы уйдёте"), ("если никого не будет", LEFT, "если никого не будет"),
+    ("когда останешься один", LEFT, "когда останусь один"), ("когда маша выйдет из комнаты", LEFT, "когда маша выйдет из комнаты"),
 ])
 def test_what_is_waited_for(said, key, told):
     met = later_events.awaited(said, told=True)
@@ -75,7 +78,8 @@ def test_a_person_is_still_a_person(said, who):
 
 @pytest.mark.parametrize("said", [
     "когда закипит чайник", "после обеда", "когда закончится совещание", "когда придёт сообщение на телефон", "если не увидишь кошку",
-    "когда увидишь мои ключи", "через час", "", "когда",
+    "когда увидишь мои ключи", "через час", "", "когда", "когда уйдёшь", "когда уедешь в столовую", "когда уйдёт поезд", "когда выйдет новая серия",
+    "когда Маша уснёт", "если никто не придёт",
 ])
 def test_what_the_robot_would_not_notice(said):
     assert later_events.awaited(said) is None
@@ -85,6 +89,7 @@ def test_what_the_robot_would_not_notice(said):
     ("Робот, когда увидишь кошку, пришли фото", True), ("расскажи анекдот, когда закончится песня", True), ("после этой песни включи рок", True),
     ("когда отключу провод поезжай в столовую", True), ("когда зарядишься, поезжай в столовую", True), ("Робот, скажи, когда освободишься", True),
     ("Робот, когда закончится песня?", False), ("Робот, когда ты зарядишься?", False), ("Робот, ты видел кота?", False),
+    ("Робот, когда все уйдут, выключи музыку", True), ("Робот, когда Маша уйдёт?", False), ("все ушли, выключи музыку", False),
     ("Робот, спой песню", False),
 ])
 def test_the_request_opens_the_tool(text, waits):
@@ -171,6 +176,8 @@ def test_the_words_of_the_person_are_truer():
     robot = Robot()
     tale = {"do": "act", "when": "когда отключу провод", "what": "расскажи сказку", "promise": "расскажу сказку, когда меня поставят на зарядку"}
     assert robot.ask(tale, heard="когда поставлю тебя на зарядку, расскажи сказку") == "Когда поставишь меня на зарядку, расскажу сказку."
+    ride = {**RIDE, "when": "когда кто-нибудь придёт"}
+    assert robot.ask(ride, heard="если никого не будет, поезжай в столовую").startswith("Если никого не будет, поеду в столовую.")
     both = "когда увидишь кошку, полай, а когда отключу провод, расскажи сказку"
     assert robot.ask(tale, heard=both).startswith("Когда отключишь провод"), "условий два - о каком дело, сказала модель"
 
@@ -254,6 +261,47 @@ def test_a_reminder_when_the_plug_is_out():
     assert told.startswith("Когда отключишь провод, напомню тебе: взять ключи.")
     robot.charging = False
     assert [due.say for due in robot.wait(10)] == ["Провод отключили. Саша, напоминаю: взять ключи."]
+
+
+# -- когда все уйдут --------------------------------------------------------------------------------------------------
+
+
+MUTE = {"do": "act", "when": "когда все уйдут", "what": "выключи музыку", "promise": "выключу музыку"}
+
+
+def alone(robot, seconds):
+    """Диалог говорит: столько секунд рядом никого."""
+    return robot.book.met(Seen(LEFT, here=seconds))
+
+
+def test_the_music_stops_when_everybody_has_left():
+    robot = Robot()
+    assert robot.ask(MUTE) == "Когда все уйдут, выключу музыку. Пойму это, когда десять минут никого не увижу и не услышу."
+    robot.now += LEFT_S + 5
+    assert alone(robot, LEFT_S - 1) == () and robot.book.met(Seen("Маша", (), 1e6, 0.0)) == ()
+    (due,) = alone(robot, LEFT_S)
+    assert (due.text, due.met, due.here) == ("выключи музыку", LEFT, "Рядом никого.") and alone(robot, LEFT_S + 30) == ()
+
+
+def test_the_chat_asks_when_the_room_is_already_empty():
+    """Срок - с просьбы: рядом никого уже час, но сделать это тут же - не то, о чём просили."""
+    robot = Robot()
+    robot.ask(MUTE, CHAT)
+    robot.now += 60
+    assert alone(robot, 3600) == ()
+    robot.now += LEFT_S
+    assert [due.chat for due in alone(robot, 3600 + LEFT_S)] == [CHAT]
+
+
+def test_every_time_they_leave():
+    robot = Robot()
+    robot.ask({**MUTE, "when": "каждый раз, когда все уходят", "promise": "буду выключать музыку"})
+    robot.now += LEFT_S
+    assert len(alone(robot, LEFT_S)) == 1
+    robot.now += 60
+    assert alone(robot, LEFT_S + 60) == (), "они и не возвращались"
+    robot.now += 2 * LEFT_S
+    assert len(alone(robot, LEFT_S)) == 1
 
 
 # -- когда освободишься -----------------------------------------------------------------------------------------------

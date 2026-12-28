@@ -79,7 +79,7 @@ def test_the_time_is_told_by_the_code(args, answer):
 
 
 @pytest.mark.parametrize("args, reason", [
-    ({**KETTLE, "when": "когда закипит чайник"}, "later_event"), ({**KETTLE, "when": "если Маша уйдёт"}, "later_event"),
+    ({**KETTLE, "when": "когда закипит чайник"}, "later_event"), ({**KETTLE, "when": "если Маша уснёт"}, "later_event"),
     ({**KETTLE, "when": ""}, "later_no_time"),
     ({**KETTLE, "when": "через час после обеда"}, "later_no_time"), ({**KETTLE, "when": "каждые 2 дня в 9"}, "later_no_time"),
     ({**KETTLE, "when": "сегодня в 10 утра"}, "later_past"), ({**KETTLE, "when": "2026-12-27 10:00"}, "later_past"),

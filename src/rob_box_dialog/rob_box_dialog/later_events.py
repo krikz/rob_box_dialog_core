@@ -1,8 +1,9 @@
 """Чего ждёт дело на потом, кроме часа и человека (``later``, ADR-0182): «когда увидишь кошку, пришли фото», «когда отключу провод,
-поезжай в столовую», «когда закончится песня, расскажи анекдот», «когда освободишься, спой».
+поезжай в столовую», «когда закончится песня, расскажи анекдот», «когда освободишься, спой», «когда все уйдут, выключи музыку».
 
-Кошку, собаку и мяч узнаёт детектор камеры - о них, как и о людях, говорит диалог (``rob_box_dialog_host.meet_watch``). Провод и
-музыку видит сам владелец списка (:class:`OwnState`). Встреча с событием - та же :class:`~rob_box_dialog.later_meet.Meeting`, только
+Кошку, собаку и мяч узнаёт детектор камеры - о них, как и о людях, говорит диалог (``rob_box_dialog_host.meet_watch``). Он же говорит,
+что все ушли: столько никого не видно и не слышно (:data:`LEFT_S`). Кто именно ушёл, не понять - отвернулся человек или вышел, - поэтому
+«когда Маша уйдёт» и «когда я уйду» значат одно: рядом никого. Провод и музыку видит сам владелец списка (:class:`OwnState`). Встреча с событием - та же :class:`~rob_box_dialog.later_meet.Meeting`, только
 вместо имени ключ: «*cat», «*unplugged».
 
 Полон ли заряд, робот не знает: на проводе вольты говорят о зарядном устройстве, а не о батарее (``rob_box_core.battery``). О севшей
@@ -15,12 +16,16 @@ import re
 import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from rob_box_dialog import knowledge as kn
 from rob_box_dialog import later_meet, phrases
 from rob_box_dialog.later_meet import ANYONE, Meeting
 from rob_box_dialog.waypoint_names import same_word
 
 #: Перемены у самого робота: провод зарядки, конец музыки - и то, что он договорил и доехал.
 UNPLUGGED, PLUGGED, MUSIC_OVER, FREE = "*unplugged", "*plugged", "*music_over", "*free"
+#: Все ушли: никого не видно и не слышно столько, с, - как лицо перед сном (ADR-0174). При людях так бывает, но редко: раз за шесть
+#: часов рабочего дня (журнал лица, 27.12.2026).
+LEFT, LEFT_S = "*left", kn.SOCIAL_SLEEP_AFTER_S
 #: Что узнаёт детектор камеры (класс COCO, ``VisionEvent.class_name``): как это называют и кого тогда робот видит.
 THINGS: Mapping[str, Mapping[str, str]] = {
     "cat": {"кошка": "кошку", "кот": "кота", "котик": "котика", "котёнок": "котёнка", "кошечка": "кошечку"},
@@ -54,6 +59,9 @@ _ENDS = ("законч", "кончи", "кончат", "стихн", "стихл
 _SUNG = ("допо", "доигра")
 _RELEASED = ("освобод", "договори", "доскаж", "дорасска", "закончиш", "закончите", "управиш")
 _TOLD = ("сказка", "рассказ", "история", "стих", "стихотворение", "анекдот", "экскурсия", "выступление")
+_GOES, _STEPS_OUT = ("уйд", "ушел", "ушл", "уход", "уед", "уех", "разойд", "разош", "разъед", "опусте"), ("выйд", "вышел", "вышл")
+#: Кто выходит: «выйдет новая серия» - не человек.
+_PEOPLE = frozenset("я мы он она они все люди народ гости".split())
 _BATTERY = ("батаре", "аккумулятор", "заряд")
 _CHARGED = ("зарядиш", "зарядит", "зарядил", "заряж", "подзаряд", "дозаряд")
 _LOW = ("сяд", "садит", "сел", "кончи", "законч", "остан", "иссяк")
@@ -67,7 +75,8 @@ _TURNED: Mapping[str, str] = {
     "подсоединю": "подсоединишь", "воткну": "воткнёшь", "вставлю": "вставишь", "поставлю": "поставишь", "выключу": "выключишь",
     "остановлю": "остановишь", "слезешь": "слезу", "съедешь": "съеду", "сойдешь": "сойду", "встанешь": "встану", "будешь": "буду",
     "освободишься": "освобожусь", "договоришь": "договорю", "доскажешь": "доскажу", "дорасскажешь": "дорасскажу", "допоешь": "допою",
-    "доиграешь": "доиграю", "закончишь": "закончу", "управишься": "управлюсь", "замолчишь": "замолчу",
+    "доиграешь": "доиграю", "закончишь": "закончу", "управишься": "управлюсь", "замолчишь": "замолчу", "уйду": "уйдёшь", "уеду": "уедешь",
+    "выйду": "выйдешь", "мы": "вы", "уйдем": "уйдёте", "уедем": "уедете", "разойдемся": "разойдётесь", "останешься": "останусь",
 }
 #: Перемена держится столько, с, - тогда это перемена, а не пауза между песнями и не дрожь вольтметра.
 SETTLE_S = 3.0
@@ -83,16 +92,22 @@ def is_thing(key: str) -> bool:
     return is_event(key) and key[1:] in THINGS
 
 
+def of_dialogue(key: str) -> bool:
+    """Замечает диалог: человека, кошку и что все ушли. Остальное видит сам список."""
+    return not is_event(key) or is_thing(key) or key == LEFT
+
+
 def awaited(said: str, heard: str = "", told: bool = False, promise: str = "") -> Optional[Meeting]:
     """Чего ждать по словам условия ``said``: события или человека (``later_meet.meeting``); ни того, ни другого - ``None``. ``told`` -
-    условие пересказала модель, ``heard`` - слова самого человека: не понять её - берём его, если условие в них одно («когда я вернусь» -
-    «когда ты вернёшься»). «Каждый раз» бывает и в ``promise``."""
+    условие пересказала модель, ``heard`` - слова самого человека. Условие в них одно - событие берём оттуда: «если никого не будет»
+    модель пересказала наоборот, «когда кто-нибудь придёт» (1 из 4, сухой стенд 28.12.2026); человека - только если её не понять:
+    «когда я вернусь» - «когда ты вернёшься». «Каждый раз» бывает и в ``promise``."""
+    own = awaited(heard, promise=promise) if told and _conditions(said) and _conditions(heard) == 1 else None
+    if own is not None and is_event(own.who):
+        return own
     clause = _truly(_clause(said, told), heard)
     if clause is None or not clause.key:
-        met = later_meet.meeting(said, f"{heard} {promise}", told)
-        if met is None and told and _conditions(said) and _conditions(heard) == 1:
-            return awaited(heard, promise=promise)
-        return met
+        return later_meet.meeting(said, f"{heard} {promise}", told) or own
     again, words = later_meet.each_time(f"{said} {heard} {promise}"), clause.words
     if _plain(words[0]) == "как" and _plain(words[1]) != "только":  # «как увидишь кота» - «когда увижу кота»
         words = ["когда", *words[1:]]
@@ -278,9 +293,23 @@ def _key(words: Sequence[str]) -> str:
     plain = [_plain(word) for word in words]
     if plain[0] == "после":
         return MUSIC_OVER if len(plain) < 5 and _of_music(plain) else ""
+    if "никого" in plain or "никто" in plain:
+        return LEFT if "не" in plain and _has(plain, ("буд", "остан")) else ""
     if "не" in plain or _of_charge(words):
         return ""
-    return _wire(plain) if _has(plain, _WIRE) else _over(plain) or _seen(words, plain)
+    if _has(plain, _WIRE):
+        return _wire(plain)
+    return _over(plain) or _seen(words, plain) or (LEFT if _gone(words, plain) else "")
+
+
+def _gone(words: Sequence[str], plain: Sequence[str]) -> bool:
+    """«Все уйдут», «я уйду», «Маша уедет», «останешься один» - рядом никого не будет. «Уйдёшь» - о самом роботе, а дождь и поезд уходят без
+    людей."""
+    if _has(plain, ("остан", "буд")):
+        return not {"один", "одна"}.isdisjoint(plain)
+    steps = _STEPS_OUT if "из" in plain or not _PEOPLE.isdisjoint(plain) or any(word[0].isupper() for word in words[1:]) else ()
+    goes = [word for word in plain if word.startswith((*_GOES, *steps)) and not word.endswith(("ешь", "ете"))]
+    return bool(goes) and "тобой" not in plain and not any(map(later_meet.lifeless, words[1:]))
 
 
 def _wire(plain: Sequence[str]) -> str:
@@ -332,5 +361,5 @@ def _plain(word: str) -> str:
     return word.lower().replace("ё", "е")
 
 
-__all__ = ["FREE", "MUSIC_OVER", "OwnState", "PLUGGED", "SETTLE_S", "THINGS", "Turned", "UNPLUGGED", "already", "awaited", "happened",
-           "is_event", "is_thing", "only_tells", "several", "waits", "why_not", "without"]
+__all__ = ["FREE", "LEFT", "LEFT_S", "MUSIC_OVER", "OwnState", "PLUGGED", "SETTLE_S", "THINGS", "Turned", "UNPLUGGED", "already", "awaited", "happened",
+           "is_event", "is_thing", "of_dialogue", "only_tells", "several", "waits", "why_not", "without"]

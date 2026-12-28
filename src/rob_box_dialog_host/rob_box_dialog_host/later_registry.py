@@ -13,7 +13,7 @@ from typing import Any, Callable, Optional, Tuple
 
 from rob_box_dialog.later import Planned, planned
 from rob_box_dialog.later_deed import Deed, LocalClock, unlisted
-from rob_box_dialog.later_events import is_event, is_thing
+from rob_box_dialog.later_events import of_dialogue
 
 from .latched_registry import LatchedRegistry
 
@@ -40,9 +40,9 @@ class LaterRegistry(LatchedRegistry):
         return planned(self.names() or (), self._time, chat)
 
     def waiting(self) -> bool:
-        """Ждёт ли хоть одно дело того, что видит диалог (``meet_watch.MeetWatch``): человека или кошку. О проводе и музыке знает сам
-        список."""
-        return any(deed.meet and not deed.done and (is_thing(deed.meet) or not is_event(deed.meet)) for deed in self.names() or ())
+        """Ждёт ли хоть одно дело того, что видит диалог (``meet_watch.MeetWatch``): человека, кошку, пустую комнату. О проводе и музыке
+        знает сам список."""
+        return any(deed.meet and not deed.done and of_dialogue(deed.meet) for deed in self.names() or ())
 
 
 __all__ = ["LaterRegistry", "TOPIC", "parse"]

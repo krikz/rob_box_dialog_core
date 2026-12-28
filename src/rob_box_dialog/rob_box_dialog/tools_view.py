@@ -457,7 +457,7 @@ def _by_rule(text: str) -> set:
     rules = (
         (kn.LATER_GROUP, puts_off),  # «через пять минут поезжай», «в три часа включи», «завтра съезди» (ADR-0182)
         (kn.LATER_GROUP, later_events.waits),  # «когда придёт Маша, передай ей», «расскажи анекдот, когда закончится песня»
-        (kn.LATER_GROUP, later_meet.leaves),  # «когда Маша уйдёт» - не умеет, и сказать об этом велит описание тула
+        (kn.LATER_GROUP, later_meet.sleeps),  # «когда Маша уснёт» - не умеет, и скажет об этом сам тул
         (kn.SELF_INTRO_GROUP, introduces_self),  # «здравствуй, я Саша»
         (kn.FACE_ASK_GROUP, face_asked),  # «покажи победу»: «покажи» без «победы» лицо не просит
         (kn.VOICE_STEP_GROUP, has_speech_manner),  # «хватит тянуть резину» - про темп речи
