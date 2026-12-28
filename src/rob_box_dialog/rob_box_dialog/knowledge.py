@@ -1664,18 +1664,61 @@ BEATBOX_DEMAND_TAILS: Tuple[str, ...] = ("нет",)
 #: Звери, чей голос есть у Химеры (крики — ``sound_pack/chimera`` робота; сверку держит
 #: ``tests/unit/dialog/test_chimera_creature_calls.py``), и формы слова, которыми их называют: кто «говорит»
 #: (творительный: «аллигатором», «птицей») и кого изображают («изобрази птицу», «как слон», «голосом аллигатора»).
-#: «Крокодил» — тот же аллигатор. Точные формы, не основы: «слон» — не «слоняться», «птиц» — не «птицефабрика».
-#: Слово Шифу 13.12.2026 (rob_box_project#5542): «чтобы она порычала прикольно аллигатором или птицей, она же умеет,
-#: пусть просто попытается … не надо от этого какой-то точности». Просьбу распознаёт :func:`creature_asked`, форму хода
-#: даёт семья ``creature``.
+#: «Крокодил» — тот же аллигатор, а лев и дракон рычат медведем. Точные формы, не основы: «слон» — не «слоняться»,
+#: «кот» — не «который». Слово Шифу 13.12.2026 (rob_box_project#5542): «чтобы она порычала прикольно аллигатором или
+#: птицей, она же умеет, пусть просто попытается … не надо от этого какой-то точности». Просьбу распознаёт
+#: :func:`creature_asked`, форму хода даёт семья ``creature``.
 CREATURE_FORMS: Mapping[str, Tuple[str, ...]] = MappingProxyType({
     "аллигатор": ("аллигатор", "аллигатора", "аллигатором", "крокодил", "крокодила", "крокодилом"),
-    "птица": ("птица", "птицу", "птицы", "птицей", "птичка", "птичку", "птички", "птичкой"),
+    "птица": ("птица", "птицу", "птицы", "птицей", "птичка", "птичку", "птички", "птичкой", "воробья", "воробьем",
+              "соловья", "соловьем"),
     "тюлень": ("тюлень", "тюленя", "тюленем"),
     "слон": ("слон", "слона", "слоном", "слоник", "слоника", "слоником"),
+    "волк": ("волк", "волка", "волком"),
+    "медведь": ("медведь", "медведя", "медведем", "лев", "льва", "львом", "тигр", "тигра", "тигром", "дракон",
+                "дракона", "драконом", "динозавр", "динозавра", "динозавром"),
+    "кошка": ("кошка", "кошку", "кошки", "кошкой", "кошечка", "кошечку", "кошечки", "кошечкой", "кот", "кота",
+              "котом", "котик", "котика", "котиком", "котенок", "котенка", "котенком"),
+    "собака": ("собака", "собаку", "собаки", "собакой", "собачка", "собачку", "собачки", "собачкой", "пес", "пса",
+               "псом", "щенок", "щенка", "щенком"),
+    "корова": ("корова", "корову", "коровы", "коровой", "коровка", "коровку", "коровки", "коровкой", "бык", "быка",
+               "быком"),
+    "свинья": ("свинья", "свинью", "свиньи", "свиньей", "свинка", "свинку", "свинки", "свинкой", "поросенок",
+               "поросенка", "поросенком", "хрюшка", "хрюшку", "хрюшки", "хрюшкой"),
+    "лошадь": ("лошадь", "лошади", "лошадью", "лошадка", "лошадку", "лошадки", "лошадкой", "конь", "коня", "конем"),
+    "коза": ("коза", "козу", "козы", "козой", "козел", "козла", "козлом", "козленок", "козленка", "козленком", "овца",
+             "овцу", "овцы", "овцой", "овечка", "овечку", "овечки", "овечкой", "баран", "барана", "бараном"),
+    "петух": ("петух", "петуха", "петухом", "петушок", "петушка", "петушком"),
+    "утка": ("утка", "утку", "утки", "уткой", "уточка", "уточку", "уточки", "уточкой"),
+    "ворона": ("ворона", "ворону", "вороны", "вороной"),
+    "сова": ("сова", "сову", "совы", "совой", "филин", "филина", "филином"),
+    "лягушка": ("лягушка", "лягушку", "лягушки", "лягушкой", "жаба", "жабу", "жабы", "жабой"),
+    "мышь": ("мышь", "мыши", "мышью", "мышка", "мышку", "мышки", "мышкой"),
+    "змея": ("змея", "змею", "змеи", "змеей"),
+    "комар": ("комар", "комара", "комаром", "комарик", "комарика", "комариком"),
 })
+#: Глагол, который называет зверя сам: «помяукай», «погавкай». Глаголов мелодии здесь нет: «промычи калинку».
+CREATURE_CRY_VERBS: Mapping[str, str] = MappingProxyType({
+    "порычи": "медведь", "зарычи": "медведь", "рыкни": "медведь", "повой": "волк", "завой": "волк",
+    "помяукай": "кошка", "мяукни": "кошка", "мяукай": "кошка", "полай": "собака", "погавкай": "собака",
+    "гавкни": "собака", "гавкай": "собака", "помычи": "корова", "похрюкай": "свинья", "хрюкни": "свинья",
+    "хрюкай": "свинья", "поржи": "лошадь", "заржи": "лошадь", "поблей": "коза", "покукарекай": "петух",
+    "прокукарекай": "петух", "кукарекни": "петух", "кукарекай": "петух", "покрякай": "утка", "крякни": "утка",
+    "покаркай": "ворона", "каркни": "ворона", "поухай": "сова", "поквакай": "лягушка", "квакни": "лягушка",
+    "попищи": "мышь", "пискни": "мышь", "почирикай": "птица", "чирикни": "птица", "пощебечи": "птица",
+    "потруби": "слон", "пошипи": "змея"})
+#: Что может идти сразу за таким глаголом, кроме обращения: «нам», «ещё раз», «на кота», другая просьба. Прочее — не
+#: крик: «помычи калинку».
+CREATURE_CRY_TAILS: Tuple[str, ...] = (
+    "пожалуйста", "мне", "нам", "ему", "ей", "им", "всем", "же", "ка", "еще", "раз", "снова",
+    "опять", "громко", "громче", "погромче", "тихо", "тихонько", "потише", "немного", "чуть", "чуть-чуть", "на", "и",
+    "а", "для", "как", "давай", "ну")
 #: Окончания творительного падежа среди :data:`CREATURE_FORMS`: существо — сам исполнитель («зачитай аллигатором»).
-CREATURE_PERFORMER_ENDINGS: Tuple[str, ...] = ("ом", "ем", "ей", "ой")
+CREATURE_PERFORMER_ENDINGS: Tuple[str, ...] = ("ом", "ем", "ей", "ой", "ью")
+#: Что и как просят сказать голосом зверя: «зачитай рэп слоником», «пропой мелодию аллигатором», «зачитай хором
+#: аллигатором». Сказку голосом зверя не рассказать: её просят у модели.
+CREATURE_GENRES: Tuple[str, ...] = (
+    "рэп", "реп", "стих", "стишок", "мелодию", "песню", "песенку", "куплет", "фразу", "хором")
 #: Слово прямо перед существом, с которым оно — тема или место, а не голос: «рэп про аллигатора», «что с тюленем»,
 #: «у слона».
 CREATURE_NOT_ASKED_AFTER: Tuple[str, ...] = (
@@ -1695,11 +1738,16 @@ CREATURE_IMITATE_VERBS: Tuple[str, ...] = (
 #: Глаголы звука в вопросе «как говорит слон?»: лучший ответ на него — сам звук.
 CREATURE_SOUND_VERBS: Tuple[str, ...] = (
     "говорит", "разговаривает", "кричит", "рычит", "поет", "пищит", "трубит", "щебечет", "чирикает", "звучит",
-    "делает", "шипит")
+    "делает", "шипит", "воет", "ревет", "мяукает", "лает", "гавкает", "мычит", "хрюкает", "ржет", "блеет",
+    "кукарекает", "крякает", "каркает", "ухает", "квакает", "звенит")
+#: Что идёт за зверем в таком вопросе: «как кричит сова ночью», «как говорит кот, когда голодный». Другое слово — имя.
+CREATURE_SOUND_PLACES: Tuple[str, ...] = (
+    "в", "во", "когда", "если", "ночью", "утром", "днем", "вечером", "весной", "зимой", "летом", "осенью", "и", "а",
+    "или", "пожалуйста", "громко", "тихо", "там", "тут")
 #: Глаголы речи, которых нет в :data:`SPEECH_ASK_VERBS` и :data:`BEATBOX_ASK_VERBS`: «говори аллигатором», «пой как
 #: птица» («пой» кончается как прилагательное, правило окончаний его не берёт).
 CREATURE_SPEAK_VERBS: Tuple[str, ...] = (
-    "говори", "говорите", "поговори", "поговорите", "заговори", "попробуй", "пой", "пойте", "запой")
+    "говори", "говорите", "поговори", "поговорите", "заговори", "попробуй", "пой", "пойте", "запой", "напой", "пропой")
 #: Окончания определений в косвенных падежах, сверх :data:`INTRO_ADJECTIVE_ENDINGS`: «изобрази злого аллигатора»,
 #: «скажи маленькой птичкой».
 CREATURE_OBLIQUE_ENDINGS: Tuple[str, ...] = ("ого", "его", "ую", "юю", "ым", "им", "ей")
@@ -6153,20 +6201,32 @@ def creature_asked(text: str) -> str:
     Просьба: существо в творительном при глаголе просьбы («зачитай что-нибудь аллигатором», «скажи птицей привет»,
     «порычи слоном») или короткой репликой («Робот, аллигатором!»); сравнение и голос («скажи как слон», «голосом
     аллигатора скажи», «включи звук птицы»); глагол изображения вплотную («изобрази птицу», «покажи слона»); вопрос
-    о звуке («как говорит слон»); Химера названа рядом («говори химера аллигатор»). Не просьба: тема и место
-    (:data:`CREATURE_NOT_ASKED_AFTER`: «рэп про аллигатора»), отказ и стоп (:data:`BEATBOX_REFUSALS`), вопрос
-    («что ест слон»), сказуемое («он был слоном»), два разных существа — код молча не выбирает. Слова — как у
-    :func:`rob_box_dialog.words.name_tokens`; новой регулярки нет.
+    о звуке («как говорит слон», «как собачка лает»); Химера названа рядом («говори химера аллигатор»); глагол, который
+    называет зверя сам («помяукай», :data:`CREATURE_CRY_VERBS`). Не просьба: тема и место
+    (:data:`CREATURE_NOT_ASKED_AFTER`: «рэп про аллигатора»), рассказ о звере («расскажи, как волк ходил в школу», «как
+    царь обернулся волком»), отказ и стоп (:data:`BEATBOX_REFUSALS`), вопрос («что ест слон»), сказуемое («он был
+    слоном»), два разных существа — код молча не выбирает. Слова — как у :func:`rob_box_dialog.words.name_tokens`;
+    новой регулярки нет.
     """
     from rob_box_dialog.words import name_tokens  # noqa: PLC0415 — words импортирует knowledge: цикл на уровне модуля
 
     tokens = name_tokens(text or "")
     spots = [(i, creature) for i, token in enumerate(tokens)
              for creature, forms in CREATURE_FORMS.items() if token in forms]
-    creatures = {creature for _, creature in spots}
-    if len(creatures) != 1 or set(tokens) & set(BEATBOX_REFUSALS):
+    if set(tokens) & set(BEATBOX_REFUSALS):
         return ""
-    return creatures.pop() if any(_creature_voice_asked(tokens, spot) for spot, _ in spots) else ""
+    creatures = {creature for _, creature in spots}
+    if len(creatures) == 1 and any(_creature_voice_asked(tokens, spot) for spot, _ in spots):
+        return creatures.pop()
+    return _creature_by_verb(tokens)
+
+
+def _creature_by_verb(tokens: Sequence[str]) -> str:
+    """Зверь, которого называет сам глагол: «помяукай», «порычи на него»; «помычи калинку» — мелодия, и это ``""``."""
+    for token, follower in zip(tokens, (*tokens[1:], "")):
+        if token in CREATURE_CRY_VERBS and (not follower or follower in (*MUSIC_ADDRESS_WORDS, *CREATURE_CRY_TAILS)):
+            return CREATURE_CRY_VERBS[token]
+    return ""
 
 
 def _creature_voice_asked(tokens: Sequence[str], spot: int) -> bool:
@@ -6174,15 +6234,17 @@ def _creature_voice_asked(tokens: Sequence[str], spot: int) -> bool:
     before = tokens[spot - 1] if spot else ""
     if before in CREATURE_NOT_ASKED_AFTER:
         return False
-    if before in CREATURE_SOUND_VERBS and "как" in tokens[:spot]:
+    if _creature_sound_asked(tokens, spot):
         return True
+    if before == "как" and _creature_acts(tokens[spot + 1:]):
+        return False
     compared = before in CREATURE_VOICE_LEADS
     if _creature_question_before(tokens, spot - 1 if compared else spot):  # «как» вплотную — сравнение, не вопрос
         return False
     chimera = _chimera_bidden(tokens)
     bidden = chimera or _creature_bidden(tokens, spot)
     if tokens[spot].endswith(CREATURE_PERFORMER_ENDINGS):
-        return before not in CREATURE_PREDICATE_VERBS and (bidden or len(tokens) <= CREATURE_BARE_WORDS_MAX)
+        return before not in CREATURE_PREDICATE_VERBS and (bidden or _creature_alone(tokens, spot))
     return ((compared or chimera) and bidden) or _creature_neighbour(tokens, spot) in CREATURE_IMITATE_VERBS
 
 
@@ -6218,11 +6280,39 @@ def _creature_neighbour(tokens: Sequence[str], spot: int) -> str:
     return tokens[at] if at >= 0 else ""
 
 
+def _creature_sound_asked(tokens: Sequence[str], spot: int) -> bool:
+    """Вопрос о звуке: «как говорит слон», «а как собачка лает» — лучший ответ на него сам звук. За зверем стоит имя
+    («как поёт Лев Лещенко», «как говорит кот Матроскин») — спрашивают о ком-то другом."""
+    before, after = (*tokens[max(0, spot - 1):spot], "")[0], (*tokens[spot + 1:spot + 2], "")[0]
+    if "как" not in tokens[:spot]:
+        return False
+    named = after and after not in (*CREATURE_SOUND_PLACES, *CREATURE_NOT_ASKED_AFTER, *MUSIC_ADDRESS_WORDS)
+    return after in CREATURE_SOUND_VERBS or before in CREATURE_SOUND_VERBS and not named
+
+
+def _creature_acts(rest: Sequence[str]) -> bool:
+    """Слова ``rest`` после зверя говорят, что он делал: «расскажи, как волк ходил в школу» — рассказ о нём, а не его
+    голос. Обращение, «привет» и другая просьба («скажи как слон и поезжай») — не рассказ."""
+    return bool(rest) and not (_creature_passable(rest[0]) or rest[0] in (*MUSIC_ADDRESS_WORDS, "и", "а"))
+
+
+def _creature_alone(tokens: Sequence[str], spot: int) -> bool:
+    """Короткая реплика из существа и обращения: «Робот, аллигатором!». «Зови меня Львом» — не она."""
+    around = {*tokens[:spot], *tokens[spot + 1:]}
+    return len(tokens) <= CREATURE_BARE_WORDS_MAX and around <= {*MUSIC_ADDRESS_WORDS, *CREATURE_FILLER_WORDS}
+
+
 def _creature_bidden(tokens: Sequence[str], spot: int) -> bool:
-    """В реплике есть просьба: глагол из таблиц («зачитай», «скажи», «говори», «покажи») или слово в повелительной
-    форме вплотную к существу («порычи аллигатором», «порычи как аллигатор»)."""
-    asked = set(BEATBOX_ASK_VERBS) | set(SPEECH_ASK_VERBS) | set(CREATURE_SPEAK_VERBS) | set(CREATURE_IMITATE_VERBS)
-    return bool(set(tokens) & asked) or _imperative_like(_creature_neighbour(tokens, spot))
+    """Существо стоит при просьбе: слева глагол из таблиц («зачитай», «скажи», «говори») или слово в повелительной
+    форме («порычи аллигатором»), а между ними — только то, что просят сказать («зачитай рэп слоником»,
+    :data:`CREATURE_GENRES`). Просьба может идти и следом: «голосом аллигатора скажи привет»."""
+    asked = {*BEATBOX_ASK_VERBS, *SPEECH_ASK_VERBS, *CREATURE_SPEAK_VERBS, *CREATURE_IMITATE_VERBS, *CREATURE_CRY_VERBS}
+    for token in reversed(tokens[:spot]):
+        if token in asked:
+            return True
+        if not _creature_passable(token) and token not in (*CREATURE_GENRES, *MUSIC_ADDRESS_WORDS):
+            return _imperative_like(token)
+    return bool(asked & set(tokens[spot + 1:]))
 
 
 def creature_form(creature: str) -> SingForm:
@@ -6236,7 +6326,7 @@ def _asked_voice_family(text: str, head: str, over_music: bool = False) -> str:
     подложкой под чтение робота, рэп без подложки и рэп голосом Химеры (:mod:`rob_box_dialog.rap_ask`), голос существа
     Химеры (:func:`creature_asked`); ничего из этого — ``""``. ``head`` — голова пути: петь на живом решил хост, на
     пустом это должны сказать слова. У хора свой битбокс: «спой хором нирвану под битбокс» — хор."""
-    from rob_box_dialog.beast_ask import beast_singer  # noqa: PLC0415 — импортирует knowledge
+    from rob_box_dialog.beast_ask import beast_singer, sings_as_usual  # noqa: PLC0415 — импортирует knowledge
     from rob_box_dialog.beatbox_ask import over_beatbox, performs_over_beatbox  # noqa: PLC0415 — импортирует knowledge
     from rob_box_dialog.choir_ask import choir_asked  # noqa: PLC0415 — choir_ask импортирует knowledge
     from rob_box_dialog.rap_ask import acapella_rap, chimera_rap  # noqa: PLC0415 — импортирует knowledge
@@ -6249,7 +6339,7 @@ def _asked_voice_family(text: str, head: str, over_music: bool = False) -> str:
         return "live_acapella"
     if chimera_rap(text):  # играет музыка — она и есть подложка, как у ``live_over``
         return "live_over" if over_music else "live_beatbox"
-    return "creature" if creature_asked(text) and not beast_singer(text) else ""
+    return "creature" if creature_asked(text) and not (beast_singer(text) or sings_as_usual(text)) else ""
 
 
 def sing_family(route: str, over_music: bool = False, text: str = "") -> str:

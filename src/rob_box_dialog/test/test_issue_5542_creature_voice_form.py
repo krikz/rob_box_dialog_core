@@ -17,6 +17,7 @@ from rob_box_dialog.address import VOICE
 from rob_box_dialog.code_order import code_order
 from rob_box_dialog.command import Command, form_schema, parse, tool_schema, turn_form, validate
 from rob_box_dialog.owners import OWNERS
+from rob_box_dialog.plan.cries import BEASTS
 from rob_box_dialog.respond import ActionResult, phrase_from_result
 from rob_box_dialog.session import SessionSnapshot
 from rob_box_dialog.tools_view import available_tools
@@ -65,6 +66,25 @@ ASKED = [
     ("Робот, аллигатором!", "аллигатор"),
     ("скажи привет маленькой птичкой", "птица"),
     ("зачитай рэп слоником", "слон"),
+    # звери сказок: голоса у них появились 28.12.2026
+    ("изобрази кошку", "кошка"),
+    ("покажи петуха", "петух"),
+    ("скажи что-нибудь котом", "кошка"),
+    ("порычи львом", "медведь"),
+    ("повой волком", "волк"),
+    ("Робот, волком!", "волк"),
+    ("изобрази змею", "змея"),
+    ("как говорит корова", "корова"),
+    ("робот а как собачка лает", "собака"),  # зверь раньше глагола: так спрашивают дети
+    ("как коровка мычит", "корова"),
+    ("как кричит сова ночью", "сова"),
+    # глагол называет зверя сам
+    ("робот помяукай", "кошка"),
+    ("погавкай", "собака"),
+    ("Робот, порычи!", "медведь"),
+    ("порычи на кота", "медведь"),
+    ("покукарекай нам", "петух"),
+    ("мяукни ещё раз", "кошка"),
 ]
 
 
@@ -72,6 +92,12 @@ ASKED = [
 def test_a_request_in_a_creature_voice_is_recognised(text, creature):
     assert kn.creature_asked(text) == creature, text
     assert kn.sing_family("", text=text) == "creature", text
+
+
+def test_a_beast_that_cannot_sing_answers_with_its_cry():
+    """Мелодию ведут четверо; «спой котом» — мяуканье, а песню, которую назвали, споют как обычно."""
+    assert kn.sing_family("", text="спой котом") == "creature"
+    assert kn.sing_family("live:song", text="спой калинку котом") == "live"
 
 
 @pytest.mark.parametrize("text", ["спой слоном", "пой как птица", "пропой мелодию аллигатором"])
@@ -107,6 +133,21 @@ NOT_ASKED = [
     "сыграй слона",
     "спой птичку",
     "поставь песню птица",
+    "расскажи как волк ходил в школу",  # рассказ о звере, а не его голос
+    "расскажи как кот в сапогах победил людоеда",
+    "расскажи сказку как царь обернулся волком",
+    "расскажи сказку о том как царевна стала лягушкой",
+    "зови меня Львом",  # имя
+    "меня зовут Лев",
+    "помычи калинку",  # мелодия
+    "спой калинку котом",  # кот петь не умеет: песня обычная
+    "поиграй с котом",
+    "позови кота",
+    "ты козёл",
+    "не мяукай",
+    "нарисуй кошку",
+    "как поёт Лев Лещенко",  # за зверем — имя
+    "как говорит кот Матроскин",
 ]
 
 
@@ -114,6 +155,18 @@ NOT_ASKED = [
 def test_talk_about_a_creature_is_not_a_request_for_its_voice(text):
     assert kn.creature_asked(text) == "", text
     assert kn.sing_family("", text=text) != "creature", text
+
+
+def test_a_word_belongs_to_one_creature_and_every_verb_has_its_own():
+    """Два зверя на одно слово — код выбирал бы по порядку таблицы. Глагол называет зверя, у которого голос есть."""
+    forms = [form for forms in kn.CREATURE_FORMS.values() for form in forms]
+    assert len(forms) == len(set(forms)) and not any("ё" in form for form in forms)
+    assert set(kn.CREATURE_CRY_VERBS.values()) <= set(kn.CREATURE_FORMS)
+
+
+def test_the_beasts_of_a_tale_are_the_creatures_people_ask_for():
+    """Сказка (``plan.cries``) и просьба зовут одного зверя одним именем: крик у них общий."""
+    assert {beast.sound for beast in BEASTS} == set(kn.CREATURE_FORMS)
 
 
 def test_the_family_wins_on_an_empty_and_a_live_route_and_beatbox_goes_first():

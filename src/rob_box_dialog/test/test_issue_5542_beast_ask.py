@@ -63,7 +63,7 @@ def test_a_cry_is_still_the_ready_sound(text):
 def test_every_singer_is_a_creature_of_the_engine():
     creatures = pytest.importorskip("rob_box_music.arrange.creatures")
     assert set(BEAST_SINGERS.values()) == {*creatures.CREATURES, creatures.ZOO}
-    assert set(BEAST_SINGERS) - {ALL_BEASTS} == set(kn.CREATURE_FORMS)
+    assert set(BEAST_SINGERS) - {ALL_BEASTS} <= set(kn.CREATURE_FORMS)
 
 
 @pytest.mark.parametrize("text, rap", [

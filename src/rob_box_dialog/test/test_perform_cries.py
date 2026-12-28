@@ -83,16 +83,21 @@ def test_only_the_cries_the_host_has():
     assert captions(TALE, known=()) == {}
 
 
-def test_a_joke_gets_one_cry_and_a_long_tale_not_more_than_every_other_paragraph():
-    beasts = ["Пришёл слон.", "Пришёл волк.", "Пришёл медведь.", "Пришёл кот.", "Пришёл тюлень.", "Пришла змея."]
-    assert captions(beasts[:3]) == {0: "(трубит слон)"}
-    assert captions(beasts) == {0: "(трубит слон)", 1: "(воет волк)", 2: "(рычит медведь)"}
+def test_every_new_beast_of_the_teremok_is_heard_but_not_the_whole_zoo():
+    """В «Теремке» каждый абзац приводит нового зверя: крик за каждым, пока их не больше шести."""
+    beasts = ["Пришёл слон.", "Пришёл волк.", "Пришёл медведь.", "Пришёл кот.", "Пришёл тюлень.", "Прилетела птица.",
+              "Приполз крокодил."]
+    calls = captions(beasts)
+    assert list(calls) == [0, 1, 2, 3, 4, 5] and calls[5] == "(поёт птица)"
+    assert captions(["Пришли слон, волк и медведь."]) == {0: "(трубит слон)"}  # после абзаца — один крик
 
 
 def test_the_hero_is_heard_again_near_the_end_of_a_long_tale():
     tale = ["Жил-был слон.", *["Он шёл и шёл."] * 6, "И слон вернулся домой.", "Тут и сказке конец."]
     assert captions(tale) == {0: "(трубит слон)", 7: "(трубит слон)"}
     assert captions(tale[-4:]) == {2: "(трубит слон)"}
+    crowd = ["Жил-был слон.", "Пришёл волк.", "Пришёл медведь.", "Пришёл кот.", "Они обедали.", "Слон ушёл."]
+    assert 5 not in captions(crowd)  # криков и так больше, чем раз на два абзаца
 
 
 def test_no_cry_in_the_middle_of_a_sentence():
