@@ -20,9 +20,11 @@ from rob_box_dialog.words import name_tokens
 CRY_KEY = "perform.cry"
 #: Начало голоса реплики-крика: за ним — чей крик.
 CRY_VOICE = "крик:"
-#: Второй раз зверь подаёт голос не раньше, чем через столько абзацев.
+#: Столько новых зверей подадут голос за одну сказку: в «Теремке» каждый абзац приводит нового.
+CRY_MOST = 6
+#: Второй раз зверь подаёт голос не раньше, чем через столько абзацев, и только пока криков меньше, чем раз на
+#: :data:`CRY_EVERY` абзаца.
 CRY_AGAIN_AFTER = 5
-#: Крик — не чаще, чем раз на столько абзацев.
 CRY_EVERY = 2
 
 
@@ -51,7 +53,7 @@ BEASTS: Tuple[Beast, ...] = (
           "чижика канареек ласточек попугай попугая попугаю попугаем попугаи попугаев"),
     Beast("тюлень", "(кричит тюлень)", "тюлен тюленен тюленят нерп"),
     Beast("аллигатор", "(рычит крокодил)", "крокодил крокодильч аллигатор"),
-    Beast("аллигатор", "(шипит змея)", "змейк змееныш гадюк", "змея змеи змее змею змеей змеям змеями удав удава удаву "
+    Beast("змея", "(шипит змея)", "змейк змееныш гадюк", "змея змеи змее змею змеей змеям змеями удав удава удаву "
           "удавом удавы удавов"),
     Beast("волк", "(воет волк)", "волк волчиц волчон волчат волчищ", "волчок волчка волчку волчком"),
     Beast("медведь", "(рычит медведь)", "медвед медведиц медвежон медвежат потапыч"),
@@ -112,25 +114,23 @@ def cues(texts: Sequence[str], known: Sequence[str], placed: Mapping[int, str] =
     """После каких абзацев кто кричит: ``номер абзаца с нуля → зверь``. ``known`` — чьи крики есть у хоста. Правка
     сказки ставит крики с абзаца ``first``; какие стоят до него, говорит ``placed`` (номер абзаца → подпись).
 
-    Зверь подаёт голос там, где назван впервые, и ещё раз под конец, если рассказ о нём долгий
-    (:data:`CRY_AGAIN_AFTER`). После абзаца — один крик, всего — не чаще :data:`CRY_EVERY`. На ночь (:data:`LULLS`) —
-    ни одного."""
+    Зверь подаёт голос там, где назван впервые (:data:`CRY_MOST`), и ещё раз под конец, если рассказ о нём долгий
+    (:data:`CRY_AGAIN_AFTER`). После абзаца — один крик. На ночь (:data:`LULLS`) — ни одного."""
     if _lulls(texts):
         return {}
     heroes = [_heroes(text, known) for text in texts]
-    room = max(1, len(texts) // CRY_EVERY) - len(placed)
     heard: Dict[str, int] = {caption: spot for spot, caption in placed.items()}
     calls: Dict[int, Beast] = {}
 
-    def cry(spot: int, ready: Callable[[Beast], bool]) -> None:
+    def cry(spot: int, most: int, ready: Callable[[Beast], bool]) -> None:
         beast = next((beast for beast in heroes[spot] if ready(beast)), None)
-        if beast is not None and spot not in calls and len(calls) < room:
+        if beast is not None and spot not in calls and len(placed) + len(calls) < most:
             calls[spot], heard[beast.caption] = beast, spot
 
     for spot in range(first, len(texts)):
-        cry(spot, lambda beast: beast.caption not in heard)
+        cry(spot, CRY_MOST, lambda beast: beast.caption not in heard)
     for spot in reversed(range(first, len(texts))):
-        cry(spot, lambda beast: spot - heard.get(beast.caption, spot) >= CRY_AGAIN_AFTER)
+        cry(spot, len(texts) // CRY_EVERY, lambda beast: spot - heard.get(beast.caption, spot) >= CRY_AGAIN_AFTER)
     return calls
 
 

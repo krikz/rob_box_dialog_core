@@ -96,6 +96,15 @@ def beast_singer(text: str) -> str:
     return ALL_BEASTS if everyone or len(set(named)) > 1 else named[0]
 
 
+def sings_as_usual(text: str) -> bool:
+    """Песню просят голосом зверя, который петь не умеет: «спой калинку котом» — песня и будет, обычная. «Спой котом» —
+    мяуканье: кроме зверя и глагола, просить нечего."""
+    tokens = [token for token in name_tokens(text or "") if token not in kn.MUSIC_ADDRESS_WORDS]
+    beasts = {form for forms in kn.CREATURE_FORMS.values() for form in forms}
+    named = {*beasts, *BEAST_SING_VERBS, *kn.CREATURE_VOICE_LEADS, *kn.CREATURE_FILLER_WORDS, *kn.CREATURE_GENRES}
+    return bool(set(tokens) & BEAST_SING_VERBS) and bool(set(tokens) - named)
+
+
 def without_beast(text: str) -> str:
     """Реплика без слов о звере: «спой калинку голосом аллигатора» → «спой калинку», «пусть слон споёт катюшу» →
     «катюшу». Зверя не просят — как есть."""
@@ -135,7 +144,7 @@ def _playing(tokens: Sequence[str], spot: int) -> Optional[_Performer]:
     if token in BEAST_HEARD_AS:
         asked = _word(tokens, spot - 1) in BEAST_SING_VERBS
         return _Performer(BEAST_HEARD_AS[token], spot, spot + 1) if asked else None
-    beast = next((name for name, forms in kn.CREATURE_FORMS.items() if token in forms), "")
+    beast = next((name for name in BEAST_SINGERS if token in kn.CREATURE_FORMS.get(name, ())), "")
     first = _first_word(tokens, spot) if beast else -1
     return _Performer(beast, first, spot + 1) if first >= 0 else None
 
@@ -194,4 +203,5 @@ def _asks_about(tokens: Sequence[str]) -> bool:
     return False
 
 
-__all__ = ["ALL_BEASTS", "BEAST_CHOIR_FORMS", "BEAST_SINGERS", "BEAST_SING_VERBS", "beast_singer", "without_beast"]
+__all__ = ["ALL_BEASTS", "BEAST_CHOIR_FORMS", "BEAST_SINGERS", "BEAST_SING_VERBS", "beast_singer", "sings_as_usual",
+           "without_beast"]
