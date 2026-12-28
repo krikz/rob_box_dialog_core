@@ -54,7 +54,8 @@ from openai import AsyncOpenAI
 from rob_box_harness.config import LLMConfig
 from rob_box_harness.errors import ConfigError
 from rob_box_harness.health import is_quota_exhausted
-from rob_box_harness.providers.first_chunk import await_with_deadline
+# Сторож молчания и его ошибка — общие с DeepSeek (0.7.369): ``FirstChunkTimeoutError`` отсюда по-прежнему импортируют.
+from rob_box_harness.providers.first_chunk import FIRST_CHUNK_TIMEOUT_S, FirstChunkTimeoutError, await_with_deadline
 from rob_box_harness.providers.reasoning import (
     REASONING_COMPLETE_TIMEOUT_S,
     is_reasoning_call,
@@ -160,7 +161,7 @@ CONSECUTIVE_429_LIMIT: int = 3
 #: логах), но слишком мало чтобы провайдер, который реально генерит
 #: ответ (TTFT ~3-5 с для наших моделей), мог «успеть» — если за 10 с
 #: ни одного чанка нет, провайдер с высокой вероятностью висит.
-DEFAULT_FIRST_CHUNK_TIMEOUT_S: float = 10.0
+DEFAULT_FIRST_CHUNK_TIMEOUT_S: float = FIRST_CHUNK_TIMEOUT_S
 
 #: Ретраи внутри ``AsyncOpenAI`` (issue #2939). SDK по умолчанию делает
 #: ``max_retries=2`` и логирует их только как «Retrying request» — живой
@@ -174,17 +175,6 @@ DEFAULT_SDK_MAX_RETRIES: int = 0
 #: применял его и к соединению, так что мёртвый хост выяснялся за 90 с.
 #: 5 с — как ``connect`` в ``rob_box_llm.providers.minimax.DEFAULT_TIMEOUT``.
 DEFAULT_CONNECT_TIMEOUT_S: float = 5.0
-
-
-class FirstChunkTimeoutError(TimeoutError):
-    """Провайдер молчит дольше first-chunk-гуарда (issue #2939).
-
-    Подкласс :class:`TimeoutError`, чтобы health-цепочка по-прежнему
-    считала его транзиентным, — но СВОИ ретраи на нём не делаем:
-    молчащий провайдер за следующие 10 с не оживёт, а бюджет хода
-    (сравним с бюджетом фразы STT #2767 — 20 с) уйдёт на ожидание
-    вместо фолбека на следующий провайдер.
-    """
 
 
 #: Подстроки ответа MiniMax «кончилась квота/баланс» (длинное окно, НЕ секундный burst): ``2056`` - Token Plan

@@ -175,8 +175,12 @@ def build_provider(
     # deliberately NOT forwarded here — ``build_deepseek_provider``'s own
     # 30s default is what the robot has always run with, and raising it
     # silently would change live latency behaviour, not just local runs.
+    # Сторож молчания и повторы — как у MiniMax выше (0.7.369): с 28.12.2026 DeepSeek - основной мозг робота, а без
+    # сторожа один его вызов шёл 42 с (два скрытых повтора SDK) - человек ждал молча, MiniMax в цепочке не позвали.
     return build_deepseek_provider(
         api_key=resolved_key,
         base_url=resolved_base_url or DEEPSEEK_DEFAULT_BASE_URL,
         model=resolved_model or DEEPSEEK_DEFAULT_MODEL,
+        first_chunk_timeout_s=MINIMAX_FIRST_CHUNK_TIMEOUT_S,
+        sdk_max_retries=0,
     )
