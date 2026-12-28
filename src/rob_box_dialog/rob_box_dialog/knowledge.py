@@ -938,7 +938,7 @@ EDIT_TOOL = "edit_music"
 LATER_TOOL = "later"
 LATER_GROUP = "later"
 LATER_STEMS: Tuple[str, ...] = ("напомн", "напомин", "таймер", "будильник", "разбуд", "засек", "запланир", "отлож")
-#: ...и просьбы ждать события. Человека робот дождётся («когда придёт Маша», ``later_meet.waits``), остального - нет, и сказать об этом
+#: ...и просьбы ждать события. Человека, кошку, конец песни робот дождётся (``later_events.waits``), остального - нет, и сказать об этом
 #: велит описание тула. Без него модель обещала: «Как только Маша появится, я с ней поздороваюсь» - 8 ответов из 12 (сухой стенд
 #: 27.12.2026).
 LATER_EVENT_STEMS: Tuple[str, ...] = ("как только", "следи за", "последи за", "карауль", "покарауль")
@@ -988,6 +988,11 @@ LATER_MET_CHAT_NOTE = (" [эту просьбу дали раньше, {asked}, 
                        "человеку - только вслух, через say_aloud: чата он не видит; снять его - camera_photo, он в кадре; снова не "
                        "откладывай]")
 LATER_MET_STRANGER = "человек, имени которого ты не знаешь,"
+#: То же для просьбы до события (``later_events``): «вижу кошку», «провод отключили».
+LATER_HAPPENED_NOTE = (" [эту просьбу дали раньше, {asked}{by}, и ждали события. Оно случилось только что: {what}. Пора, выполни просьбу; снова "
+                       "не откладывай]")
+LATER_SEEN_NOTE = (" [эту просьбу дали раньше, {asked}{by}, и ждали события. Оно случилось: {what} - прямо сейчас, передней камерой. Пора, выполни "
+                   "просьбу; просят фото - camera_photo; снова не откладывай]")
 #: Ответ того, кого робот спросил по чужой просьбе: без пометки модель говорила ему о нём же - «Степаныч сказал, что ключи у вахтёра».
 LATER_ANSWER_NOTE = (" [это говорит {who} - ты спросил по чужой просьбе. Ответил - поблагодари одной фразой: слова передаст код; переспросил - "
                      "объясни и спроси ещё раз]")
@@ -2989,8 +2994,8 @@ TOOL_QUESTIONS: Mapping[Tuple[str, str], ToolQuestion] = MappingProxyType({
 #: «Во сколько?» - «в десять», «О каком речь?» - «о таймере».
 MAP_ITEM_SEVERAL = "several"
 CHOICE_QUESTIONS: Mapping[Tuple[str, str], str] = MappingProxyType({
-    **{(LATER_TOOL, reason): "neutral" for reason in ("later_event", "later_from_whom", "later_no_hour", "later_no_time", "later_past",
-                                                      "later_which", "later_who", "later_who_you")},
+    **{(LATER_TOOL, reason): "neutral" for reason in ("later_charged", "later_event", "later_from_whom", "later_no_hour", "later_no_time",
+                                                      "later_past", "later_which", "later_who", "later_who_you")},
     (MAP_ITEM_TRIP_TOOL, MAP_ITEM_SEVERAL): "neutral",
     (MAP_ITEM_NAME_TOOL, MAP_ITEM_SEVERAL): "neutral",
     (MAP_ITEM_PHOTO_TOOL, MAP_ITEM_SEVERAL): "neutral",

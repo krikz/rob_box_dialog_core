@@ -1,7 +1,7 @@
 """Просьба о деле на потом (``later``, ADR-0182): вызов тула модели → что поставить, показать, перенести или отменить.
 
 Время из слов модели считает код (``when``): неясное не угадывается, лишние слова («через час после обеда») значат, что код его
-не понял. Вместо времени бывает встреча: «когда придёт Маша» (``later_meet``).
+не понял. Вместо времени бывает встреча: «когда придёт Маша» (``later_meet``) - или событие: «когда увидишь кошку» (``later_events``).
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from rob_box_dialog import later_meet
+from rob_box_dialog import later_events, later_meet
 from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed
 from rob_box_dialog.later_meet import Meeting
 from rob_box_dialog.waypoint_names import same_word, tokens
@@ -83,7 +83,9 @@ def _put(do: str, said: str, text: str, promise: str, now: datetime, heard: str)
     """Поставить: срок ``said`` (модель его не передала - из слов человека ``heard``), дело ``text`` и обещание."""
     if do not in (REMIND, ACT, TIMER):
         return None, "later_unknown"
-    met = later_meet.meeting(said or heard, f"{heard} {promise}", told=bool(said))
+    met = later_events.awaited(said or heard, heard, told=bool(said), promise=promise)
+    if met is not None and later_events.is_event(met.who):
+        return (None, "later_one") if later_events.several(met.said) else (_at_event(met, do, text, promise, _not_before(said, now)), "")
     if met is not None:
         return _at_meeting(met, do, text, promise, _not_before(said, now), heard)
     if do != TIMER and not text:
@@ -118,6 +120,16 @@ def _at_meeting(met: Meeting, do: str, text: str, promise: str, since: Optional[
     words, mine = "" if tells else later_meet.words_to_say(what), met.me or later_meet.to_me(heard)
     own = "" if tells or mine else own or (words if later_meet.from_himself(words) else "")
     return Order(REMIND, None, words, later_meet.saying(heard, words), meet=met, since=since, mine=mine, own=own), ""
+
+
+def _at_event(met: Meeting, do: str, text: str, promise: str, since: Optional[datetime]) -> Order:
+    """Поставить до события: передать слова тут некому - «напомни взять ключи», «скажи» говорят тому, кто просил."""
+    what = later_events.without(text)
+    if do == ACT and not later_events.only_tells(what, met.said):
+        promised = later_events.without(promise)
+        return Order(ACT, None, what, promised[:1].lower() + promised[1:], meet=met, since=since)
+    words = "" if later_events.only_tells(what, met.said) else later_meet.words_to_say(what)
+    return Order(REMIND, None, words, later_meet.REMINDS, meet=met, since=since, mine=True)
 
 
 def _not_before(said: str, now: datetime) -> Optional[datetime]:
@@ -165,7 +177,7 @@ def _refused(when: Optional[Moment], now: datetime, said: str) -> str:
     """Почему срок не годится; ``said`` - его слова: «завтра» без часа - вопрос «Во сколько?», а не «не понял», «когда закипит чайник» -
     событие, которого робот не заметит."""
     if when is None and has_form(said, _EVENT):
-        return "later_event"
+        return later_events.why_not(said) or "later_event"
     if when is None:
         return "later_no_hour" if names_day(said) else "later_no_time"
     if when.at <= now:
@@ -179,10 +191,15 @@ def _cancelled(said: str, text: str, now: datetime, heard: str) -> Order:
     every = not _ALL.isdisjoint(tokens(heard or text))
     named, rest = moment(Phrase(text), now, free=True)  # «разбудить завтра в семь» - и что, и на когда
     text = without_term(rest.spoken(), text) if named else text
-    met = later_meet.meeting(said, told=True)
+    met = later_events.awaited(said, told=True)
     when = None if met else _moment(said, now) if said else named
-    text = f"{text} {met.who}" if met else text  # «когда Маша придёт, ничего не говори» - дело до встречи с Машей
+    text = f"{text} {_whom(met)}" if met else text  # «когда Маша придёт, ничего не говори» - дело до встречи с Машей
     return Order(CANCEL, when, _with_kinds(text, heard), every=every, enough=has_word(heard, _ENOUGH))
+
+
+def _whom(met: Meeting) -> str:
+    """Чем условие отличает дело от других: имя - или слова события."""
+    return met.said.partition(" ")[2] if later_events.is_event(met.who) else met.who
 
 
 def _with_kinds(text: str, heard: str) -> str:
@@ -191,7 +208,7 @@ def _with_kinds(text: str, heard: str) -> str:
 
 def _moved(said: str, text: str, now: datetime, heard: str) -> Tuple[Optional[Order], str]:
     """Новый срок: «давай лучше в восемь», «раз в час», «добавь ещё пять минут» - или встреча: «лучше когда придёт Петя»."""
-    met = later_meet.meeting(said, told=True)
+    met = later_events.awaited(said, told=True)
     if met and (met.who or met.me):
         return Order(MOVE, None, _with_kinds(text, heard), meet=met, since=_not_before(said, now)), ""
     shift = _shift(said, heard)

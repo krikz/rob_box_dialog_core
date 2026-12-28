@@ -119,3 +119,36 @@ def test_the_nickname_comes_with_the_name():
     eyes = Eyes()
     eyes.watch.face("", "Рыжая", sure=True)
     assert (eyes.told[0].name, eyes.told[0].aliases) == ("", ("Рыжая",)), "имени нет - обращаться нечем"
+
+
+# -- «когда увидишь кошку» --------------------------------------------------------------------------------------------
+
+
+def test_the_cat_is_told_after_three_frames():
+    eyes = Eyes()
+    eyes.now += 200
+    for frame in range(BODY_FRAMES):
+        assert eyes.told == [], f"кадров {frame} - ещё не кошка"
+        eyes.watch.thing("cat", 0.8)
+        eyes.now += 0.5
+    assert [(seen.name, seen.aliases, seen.away) for seen in eyes.told] == [("*cat", (), 200.0)]
+
+
+@pytest.mark.parametrize("thing, confidence", [("cat", 0.4), ("chair", 0.9), ("", 0.9)])
+def test_a_doubtful_cat_and_a_chair_are_not_told(thing, confidence):
+    eyes = Eyes()
+    for _ in range(20):
+        eyes.watch.thing(thing, confidence)
+        eyes.now += 0.5
+    assert eyes.told == []
+
+
+def test_the_cat_does_not_hide_the_one_who_came_with_it():
+    """Пришёл незнакомый с собакой: «здесь кто-то есть» - и собака."""
+    eyes = Eyes()
+    eyes.now += 200
+    for _ in range(BODY_FRAMES + 6):
+        eyes.watch.body(0.8)
+        eyes.watch.thing("dog", 0.8)
+        eyes.now += 0.5
+    assert set(eyes.names()) == {"", "*dog"}
