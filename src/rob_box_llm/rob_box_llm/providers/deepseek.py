@@ -64,14 +64,15 @@ NO_THINKING_BODY: Mapping[str, Any] = MappingProxyType({"thinking": {"type": "di
 
 @dataclasses.dataclass(frozen=True)
 class DeepSeekHome:
-    """Где отвечает DeepSeek: адрес, быстрая модель, старшая (пусто - её там нет), переменная с ключом и есть ли у ключа
-    свой счёт, который можно спросить заранее."""
+    """Где отвечает DeepSeek: адрес, быстрая модель, старшая (пусто - её там нет), переменная с ключом, есть ли у ключа
+    свой счёт, который можно спросить заранее, и исполняет ли сервер ``tool_choice`` и ``json_object``."""
 
     base_url: str
     model: str
     writer_model: str
     key_env: str
     own_balance: bool
+    enforces: bool
 
 
 #: Настройка (переменная окружения): через кого звать DeepSeek. Пусто - напрямую, на своём счёте.
@@ -79,11 +80,13 @@ VIA_ENV = "DEEPSEEK_VIA"
 #: ``minimax`` - та же DeepSeek V4.1 Flash внутри подписки MiniMax: тратит недельную квоту плана, а не деньги
 #: (platform.minimax.io/docs/token-plan/intro). 28.12.2026 счёт DeepSeek опустел посреди дня, и Шифу велел думать через
 #: MiniMax. Замер с Sound Pi тем же днём, промпт робота в 12,5 тыс. токенов, 16 просьб: ответов 16 из 16, вызов 1,7 с по
-#: медиане; у MiniMax-M3 - 14 из 16 и 1,3 с. Обязательный тул, ``json_object`` и выключенное размышление работают,
-#: старшей модели нет: на ``deepseek-v4-pro`` ответ 400.
+#: медиане; у MiniMax-M3 - 14 из 16 и 1,3 с. Размышление выключается; старшей модели нет: на ``deepseek-v4-pro``
+#: ответ 400. ``tool_choice`` и ``json_object`` сервер принимает, но не исполняет: 18 запросов робота с ``required``,
+#: с именным ``command``, с ``json_object`` и без принуждения - везде 8-9 голых реплик.
 HOMES: Mapping[str, DeepSeekHome] = MappingProxyType({
-    "deepseek": DeepSeekHome("https://api.deepseek.com", "deepseek-flash", "deepseek-v4-pro", "DEEPSEEK_API_KEY", True),
-    "minimax": DeepSeekHome("https://api.minimax.io/v1", "DeepSeek-Flash", "", "MINIMAX_API_KEY", False),
+    "deepseek": DeepSeekHome("https://api.deepseek.com", "deepseek-flash", "deepseek-v4-pro", "DEEPSEEK_API_KEY", True,
+                             True),
+    "minimax": DeepSeekHome("https://api.minimax.io/v1", "DeepSeek-Flash", "", "MINIMAX_API_KEY", False, False),
 })
 
 
@@ -844,7 +847,8 @@ class DeepSeekProvider(_OpenAICompatibleProvider):
     # ADR-0150 §4.5: DeepSeek honours ``tool_choice`` and ``json_object``
     # response_format (api-docs.deepseek.com). No JSON-schema structured
     # output; reasoning is switched off on every request (``_ALWAYS_BODY``), so ``thinking=False`` and
-    # ``tool_choice=True`` are honest (#3798); 128K context.
+    # ``tool_choice=True`` are honest (#3798); 128K context. Another server with the same model may not:
+    # :attr:`capabilities`.
     _CAPABILITIES = dataclasses.replace(
         _OpenAICompatibleProvider._CAPABILITIES,
         tool_choice=True,
@@ -869,6 +873,14 @@ class DeepSeekProvider(_OpenAICompatibleProvider):
             timeout=timeout,
             client=client,
         )
+
+    @property
+    def capabilities(self) -> ProviderCapabilities:
+        """Возможности по адресу, а не по настройке: колонка зовёт оба дома сразу. Сервер, который ``tool_choice`` и
+        ``json_object`` не исполняет (:data:`HOMES`), их и не обещает — ``degrade.select_mode`` берёт ``tool_offered``."""
+        if any(home.base_url == self._base_url.rstrip("/") and not home.enforces for home in HOMES.values()):
+            return dataclasses.replace(self._CAPABILITIES, tool_choice=False, json_mode=False)
+        return self._CAPABILITIES
 
     def _post_process_response(self, resp: Any) -> Any:
         """Отказ (квота, ключ) MiniMax кладёт в тело ответа с кодом 200; у самого DeepSeek такого конверта нет."""

@@ -20,6 +20,12 @@ T = TypeVar("T")
 COMMAND_TOOL = "command"
 
 _JSON_INSTRUCTION = "Отвечай ровно одним JSON-объектом команды без пояснений вокруг."
+#: Напоминание в самом конце запроса, где тул ``command`` предложен без принуждения. Замер 28.12.2026 на сервере
+#: MiniMax, 18 запросов робота по 13,7 тыс. токенов: DeepSeek-Flash звала тул с первого раза 18 раз из 18
+#: (без напоминания 9 голых реплик из 15), MiniMax-M3 - 15 из 18 (без него 9). Голую реплику ход переспрашивает,
+#: а это ещё 1,5-1,8 с тишины. То же самое в конце системного промпта (добавка моста) модель пропускает мимо.
+_OFFERED_TAIL = ("<reply_format>Ответь ровно одним вызовом тула command. Речь — поле speech. "
+                 "Текст вне вызова человек не услышит.</reply_format>")
 
 
 @dataclass(frozen=True)
@@ -31,6 +37,7 @@ class ModeRequest:
     tool_choice: str | None = None  # "required" | "auto" | None
     response_format: Mapping[str, Any] | None = None
     instruction: str = ""  # добавка к системному промпту (одинакова по смыслу во всех режимах)
+    tail: str = ""  # добавка в конец последнего сообщения запроса
 
 
 @dataclass(frozen=True)
@@ -57,7 +64,9 @@ class FieldChannel:
             return ModeRequest(mode, response_format=fmt)
         if mode in ("tool_choice", "tool_offered"):
             tool = _function_tool(COMMAND_TOOL, "Выдать команду роботу", self._schema)
-            return ModeRequest(mode, tools=(tool,), tool_choice="required" if mode == "tool_choice" else None)
+            if mode == "tool_choice":
+                return ModeRequest(mode, tools=(tool,), tool_choice="required")
+            return ModeRequest(mode, tools=(tool,), tail=_OFFERED_TAIL)
         if mode == "json_mode":
             return ModeRequest(mode, response_format={"type": "json_object"}, instruction=_JSON_INSTRUCTION)
         return ModeRequest(mode, instruction=_JSON_INSTRUCTION)

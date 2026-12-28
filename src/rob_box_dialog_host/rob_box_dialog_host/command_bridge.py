@@ -5,8 +5,9 @@
 для цикла ``AgentCore``) больше нет (#4354 B2):
 
 * **форма запроса — по возможностям адаптера**, а не по промпту: ``degrade.select_mode(capabilities)`` →
-  ``tool_choice`` (DeepSeek: тул ``command`` + ``tool_choice="required"``) | ``tool_offered`` (MiniMax: тул ``command``
-  без ``tool_choice`` — принуждение сервер не исполняет, ADR-0143, замер #3698 ч.7d) | ``json_mode`` /
+  ``tool_choice`` (DeepSeek: тул ``command`` + ``tool_choice="required"``) | ``tool_offered`` (сервер MiniMax: тул
+  ``command`` без ``tool_choice`` — принуждение он не исполняет, ADR-0143, замер #3698 ч.7d; вместо него —
+  напоминание в конце последнего сообщения, :func:`_with_tail`) | ``json_mode`` /
   ``structured_output`` | ``json_in_text``; запрос строит ``speech_channel.FieldChannel`` (решение О4: речь — поле
   ``speech``), тула ``speak_text`` модель в этом режиме не видит — слот речи один;
 * **ответ разбирает один парсер** ``rob_box_dialog.command.parse``; что из команды получает ход — :func:`for_turn`
@@ -126,6 +127,19 @@ def _with_note(messages: Sequence[LLMMessage], note: str) -> List[LLMMessage]:
         out[0] = replace(out[0], content=f"{out[0].content}\n\n{note}")
         return out
     return [LLMMessage(role="system", content=note), *out]
+
+
+def _with_tail(messages: List[LLMMessage], tail: str) -> List[LLMMessage]:
+    """Дописать ``tail`` в конец последнего сообщения — реплики человека или ответа тула: дальше модели остаётся
+    только ответить. Начало сообщения прежнее: по нему ход узнаёт данные ``query`` (:func:`query_done`). После
+    сообщения другой роли и после картинки ``tail`` идёт отдельной репликой."""
+    if not tail:
+        return messages
+    last = messages[-1]
+    if last.role not in ("user", "tool") or not isinstance(last.content, str):
+        return [*messages, LLMMessage(role="user", content=tail)]
+    result = last.tool_result and replace(last.tool_result, content=f"{last.tool_result.content}\n{tail}")
+    return [*messages[:-1], replace(last, content=f"{last.content}\n{tail}", tool_result=result)]
 
 
 def _tool_name(tool: Mapping[str, Any]) -> str:
@@ -401,7 +415,7 @@ class CommandModeLLM(LLMProvider):
             extra["response_format"] = dict(request.response_format)
         shaped = replace(base, tool_choice=request.tool_choice or base.tool_choice, extra=extra)
         note = mode_note(self.mode, request, schema, self._own)
-        return _with_note(list(messages), note), [*request.tools, *native], shaped
+        return _with_tail(_with_note(list(messages), note), request.tail), [*request.tools, *native], shaped
 
     async def answer(self, ask: Ask, msgs: List[LLMMessage], offered: Sequence[Mapping[str, Any]],
                      widen: bool = False) -> LLMResponse:
