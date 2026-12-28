@@ -51,6 +51,16 @@ def waiting(deed: Deed, since: Optional[datetime], now: datetime) -> str:
     return f"{when} {deed.promise}{' тебе' if to_you else ''}{later_meet.told(deed.text)}"
 
 
+def hint(deed: Deed, title: str) -> str:
+    """Дело, названное тому, кто о нём не спрашивал: у встречи с человеком - только с кем; слова, что передать или спросить, - его тайна:
+    «Такого у меня нет. Есть: когда увижу Машу — передать слова» (робот №41, 28.12.2026: ответ на «выключайся» зачитал чужое сообщение).
+    Событие, условное слово и манера - как есть."""
+    private = deed.meet and not deed.manner and not later_events.is_event(deed.meet) and not later_spoken.is_spoken(deed.meet)
+    if not private or not deed.text:
+        return title
+    return f"{deed.said} — {'передать слова' if deed.kind == REMIND else 'просьба'}"
+
+
 def promise_to_wait(deed: Deed, waited: str, known: bool) -> str:
     """«Запомнил»: «Когда придёт Маша, передам: ужин в холодильнике.» ``known`` - знает ли робот этого человека в лицо. О проводе он узнаёт
     по вольтам, и не сразу, а что все ушли - когда давно никого."""
@@ -200,5 +210,5 @@ def _left(seconds: float, after: bool = False) -> str:
     return span_words(max(step, step * round(seconds / step)), left=not after)
 
 
-__all__ = ["EVERY_LASTS_S", "about", "again", "answered", "capital", "done", "here", "is_trip", "line", "met_line", "met_report", "on_word",
+__all__ = ["EVERY_LASTS_S", "about", "again", "answered", "capital", "done", "here", "hint", "is_trip", "line", "met_line", "met_report", "on_word",
            "promise", "promise_to_wait", "title", "waiting"]
