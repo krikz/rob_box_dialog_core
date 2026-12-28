@@ -72,6 +72,7 @@ _QUOTED = re.compile(r"(?<!\w)(?:(?:скажи|сообщи|передай|на�
 _NOTICE = frozenset("что об этом о том приход приходе приходу здесь тут дверь двери дверью за в он она рядом пришедший мне нам сюда уже "
                     "наконец тебя тебе вас вам хозяина хозяину хозяин собеседнику".split())
 _TOPIC = re.compile(r"(?:про|о|об|обо|насч[её]т)\s", re.IGNORECASE)
+_GREETING, _SO_THAT = re.compile(r"(?:[а-яё]+(?:ой|ый|ий|ое|ее) )?(?:привет|спасибо)\w*$", re.IGNORECASE), re.compile(r"чтобы?\s", re.IGNORECASE)
 _RETELLS = re.compile(r"(?<!\w)(?:тому|кто|чтобы?|перед\w+|сказ\w+|прос\w+|от|ты|теб\w+)(?!\w)")
 _MYSELF = frozenset("я мне меня мной мой моя мое мои мою моей мы нам нас нами наш наша наше наши нашу".split())
 
@@ -193,8 +194,10 @@ def saying(heard: str, words: str) -> str:
 
 
 def told(words: str) -> str:
-    """Слова после «передам» и «напомню»: « про отчёт», «: ужин в холодильнике»."""
-    return f" {words}" if _TOPIC.match(words) else f": {words}"
+    """Слова после «передам» и «напомню»: « про отчёт», « привет», «, чтобы зашла», «: ужин в холодильнике»."""
+    if _TOPIC.match(words) or _GREETING.match(words):
+        return f" {words}"
+    return f", {words}" if _SO_THAT.match(words) else f": {words}"
 
 
 def asks(words: str) -> bool:

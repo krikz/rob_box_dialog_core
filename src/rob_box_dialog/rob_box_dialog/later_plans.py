@@ -10,16 +10,20 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_events, later_spoken, phrases
+from rob_box_dialog import later_events, later_pass, later_spoken, phrases
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.waypoint_names import same_word, tokens
-from rob_box_dialog.when import by_name, names_new_year, names_time
+from rob_box_dialog.when import by_name, names_moment, names_new_year, names_time, only_moment
 from rob_box_dialog.words import asks_question, has_form, has_word
 
 #: «Хватит ездить»: после «хватит» - чего не делать, а не новая просьба.
 _INFINITIVE = ("ть", "ться", "ти", "тись", "чь")
 #: Раздел снимка хода: дела так, как их называют вслух.
 SECTION = "planned"
+#: «Что у тебя запланировано?», «какие у тебя планы?», «чего ты ждёшь?» - вопрос, пока он короткий.
+_ASKING, _ASKED_MOST = frozenset("что чего кого какие какой какая есть".split()), 8
+_PLANNED, _TO_PLAN = "запланир", "запланируй"
+_AHEAD = frozenset("планы планов ждешь ожидаешь напоминания напоминаний таймеры таймеров будильники будильников".split())
 
 
 def known(ports: Any) -> Tuple[Any, ...]:
@@ -65,6 +69,31 @@ def about(ports: Any, rest: str) -> bool:
     return any(all(any(same_word(word, other) for other in words) for word in said) for words in planned)
 
 
+def for_later(snapshot: Any, text: str) -> bool:
+    """Просят не сейчас, и отложить есть чем: «через пять минут спой хором катюшу», «когда увидишь собаку, полай» (ADR-0182). Код такого сам не
+    исполняет: робот лаял, пока его просили ждать собаку (сухой стенд 28.12.2026, 4 из 4)."""
+    return kn.LATER_TOOL in tools_for(agent_spec(snapshot.agent), snapshot.owners) and (names_moment(text) or later_events.waits(text))
+
+
+def off_later(snapshot: Any, text: str, rest: str) -> bool:
+    """Музыку просят выключить потом: «когда все уйдут, выключи музыку», «через час выключи музыку» - под музыку код выключал её сразу, и ждать
+    было уже нечего (робот, 28.12.2026). ``rest`` - слова после просьбы: «выключи музыку, когда придёт Маша» - о ней же, «выключи музыку и
+    через час включи снова» - уже другая."""
+    met = later_events.awaited(rest) if rest else None
+    alone = only_moment(rest) or met is not None and not later_events.waits(rest)
+    return for_later(snapshot, text if alone or not rest else text.rpartition(rest)[0])
+
+
+def asked(text: str, planned: bool) -> bool:
+    """Спрашивают, что впереди: ответит список, а не память модели о разговоре - она называла и отменённое (робот, 28.12.2026). «Какие у тебя
+    планы?», пока ничего не отложено (``planned``), - разговор."""
+    said = tokens(text)
+    if len(said) > _ASKED_MOST or _ASKING.isdisjoint(said) or has_word(text, kn.LATER_FORGET_STEMS) or names_moment(text):
+        return False
+    return (any(word.startswith(_PLANNED) and not word.startswith(_TO_PLAN) for word in said)
+            or planned and not _AHEAD.isdisjoint(said))
+
+
 def cancels(text: str) -> bool:
     """Слова об отмене: «отмени», «больше не надо», «перестань»."""
     return has_word(text or "", kn.LATER_CANCEL_STEMS)
@@ -94,22 +123,32 @@ def owed(text: str, cmd: Any, planned: bool = False, wake_words: Optional[Sequen
         return kn.VIOLATION_LATER_NOT_CANCELLED if planned else kn.VIOLATION_LATER_FORGOTTEN
     if names_new_year(said) and has_word(said, kn.LATER_NEW_YEAR_STEMS):
         return kn.VIOLATION_LATER_NOT_NOW
-    return kn.VIOLATION_LATER_FORGOTTEN if _not_for_now(said, wake_words) else ""
+    return kn.VIOLATION_LATER_FORGOTTEN if _not_for_now(said, wake_words) or _only_promises(said, cmd) else ""
 
 
 def by_code(reason: str, text: str) -> Dict[str, str]:
     """Условное слово, о котором модель и со второго раза только говорит («Хорошо, буду лаять, когда скажете „фас“» - 2 ответа из 4, сухой стенд
-    28.12.2026), ставит и снимает код: аргументы тула. О другом - пусто: команда модели идёт как есть."""
+    28.12.2026), ставит и снимает код: аргументы тула. Так же - слова, которые обещано передать. О другом - пусто: команда модели идёт как
+    есть."""
     if reason == kn.VIOLATION_LATER_NOT_CANCELLED:
         return {"do": "cancel", "what": text}
     when, what = later_spoken.order(text) if reason == kn.VIOLATION_LATER_FORGOTTEN else ("", "")
-    return {"do": "act", "when": when, "what": what} if what else {}
+    if what:
+        return {"do": "act", "when": when, "what": what}
+    words, when = later_pass.passed(text).words, "" if names_time(text) else later_pass.condition(text)
+    return {"do": "remind", "when": when, "what": words} if reason == kn.VIOLATION_LATER_FORGOTTEN and words and when else {}
 
 
 def _not_for_now(said: str, wake_words: Optional[Sequence[str]]) -> bool:
     """Без тула не сбудется: «через час напомни», «когда придёт Маша, скажи ей…»."""
     timed = has_word(said, kn.LATER_MUST_STEMS) and (names_time(said) or by_name(said) != said)
     return timed or later_events.waits(said) and not asks_question(later_events.without(said), wake_words)
+
+
+def _only_promises(said: str, cmd: Any) -> bool:
+    """«Передай Маше…» - «Хорошо, передам», а тула в команде нет: не передаст. Записала в память - тоже; поехала искать - передаст."""
+    goes = any(call.tool in (kn.FIND_TOOL, *kn.MOTION_TOOLS) for call in cmd.actions)
+    return not goes and has_form(cmd.speech or "", kn.LATER_PASS_CLAIMS) and bool(later_pass.whom(said))
 
 
 def _only_claims(speech: str, planned: bool) -> bool:
@@ -135,4 +174,5 @@ def goes_on(ports: Any, chain_run: Any) -> str:
     return phrases.text("later.goes_on", when=again) if again else ""
 
 
-__all__ = ["SECTION", "about", "by_code", "cancels", "forgets", "goes_on", "known", "owed", "retells", "titles", "with_tool"]
+__all__ = ["SECTION", "about", "asked", "by_code", "cancels", "for_later", "forgets", "goes_on", "known", "off_later", "owed", "retells", "titles",
+           "with_tool"]

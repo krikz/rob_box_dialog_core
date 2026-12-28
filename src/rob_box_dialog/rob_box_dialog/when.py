@@ -394,6 +394,12 @@ def names_moment(text: str) -> bool:
     return bool(_PUTS_OFF.search(text or "")) or moment(Phrase(text or ""), _ANY_NOON, free=True)[0] is not None
 
 
+def only_moment(text: str) -> bool:
+    """Срок и ничего больше: «через час», «в семь вечера»."""
+    found, rest = moment(Phrase(text or ""), _ANY_NOON, free=True)
+    return found is not None and not rest.words
+
+
 #: На вопрос «есть ли в словах срок» (:func:`names_time`) годится любой момент.
 _ANY_NOON = datetime(2026, 12, 23, 12, 0)
 #: «каждые десять минут», «каждый час», «раз в полчаса»; «каждый день» — это по дням (:data:`_DAYS`).
@@ -665,5 +671,5 @@ def days_words(days: str) -> str:
 
 
 __all__ = ["DAY", "HOUR", "MINUTE", "Moment", "Phrase", "Span", "WEEK", "by_name", "date_words", "day_words", "days_words", "every_words",
-           "hour_words", "moment", "moment_words", "names_day", "names_moment", "names_new_year", "names_time", "plural", "puts_off", "span_words", "spans",
+           "hour_words", "moment", "moment_words", "names_day", "names_moment", "names_new_year", "names_time", "only_moment", "plural", "puts_off", "span_words", "spans",
            "spelled", "until_words", "without_term"]

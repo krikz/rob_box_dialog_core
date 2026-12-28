@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from rob_box_dialog import later_events, later_meet, later_spoken
+from rob_box_dialog import later_events, later_meet, later_pass, later_spoken
 from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed
 from rob_box_dialog.later_meet import Meeting
 from rob_box_dialog.waypoint_names import same_word, tokens
@@ -83,7 +83,7 @@ def _put(do: str, said: str, text: str, promise: str, now: datetime, heard: str)
     """Поставить: срок ``said`` (модель его не передала - из слов человека ``heard``), дело ``text`` и обещание."""
     if do not in (REMIND, ACT, TIMER):
         return None, "later_unknown"
-    met = later_events.awaited(said or heard, heard, told=bool(said), promise=promise)
+    met = _awaited(do, said, promise, now, heard)
     if met is not None and later_spoken.is_spoken(met.who):
         return _on_word(met, do, text, promise, heard)
     if met is not None and later_events.is_event(met.who):
@@ -95,6 +95,16 @@ def _put(do: str, said: str, text: str, promise: str, now: datetime, heard: str)
     when, term = _term(do, said, now, heard), said or heard
     refused = _refused(when, now, term)
     return (None, refused) if refused or when is None else (_in_time(do, when, text, promise, now, term, heard), "")
+
+
+def _awaited(do: str, said: str, promise: str, now: datetime, heard: str) -> Optional[Meeting]:
+    """Чего ждать вместо срока. «Передай Маше, что ужин готов» - встречи с ней, хотя о ней и не сказано."""
+    met = later_events.awaited(said or heard, heard, told=bool(said), promise=promise)
+    if do == TIMER or met is not None and (met.who or met.me):
+        return met
+    when = None if met else _term(do, said, now, heard)
+    named = later_pass.condition(heard) if when is None or when.at <= now else ""
+    return later_meet.meeting(named) if named else met
 
 
 def _in_time(do: str, when: Moment, text: str, promise: str, now: datetime, term: str, heard: str) -> Order:

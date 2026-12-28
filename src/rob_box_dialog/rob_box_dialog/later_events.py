@@ -21,6 +21,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import later_meet, later_spoken, phrases
 from rob_box_dialog.later_meet import ANYONE, Meeting
 from rob_box_dialog.waypoint_names import same_word
+from rob_box_dialog.when import names_moment
 
 #: Перемены у самого робота: провод зарядки, конец музыки - и то, что он договорил и доехал.
 UNPLUGGED, PLUGGED, MUSIC_OVER, FREE = "*unplugged", "*plugged", "*music_over", "*free"
@@ -50,6 +51,7 @@ _ANIMALS, _PASSES = ("cat", "dog", "bird"), ("пробеж", "пробега", "
 _IRREGULAR = {"пса": "пёс", "псу": "пёс", "псом": "пёс", "псы": "пёс", "псов": "пёс"}
 
 _TOKEN = re.compile(r"[\w-]+|[,.;:!?—–]")
+_SENTENCES = re.compile(r"[^.!?…]+[.!?…]*")
 _LEADS = frozenset("когда если едва".split())
 _WIRE = ("провод", "шнур", "кабел", "зарядк", "заряд", "розетк", "питани")
 _OFF = ("отключ", "отсоедин", "вытащ", "вытян", "выдерн", "выдерг", "сним", "снял", "сняли", "выну", "вынеш", "вынут", "убер", "отцеп",
@@ -165,6 +167,12 @@ def only_tells(text: str, said: str) -> bool:
 def several(said: str) -> bool:
     """Ждать просят сразу нескольких: «когда увидишь кошку или собаку»."""
     return len({thing for word in said.split() for thing in _things(word)}) > 1
+
+
+def of_now(speech: str) -> str:
+    """Слова робота без тех, где он говорит о деле на потом: «Жду кошку: когда увижу - пришлю фото» - рассказ, а не обещание прислать
+    сейчас (робот, 28.12.2026: на «что у тебя запланировано?» верный ответ модели отбили дважды - «Этого я не сделал»)."""
+    return "".join(one for one in _SENTENCES.findall(speech or "") if awaited(one, told=True) is None and not names_moment(one)).strip()
 
 
 def happened(key: str, said: str = "") -> str:
@@ -368,4 +376,4 @@ def _plain(word: str) -> str:
 
 
 __all__ = ["FREE", "LEFT", "LEFT_S", "MUSIC_OVER", "OwnState", "PLUGGED", "SETTLE_S", "THINGS", "Turned", "UNPLUGGED", "already", "awaited", "happened",
-           "is_event", "is_thing", "of_dialogue", "only_tells", "several", "waits", "why_not", "without"]
+           "is_event", "is_thing", "of_dialogue", "of_now", "only_tells", "several", "waits", "why_not", "without"]

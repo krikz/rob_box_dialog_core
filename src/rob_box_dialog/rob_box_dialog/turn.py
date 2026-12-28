@@ -119,7 +119,7 @@ from rob_box_dialog import theme_switch
 from rob_box_dialog import phrases
 from rob_box_dialog import tool_ask
 from rob_box_dialog import track_ref
-from rob_box_dialog import later, later_events, later_plans, search_offer, trip_ask, way_back
+from rob_box_dialog import later, later_pass, later_plans, search_offer, trip_ask, way_back
 from rob_box_dialog import action_chain, chain_company
 from rob_box_dialog.about_only import about_only, nickname_of, nicknames
 from rob_box_dialog.address import ASK_REPLY, GREETING_REPLY, GREETING_WAKE, HELD, SOURCE_TELEGRAM, VOICE, WORDLESS, Addressed
@@ -143,6 +143,7 @@ from rob_box_dialog.grammar import Tier1Command, Voices, match, own_voices, voic
 from rob_box_dialog.heard import (HEARD_MARK, STOP_REASK_REASON, should_reask_stop,
                                   stop_reask_phrase)
 from rob_box_dialog.interrupt import Interrupt, interrupt_for, music_calls, stops_music
+from rob_box_dialog.later_plans import for_later
 from rob_box_dialog.music_state import after_stop
 from rob_box_dialog.rap_ask import chimera_rap
 from rob_box_dialog.reply_grammar import NAME, classify_reply
@@ -153,7 +154,6 @@ from rob_box_dialog.session import Session, SessionSnapshot, SpeakerRef
 from rob_box_dialog.speaker_adapter import asks_recognized, known_voice_registers, recognition_reply, speaker_block
 from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
 from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
-from rob_box_dialog.when import names_moment
 from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form, has_word,
                                   music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
 from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, camera_only, catalogs_asked,
@@ -190,6 +190,8 @@ GO_BY_WORDS = "go_by_words"
 CONFIRM_BY_WORDS = "confirm_by_words"
 #: ...и ответа кода о времени и числе (:func:`answer_clock`).
 CLOCK_BY_CODE = "clock"
+#: ...и список дел на потом (:func:`answer_plans`).
+PLANS_BY_CODE = "plans"
 #: ...и подложки, которую код поставил идущему выступлению (:func:`back_performance`).
 BACKED_BY_CODE = "backing"
 #: Что ход делал, если его отменили, пока код читал для модели (:func:`read_by_code`).
@@ -715,13 +717,6 @@ def goal_counts(turn: "_Turn") -> FrozenSet[int]:
 def own_tools(snapshot: SessionSnapshot) -> FrozenSet[str]:
     """Тулы, которые есть у агента сессии при владельцах продукта (``agents.tools_for``)."""
     return frozenset(tools_for(agent_spec(snapshot.agent), snapshot.owners))
-
-
-def for_later(snapshot: SessionSnapshot, text: str) -> bool:
-    """Просят не сейчас, и отложить есть чем: «через пять минут спой хором катюшу», «когда увидишь собаку, полай» (ADR-0182). Заказ кодом
-    (:mod:`rob_box_dialog.code_order`) и форма пения исполнили бы это сразу: робот лаял, пока его просили ждать собаку (сухой стенд
-    28.12.2026, 4 из 4)."""
-    return kn.LATER_TOOL in own_tools(snapshot) and (names_moment(text) or later_events.waits(text))
 
 
 def sung_words(text: str, sing: str, snapshot: SessionSnapshot) -> str:
@@ -1251,6 +1246,22 @@ async def answer_recognized(engine: "TurnEngine", turn: "_Turn", snap: SessionSn
     return True
 
 
+async def answer_plans(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
+    """«Что у тебя запланировано?», «чего ты ждёшь?» (``later_plans.asked``, ADR-0182): список говорит тул дел, 0 вызовов LLM. Модель
+    отвечала из разговора и назвала условное слово, которое её уже попросили забыть (робот, 28.12.2026)."""
+    if len(turn.heard) > 1 or kn.LATER_TOOL not in own_tools(snap) or not later_plans.asked(request_of(turn), turn.planned):
+        return False
+    results = await engine._execute(turn, (ToolCall(kn.LATER_TOOL, {"do": "list"}),), snap)
+    if engine._stale(turn, PLANS_BY_CODE):
+        return True
+    said = next((str(result.data.get("summary") or "") for result in results if result.status == "done"), "")
+    if said:
+        turn.stage, turn.reason = "done", PLANS_BY_CODE
+        engine._log.info(f"{LOG_MARK} что запланировано: ответ кодом, LLM не зовётся turn={turn.turn_id}")
+        engine._say(turn, said)
+    return bool(said)
+
+
 async def answer_clock(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
     """«Который час?», «какое завтра число?» (``clock_ask``): тул часов зовёт код и говорит то, о чём спросили, 0
     вызовов LLM. Вопрос после вейка посреди фразы - тоже он (как запасной разбор Tier-1). ``False`` - спросили не об
@@ -1315,13 +1326,13 @@ def sing_label(form: Form) -> str:
 
 async def handled_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
     """Модели этот ход целиком не нужен: его проглотила тишина (:func:`hold_silence`), ответил код
-    (:func:`answer_listen_only`, :func:`answer_recognized`, :func:`answer_clock`), его понял идущий маршрут
+    (:func:`answer_listen_only`, :func:`answer_recognized`, :func:`answer_clock`, :func:`answer_plans`), его понял идущий маршрут
     (:func:`route_by_words`), код добавил музыку к сказке (:func:`back_performance`) или в реплике две просьбы, и у
     каждой свой ход (:func:`words_then_song`, :func:`cry_beside`)."""
     if hold_silence(engine, turn) or answer_listen_only(engine, turn) or await answer_recognized(engine, turn, snap):
         return True
     return (await route_by_words(engine, turn, snap) or await answer_clock(engine, turn, snap)
-            or await back_performance(engine, turn, snap)
+            or await answer_plans(engine, turn, snap) or await back_performance(engine, turn, snap)
             or await words_then_song(engine, turn, snap) or await cry_beside(engine, turn, snap))
 
 
@@ -1336,7 +1347,7 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
                         known_people(engine._ports), goal_running(engine), elsewhere)
     form = replace(form, heading=heading_now(engine, turn), trip_told=trip_question_judged(engine, turn),
                    places_due=places_due(engine, turn), back=back_place(engine, elsewhere),
-                   forget_due=forget_ask.due(asked_by_person(turn)), forgot=forgot_before(engine, turn))
+                   forget_due=forget_ask.due(asked_by_person(turn)), forgot=forgot_before(engine, turn), planned=turn.planned)
     over = " поверх играющего" if form.sing_over else ""
     kinds = "" if form.backing else " подложка=песня,рэп"  # сказка, анекдот, стих - без бита, музыку не просили
     tools = list(form.closed_tools()) or "-"
@@ -1351,11 +1362,20 @@ async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot)
             await engine._understand(turn, snap)
 
 
+def words_for_another(turn: "_Turn", snap: SessionSnapshot) -> Optional[Command]:
+    """«Передай Маше, что ужин готов» (``later_pass.order``, ADR-0182): дело до встречи с ней ставит код. Срок просьбы уже подошёл (Маша здесь) -
+    снова не откладывает."""
+    if turn.source == kn.LATER_SOURCE or turn.met or kn.LATER_TOOL not in own_tools(snap):
+        return None
+    args = later_pass.order(strip_wake_word(asked_by_person(turn), turn.wake_words))
+    return Command(actions=(ToolCall(kn.LATER_TOOL, args),)) if args else None
+
+
 async def order_by_code(engine: "TurnEngine", turn: "_Turn", form: Form, snap: SessionSnapshot) -> bool:
     """Заказ, для которого всё есть в реплике («спой хором катюшу», ``code_order``; rob_box_project#5542): исполняет
     код, 0 вызовов LLM, фраза — из исхода тула. ``False`` — ход идёт модели; подхват из нескольких фраз — тоже: что
     из сказанного просьба, решает она."""
-    order = code_order(form, snap) if len(turn.heard) < 2 else None
+    order = words_for_another(turn, snap) or code_order(form, snap) if len(turn.heard) < 2 else None
     if order is None:
         return False
     await clip_over(engine, turn)
@@ -2508,12 +2528,12 @@ def shown_with_speech(log: Any, turn: "_Turn", cmd: Command, own: Collection[str
 
 
 def word_by_code(log: Any, turn: "_Turn", snapshot: SessionSnapshot, cmd: Command, last: bool) -> Command:
-    """Повтора у модели больше нет, а условное слово так и не записано или не забыто (:func:`later_owed`) - вызовом кода
-    (``later_plans.by_code``, ADR-0182). Её слова не звучат: что вышло, скажет тул."""
+    """Повтора у модели больше нет, а условное слово так и не записано или не забыто, слова для Маши никто не передаст (:func:`later_owed`) -
+    вызовом кода (``later_plans.by_code``, ADR-0182). Её слова не звучат: что вышло, скажет тул."""
     args = {} if retry_left(turn, last) else later_plans.by_code(later_owed(snapshot, turn, cmd), turn.text)
     if not args:
         return cmd
-    log.info(f"{LOG_MARK} условное слово: код добавил {kn.LATER_TOOL} {args['do']} (модель тул не звала) turn={turn.turn_id}")
+    log.info(f"{LOG_MARK} дело на потом: код добавил {kn.LATER_TOOL} {args['do']} (модель тул не звала) turn={turn.turn_id}")
     return replace(cmd, speech=None, perform=None, ask=None, actions=(ToolCall(kn.LATER_TOOL, args),))
 
 
@@ -5222,15 +5242,29 @@ def progress_due(engine: "TurnEngine", turn: _Turn) -> Optional[str]:
     return engine._pick(kn.PROGRESS_PHRASES.get(turn.waiting, kn.PROGRESS_LLM_PHRASE))
 
 
-async def _progress(engine: "TurnEngine", turn: _Turn) -> None:
+async def _progress(engine: "TurnEngine", turn: _Turn, after_s: Optional[float] = None) -> None:
     import asyncio  # noqa: PLC0415
 
-    await asyncio.sleep(kn.PROGRESS_AFTER_S)
+    await asyncio.sleep(kn.PROGRESS_AFTER_S if after_s is None else after_s)
     text = progress_due(engine, turn)
     if text:
         engine._log.info(f"{LOG_MARK} промежуточная фраза: ждём {turn.waiting} {turn.deadline.elapsed():.1f} с "
                          f"turn={turn.turn_id}")
         engine._say(turn, text, filler=True)  # заглушка: в окне есть, «повтори» её не повторяет (n808)
+
+
+async def _acting(engine: "TurnEngine", turn: _Turn, run: Awaitable[Any]) -> Any:
+    """Исходы действий хода. Тул из ``knowledge.PROGRESS_TOOL_AFTER_S`` отвечает не сразу - его фраза ожидания звучит,
+    пока он работает («Сейчас поищу.»): одна за ход, как и всякая промежуточная (:func:`progress_due`)."""
+    import asyncio  # noqa: PLC0415
+
+    after_s = kn.PROGRESS_TOOL_AFTER_S.get(turn.waiting_tool)
+    hint = None if after_s is None else asyncio.ensure_future(_progress(engine, turn, after_s))
+    try:
+        return await turn.deadline.wait(run, "actions")
+    finally:
+        if hint is not None:
+            hint.cancel()
 
 
 def cancel_filler(ports: Any, epoch: int, speech_id: str) -> bool:
@@ -5604,7 +5638,7 @@ class TurnEngine:
         now = pickup_parties.own_snapshot(self.session.snapshot, turn.speaker)  # подхват: собеседник - автор фразы
         snap, now = notes_side(turn, snap), notes_side(turn, now)  # на остановке память - записная книжка маршрута
         run = execute_for_speaker(self._ports, actions, snap, now, request_ref(turn, ref), self._log)
-        results = pickup_parties.intro_reasons(await turn.deadline.wait(run, "actions"), turn.pickup_view)
+        results = pickup_parties.intro_reasons(await _acting(self, turn, run), turn.pickup_view)
         turn.promising = False
         self._generated.note(actions, results)
         face_group._noted(self, turn, actions, results)  # «их» следующего хода (#4505)
