@@ -418,6 +418,31 @@ def test_another_request_after_the_question_is_not_the_answer():
     assert "если это ответ на твой вопрос" in ports.asked[1][0][-1]["content"] and len(ports.asked) == 2
 
 
+PARTY = {"do": "act", "when": "когда я скажу «вечеринка»", "what": "включи музыку", "promise": "включу музыку"}
+
+
+def test_the_word_is_written_down_by_the_code_when_the_model_only_promises():
+    """«Хорошо, буду лаять, когда скажете „фас“» - и со второго раза одними словами (2 ответа из 4, сухой стенд 28.12.2026)."""
+    asks = Answer(parse({"speech": "Договорились!", "ask": {"text": "Говорите «фас»?", "expects": "free"}}), "stub")
+    ports = Planner([asks, words("Хорошо, буду лаять, когда скажете «фас».")])
+    run(ports, Addressed("если я скажу фас полай", VOICE), session=robot())
+    assert kn.LATER_FORGOTTEN_HINT in ports.asked[1][0][-1]["content"]
+    assert said(ports) == ["Запомнил: когда скажешь «фас» — полай. Помню, пока не отменишь."] and ports.book.items[0].text == "полай"
+
+
+def test_the_word_is_forgotten_by_the_code_when_the_model_only_says_so():
+    ports = Planner([words("Хорошо, забыл."), words("Забыл, честно.")], PARTY)
+    run(ports, Addressed("забудь слово вечеринка", VOICE), session=robot())
+    assert said(ports) == ["Отменил: когда скажешь «вечеринка», включу музыку."] and ports.book.items == []
+
+
+def test_a_word_that_was_said_is_a_request_for_now():
+    """Ход по условному слову: просьба - сейчас, и «откладывать» её снова модель не просят."""
+    ports = Planner([words("Лови анекдот.")], {**PARTY, "what": "расскажи анекдот, когда закончится песня"})
+    run(ports, later.word_turn(ports.book.items[0], Addressed("вечеринка", VOICE), ports.book._time), session=robot())
+    assert said(ports) == ["Лови анекдот."] and "[сказали условное слово «вечеринка»" in str(ports.asked[0][0][-1])
+
+
 def test_never_mind_is_not_a_request():
     ports = Planner([does(put(do="act", when="завтра", what="съезди в столовую")), words("Хорошо.")])
     run(ports, Addressed("Робот, завтра съезди в столовую", VOICE), Addressed("не надо, забудь", ASK_REPLY), session=robot())

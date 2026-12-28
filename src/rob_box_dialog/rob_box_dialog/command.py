@@ -2159,7 +2159,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_SOUND_ANSWER: "на вопрос звук не отвечает",
     kn.VIOLATION_REPLY_UNSAID: f"человек на остановке ответил тебе и ждёт слов, а {kn.MEMORY_SAVE_TOOL} не слышно:"
                                f" запись оставь в actions, ответ положи рядом в speech",
-    kn.VIOLATION_LATER_FORGOTTEN: f"просят напомнить или разбудить в срок, а {kn.LATER_TOOL} в команде нет",
+    kn.VIOLATION_LATER_FORGOTTEN: f"просят не сейчас, а в срок, при встрече или на условное слово, а {kn.LATER_TOOL} в команде нет",
     kn.VIOLATION_LATER_NOT_NOW: f"просят в новый год, а команда - на сейчас: {kn.LATER_TOOL} в ней нет",
     kn.VIOLATION_LATER_NOT_CANCELLED: f"дело отменено только словами: {kn.LATER_TOOL} в команде нет",
     "too_many_actions": f"действий не больше {kn.ACTIONS_ACCEPT_MAX}",

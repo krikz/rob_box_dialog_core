@@ -436,8 +436,9 @@ class _Turn:
     later: str = ""
     #: С кем говорит ход по делу до встречи (``Addressed.met``) - и ход-ответ этого человека (:func:`mark_reply`).
     met: str = ""
-    #: Запланировано ли что-нибудь на потом: «таймер отменил» без тула - неправда (``later_plans.owed``).
+    #: Запланировано ли что-нибудь на потом: «таймер отменил» без тула - неправда (``later_plans.owed``); так же - «забыл» об условном слове.
     planned: bool = False
+    forgotten: bool = False
     #: Пометка кода к части реплики, рядом с которой просят песню (``knowledge.SONG_NOTE``, :func:`words_then_song`) или
     #: крик зверя (``knowledge.CRY_NOTE``, :func:`cry_beside`): в запросе - сразу после неё (:func:`user_text`). Пусто -
     #: ход обычный или часть уже исполнена.
@@ -2283,6 +2284,7 @@ def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) ->
     cmd = unasked_aloud(log, turn, snapshot.agent, cmd)
     fresh = counted_in_full(log, turn, unreread(log, turn, unrepeated(log, turn, cmd)), snapshot.agent)
     fresh = without_put_off(log, turn, fresh)  # «постой десять минут и вернись» (ADR-0182)
+    fresh = word_by_code(log, turn, snapshot, fresh, last)  # «когда я скажу фас, полай», а модель только обещает (ADR-0182)
     fresh = switched_theme(log, snapshot, turn, fresh)  # просьба сменить тему сета - действием кода (#4347)
     fresh = their_photos(engine, log, turn, fresh)  # «пришли их» без id (#4505)
     fresh = relayed_answer(turn, fresh)  # «ключи у вахтёра» - тому, кто просил спросить, а не в память (ADR-0182)
@@ -2505,6 +2507,16 @@ def shown_with_speech(log: Any, turn: "_Turn", cmd: Command, own: Collection[str
     return fresh
 
 
+def word_by_code(log: Any, turn: "_Turn", snapshot: SessionSnapshot, cmd: Command, last: bool) -> Command:
+    """Повтора у модели больше нет, а условное слово так и не записано или не забыто (:func:`later_owed`) - вызовом кода
+    (``later_plans.by_code``, ADR-0182). Её слова не звучат: что вышло, скажет тул."""
+    args = {} if retry_left(turn, last) else later_plans.by_code(later_owed(snapshot, turn, cmd), turn.text)
+    if not args:
+        return cmd
+    log.info(f"{LOG_MARK} условное слово: код добавил {kn.LATER_TOOL} {args['do']} (модель тул не звала) turn={turn.turn_id}")
+    return replace(cmd, speech=None, perform=None, ask=None, actions=(ToolCall(kn.LATER_TOOL, args),))
+
+
 def dictated_fact(log: Any, turn: "_Turn", cmd: Command, last: bool) -> Command:
     """Продиктованный факт без тула в команде — вызовом кода (#5128).
 
@@ -2534,15 +2546,21 @@ def owed_now(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command, fresh: Comm
 
 
 def later_reason(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command, last: bool) -> str:
-    """Просили напомнить в срок, а дела на потом в команде нет (``later_plans.owed``, ADR-0182): модели повтор, пока он есть;
-    дальше её команда идёт как есть - «напомни, что у нас завтра в семь» спрашивает, а не просит. Срок самой отложенной просьбы
-    («напомни всем про обед в час») уже подошёл."""
-    done = turn.source == kn.LATER_SOURCE or any(call.tool == kn.LATER_TOOL for call in turn.acted)
-    if done or not retry_left(turn, last) or kn.LATER_TOOL not in own_tools(snapshot):
+    """Просили напомнить в срок, а дела на потом в команде нет (:func:`later_owed`): модели повтор, пока он есть; дальше её команда идёт
+    как есть - «напомни, что у нас завтра в семь» спрашивает, а не просит, - а условное слово запишет код (:func:`word_by_code`)."""
+    return later_owed(snapshot, turn, cmd) if retry_left(turn, last) else ""
+
+
+def later_owed(snapshot: SessionSnapshot, turn: "_Turn", cmd: Command) -> str:
+    """Чего не хватает команде - дела на потом (``later_plans.owed``, ADR-0182) - или «». Срок самой отложенной просьбы («напомни всем про
+    обед в час») уже подошёл, условное слово уже сказано (``_Turn.later``)."""
+    done = turn.source == kn.LATER_SOURCE or turn.later or any(call.tool == kn.LATER_TOOL for call in turn.acted)
+    if done or kn.LATER_TOOL not in own_tools(snapshot):
         return ""
     # «во сколько?» - «в десять»: просьба, о которой переспросили, ещё не записана; «не надо, забудь» - уже и не нужна
     answers = turn.later_asked and turn.source == ASK_REPLY and not later_plans.cancels(turn.text)
-    return later_plans.owed(f"{turn.later_asked} {turn.text}" if answers else turn.text, cmd, turn.planned, turn.wake_words)
+    text = f"{turn.later_asked} {turn.text}" if answers else turn.text
+    return later_plans.owed(text, cmd, turn.planned, turn.wake_words, turn.forgotten)
 
 
 def read_calls(actions: Sequence[ToolCall], results: Sequence[ActionResult]) -> Tuple[ToolCall, ...]:
@@ -5371,7 +5389,7 @@ class TurnEngine:
                      utterance_id=addressed.utterance_id, forward_meter=addressed.forward_meter,
                      hypotheses_alternatives=addressed.hypotheses.alternatives,
                      greeted=greeted_name(snap, addressed.source), later=addressed.later, met=addressed.met,
-                     planned=bool(later_plans.known(self._ports)))
+                     planned=bool(later_plans.known(self._ports)), forgotten=later_plans.forgets(self._ports, addressed.text))
         self.log.begin(turn.turn_id, turn.epoch, turn.text, speaker_label(snap.speaker, snap.agent), turn.heard)
         mark_task(self, turn)
         mark_reply(self, turn)  # ответ на вопрос модели: срез и по словам хода, что спросил (#6159)

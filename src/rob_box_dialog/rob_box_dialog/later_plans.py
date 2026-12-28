@@ -6,11 +6,11 @@
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_events, phrases
+from rob_box_dialog import later_events, later_spoken, phrases
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.waypoint_names import same_word, tokens
 from rob_box_dialog.when import by_name, names_new_year, names_time
@@ -47,7 +47,7 @@ def with_tool(ports: Any, offered: Sequence[Any], snapshot: Any, text: str) -> S
     if kn.LATER_TOOL not in tools_for(agent_spec(snapshot.agent), snapshot.owners):
         return offered
     if len(names) >= kn.TOOLS_VISIBLE_MAX:
-        if not cancels(text):
+        if not cancels(text) and not forgets(ports, text):
             return offered
         names = names[:kn.TOOLS_VISIBLE_MAX - 1]
     return tuple(get_tool(name) for name in (*names, kn.LATER_TOOL))
@@ -70,18 +70,40 @@ def cancels(text: str) -> bool:
     return has_word(text or "", kn.LATER_CANCEL_STEMS)
 
 
-def owed(text: str, cmd: Any, planned: bool = False, wake_words: Optional[Sequence[str]] = None) -> str:
+def forgets(ports: Any, text: str) -> bool:
+    """Просят забыть условное слово, которое робот помнит: «забудь слово вечеринка». Модель отвечала «Хорошо, забыл» и помнила дальше (4 из
+    4, сухой стенд 28.12.2026)."""
+    if not has_word(text or "", kn.LATER_FORGET_STEMS):
+        return False
+    said = tokens(text)
+    words = [tokens(later_spoken.shown(deed.title)) for deed in known(ports)]
+    return any(word and all(any(same_word(one, other) for other in said) for one in word) for word in words)
+
+
+def owed(text: str, cmd: Any, planned: bool = False, wake_words: Optional[Sequence[str]] = None, forgotten: bool = False) -> str:
     """Дело на потом просили, а в команде его нет - причина повтора: «съезди в холл, а через час напомни мне про врача» - одна
     поездка; «в новый год поздравь всех» - поздравляет сразу; «таймер отменил» - одними словами. ``planned`` - запланировано ли
-    что-нибудь. Модель спросила или сама велит молчать - не забыла: пусто."""
+    что-нибудь, ``forgotten`` - просят забыть условное слово. Модель спросила или сама велит молчать - не забыла: пусто."""
     said = text or ""
-    if cmd.ask is not None or cmd.passed or any(call.tool == kn.LATER_TOOL for call in cmd.actions):
+    asks = cmd.ask is not None and not later_spoken.order(said)[0]  # слово и просьба названы - спрашивать не о чем
+    if asks or cmd.passed or any(call.tool == kn.LATER_TOOL for call in cmd.actions):
         return ""
+    if forgotten:
+        return kn.VIOLATION_LATER_NOT_CANCELLED
     if _only_claims(cmd.speech or "", planned):
         return kn.VIOLATION_LATER_NOT_CANCELLED if planned else kn.VIOLATION_LATER_FORGOTTEN
     if names_new_year(said) and has_word(said, kn.LATER_NEW_YEAR_STEMS):
         return kn.VIOLATION_LATER_NOT_NOW
     return kn.VIOLATION_LATER_FORGOTTEN if _not_for_now(said, wake_words) else ""
+
+
+def by_code(reason: str, text: str) -> Dict[str, str]:
+    """Условное слово, о котором модель и со второго раза только говорит («Хорошо, буду лаять, когда скажете „фас“» - 2 ответа из 4, сухой стенд
+    28.12.2026), ставит и снимает код: аргументы тула. О другом - пусто: команда модели идёт как есть."""
+    if reason == kn.VIOLATION_LATER_NOT_CANCELLED:
+        return {"do": "cancel", "what": text}
+    when, what = later_spoken.order(text) if reason == kn.VIOLATION_LATER_FORGOTTEN else ("", "")
+    return {"do": "act", "when": when, "what": what} if what else {}
 
 
 def _not_for_now(said: str, wake_words: Optional[Sequence[str]]) -> bool:
@@ -113,4 +135,4 @@ def goes_on(ports: Any, chain_run: Any) -> str:
     return phrases.text("later.goes_on", when=again) if again else ""
 
 
-__all__ = ["SECTION", "about", "cancels", "goes_on", "known", "owed", "retells", "titles", "with_tool"]
+__all__ = ["SECTION", "about", "by_code", "cancels", "forgets", "goes_on", "known", "owed", "retells", "titles", "with_tool"]
