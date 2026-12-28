@@ -51,6 +51,27 @@ class TestLifecycle:
         _run(store.teardown())
         _run(store.teardown())  # no error
 
+    def test_slow_worker_does_not_spoil_the_first_commit(self, tmp_path, monkeypatch) -> None:
+        """The worker thread still holds its answer, and the store already writes: CI 27.12.2026 lost a profile here."""
+        held = []
+        real = asyncio.to_thread
+
+        async def to_slow_thread(function, *args, **kwargs):
+            held.append(await real(function, *args, **kwargs))
+            return held[-1]
+
+        monkeypatch.setattr(asyncio, "to_thread", to_slow_thread)
+
+        async def first_save():
+            store = SQLiteVoiceMemory(db_path=str(tmp_path / "voice.db"))
+            await store.init()
+            await store.save_fact("speaker:1", Fact(key="name", value="Маша"))
+            facts = await store.list_facts("speaker:1")
+            await store.teardown()
+            return [fact.value for fact in facts]
+
+        assert _run(first_save()) == ["Маша"]
+
     def test_operation_without_init_raises(self) -> None:
         store = _make_store()
         with pytest.raises(RuntimeError, match="not initialised"):

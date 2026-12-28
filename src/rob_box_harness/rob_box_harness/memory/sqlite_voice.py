@@ -166,8 +166,10 @@ class SQLiteVoiceMemory(MemoryStore):
         )
         self._conn.row_factory = sqlite3.Row
 
-        # Enable WAL for better concurrent read/write (safe for single-writer)
-        await self._run_sync(lambda conn: conn.execute("PRAGMA journal_mode=WAL;"))
+        # Enable WAL for better concurrent read/write (safe for single-writer). The answer is read to the end: SQLite
+        # counts an unread one as a write in progress, and while the worker thread still holds the cursor, the first
+        # COMMIT fails: "cannot commit transaction - SQL statements in progress" (CI 27.12.2026).
+        await self._run_sync(lambda conn: conn.execute("PRAGMA journal_mode=WAL;").fetchall())
 
         # Create schema
         await self._run_sync(lambda conn: conn.execute(_FACTS_DDL))
