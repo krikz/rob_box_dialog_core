@@ -141,7 +141,7 @@ def waits(text: str) -> bool:
 
 def asks_more(rest: Sequence[str]) -> bool:
     """Есть ли, кроме условия, сама просьба: «когда придёт Маша?» - вопрос."""
-    return any(word[:1].isalnum() and len(word) > 3 and not _wakes(word) for word in rest)
+    return any(word[:1].isalnum() and (len(word) > 3 or _asks([word])) and not _wakes(word) for word in rest)
 
 
 def each_time(text: str) -> bool:
@@ -267,7 +267,13 @@ def _clause(words: Sequence[str]) -> Optional[_Clause]:
 
 def clause_end(words: Sequence[str], start: int) -> int:
     """Где условие кончается: запятая, точка или сама просьба («когда придёт Маша передай ей…» - запятые распознавание теряет)."""
-    return next((at for at in range(start, len(words)) if not words[at][:1].isalnum() or at > start and _asks(words[at:at + 1])), len(words))
+    return next((at for at in range(start, len(words))
+                 if not words[at][:1].isalnum() or at > start and (_asks(words[at:at + 1]) or _sends(words, at))), len(words))
+
+
+def _sends(words: Sequence[str], at: int) -> bool:
+    """«Когда увидишь кошку пришли фото» - просьба, «когда гости пришли домой» - нет."""
+    return _plain(words[at]) == "пришли" and any(_plain(word).startswith(_SENT) for word in words[at + 1:at + 3])
 
 
 def _will_be(words: Sequence[str], start: int, at: int) -> bool:
@@ -288,8 +294,11 @@ def _is_event(words: Sequence[str], at: int) -> bool:
 
 #: Повелительное: с него начинается сама просьба.
 _IMPERATIVE = re.compile(r"\w{2,}(?:[аяеуюи]й|[аяеуюи]йте|[жшчщдтсзнмлрвпб]и|[жшчщдтсзнмлрвпб]ите|[йи]ся|ись|тесь)|"
-                         r"(?:по|вы|от|до|при|о)?ставь|поздравь|отправь|добавь|приготовь|проверь|встань|познакомь(?:ся)?|останься|"
-                         r"(?:с|за|под|про)?пой|(?:от|за|при|на)крой|(?:по)?стой|(?:по|на)строй|успокой")
+                         r"(?:по|вы|от|до|при|о)?ставь|поздравь|отправь|(?:до|у|при)бавь|приготовь|проверь|встань|познакомь(?:ся)?|останься|"
+                         r"(?:с|за|под|про)?пой|(?:от|за|при|на)крой|(?:по)?стой|(?:по|на)строй|успокой|дай|иди|жди|спи|ляг|будь|бей|"
+                         r"(?:подъ|объ|отъ|за|вы|при|у)?едь|(?:встре|отве|отме)ть|(?:вз|за)?глянь|с?кинь|брось|(?:за|раз)?жги|помоги|(?:по|под|у|при)?беги")
+#: Что шлют - и кому: «пришли фото», «пришли мне её снимок».
+_SENT = ("мне", "нам", "сюда", "фот", "сним", "картин", "кадр", "видео", "сообщени", "список", "ссылк", "чат", "телеграм")
 _NOT_ASKING = frozenset("или если они люди гости дети свои мои твои наши ваши эти андрей алексей сергей николай матвей тимофей евсей кстати "
                         "почти внутри позади посетители родители клиенты друзья ели пришли зашли вошли вернулись подошли песни двери ключи вещи".split())
 
