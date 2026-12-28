@@ -54,6 +54,7 @@ provider.exhausted.error: ["У {subject} ошибка. {next}"]
 provider.stalled.tts: ["Голос подвис, договорю запасным."]
 provider.switched: ["Переключаюсь на {provider}."]
 provider.switched.stt: ["Перехожу на {provider} для распознавания речи."]
+provider.switched.stt.gigaam: ["Дальше слушаю сам, без облака."]  # своё распознавание на плате робота
 # Кто именно сломался: вид называется, чтобы отказ распознавания не звучал как отказ мозга.
 provider.subject.llm: ["{provider}"]
 provider.subject.stt: ["{provider} (распознавание речи)"]

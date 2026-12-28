@@ -11,7 +11,13 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, List, Literal, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
 from . import phrases
-from .knowledge import PROVIDER_HEALTH, PROVIDER_KINDS, PROVIDER_STALE_S, PROVIDER_USABLE_HEALTH
+from .knowledge import (
+    PROVIDER_EQUAL_SPARE,
+    PROVIDER_HEALTH,
+    PROVIDER_KINDS,
+    PROVIDER_STALE_S,
+    PROVIDER_USABLE_HEALTH,
+)
 
 CommandMode = Literal["structured_output", "tool_choice", "json_mode", "tool_offered", "json_in_text"]
 
@@ -150,6 +156,16 @@ def _was_active(cur: ProviderState, prev: Optional[ProviderState], states: Seque
     return bool(order) and order[0] == cur.name
 
 
+def _spare(cur: ProviderState, states: Sequence[ProviderState], priority: Sequence[str]) -> Optional[str]:
+    """Кто работает вместо ``cur``: первый пригодный того же вида."""
+    return next(iter(provider_order(states, [name for name in priority if name != cur.name], cur.kind)), None)
+
+
+def _nothing_lost(cur: ProviderState, states: Sequence[ProviderState], priority: Sequence[str]) -> bool:
+    """Отказ пройдёт сам, а запасной не хуже (:data:`PROVIDER_EQUAL_SPARE`): говорить человеку не о чем."""
+    return cur.health in _PASSING and _spare(cur, states, priority) in PROVIDER_EQUAL_SPARE.get(cur.kind, ())
+
+
 class ProviderAnnouncer:
     """Одна фраза на смену состояния АКТИВНОГО провайдера вида, не чаще ``ANNOUNCE_MIN_INTERVAL_S`` на (провайдер, причину).
 
@@ -171,8 +187,8 @@ class ProviderAnnouncer:
             key = (cur.kind, cur.name)
             prev = self._seen.get(key)
             self._seen[key] = cur
-            phrase_key = phrase_on_change(prev, cur)
-            if phrase_key is None or not _was_active(cur, prev, states, _priority_of(priority, cur.kind)):
+            phrase_key, order = phrase_on_change(prev, cur), _priority_of(priority, cur.kind)
+            if phrase_key is None or not _was_active(cur, prev, states, order) or _nothing_lost(cur, states, order):
                 continue
             # Тариф один на LLM и TTS (MiniMax): одна причина у одного имени - одна фраза, а не по фразе на вид.
             spoken_key = (cur.name, phrase_key)
@@ -180,15 +196,15 @@ class ProviderAnnouncer:
             if last is not None and now - last < self._min_interval_s:
                 continue
             self._spoken_at[spoken_key] = now
-            out.append(_compose(phrase_key, cur, states, _priority_of(priority, cur.kind)))
+            out.append(_compose(phrase_key, cur, states, order))
         return out
 
 
 def _compose(phrase_key: str, cur: ProviderState, states: Sequence[ProviderState], priority: Sequence[str]) -> str:
     """Фраза об отказе + «что делаю дальше»: вид назван, запасной того же вида или честное «запасного нет»."""
-    alt = next(iter(provider_order(states, [p for p in priority if p != cur.name], cur.kind)), None)
+    alt = _spare(cur, states, priority)
     if alt:
-        switched = phrases.first_key(f"provider.switched.{cur.kind}", "provider.switched")
+        switched = phrases.first_key(f"provider.switched.{cur.kind}.{alt}", f"provider.switched.{cur.kind}", "provider.switched")
         nxt = phrases.text(switched, provider=alt)
     else:
         nxt = phrases.text("provider.no_fallback")

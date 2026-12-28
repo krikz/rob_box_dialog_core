@@ -107,6 +107,22 @@ def test_stt_failure_names_the_kind_and_takes_fallback_of_same_kind():
     assert len(out) == 1 and "распознавани" in out[0] and "vosk" in out[0] and "deepseek" not in out[0]
 
 
+@pytest.mark.parametrize("health", ["timeout", "network", "down"])
+def test_a_silent_cloud_is_not_told_when_the_robot_hears_by_itself(health):
+    """rob_box_project#7419: своё распознавание не хуже облака - человеку от перехода ни холодно ни жарко."""
+    silent, own, vosk = (ProviderState("yandex", "stt", health), ProviderState("gigaam", "stt", "ok"),
+                         ProviderState("vosk", "stt", "ok"))
+    assert ProviderAnnouncer().observe([silent, own, vosk], {"stt": ["yandex", "gigaam", "vosk"]}, now=0.0) == []
+    [said] = ProviderAnnouncer().observe([silent, vosk], {"stt": ["yandex", "vosk"]}, now=0.0)  # своего нет - слышно хуже
+    assert "vosk" in said
+
+
+def test_an_empty_account_is_told_even_when_the_robot_hears_by_itself():
+    states = [ProviderState("yandex", "stt", "quota"), ProviderState("gigaam", "stt", "ok")]
+    [said] = ProviderAnnouncer().observe(states, {"stt": ["yandex", "gigaam"]}, now=0.0)
+    assert "кончились деньги" in said and said.endswith("Дальше слушаю сам, без облака.")
+
+
 def test_only_active_provider_of_the_kind_is_announced():
     """Сбой запасного при живом основном человеку не мешает: фразы нет."""
     prio = {"llm": ["deepseek", "minimax"]}

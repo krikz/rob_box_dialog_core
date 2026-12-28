@@ -3457,6 +3457,9 @@ PROVIDER_USABLE_HEALTH: Tuple[str, ...] = ("ok", "degraded", "unknown")
 #: считается: 21.10 MiniMax-фолбек раз в 10 мин «падал» на шуме, и робот врал вслух. Квота и ключ
 #: (``quota``/``auth``) - сразу: они не бывают случайными. 3 = ступень лестницы TTL (30/120/300 с) в ``stt_fallback``.
 STT_TRANSIENT_STRIKES_TO_DOWN: int = 3
+#: Запасной, который не хуже основного: своё распознавание робота на плате (rob_box_project#7419) ошибается реже облака.
+#: Облако подвисло или пропала сеть - человек разницы не слышит, и о переходе робот молчит. Деньги и ключ он называет.
+PROVIDER_EQUAL_SPARE: Mapping[str, Tuple[str, ...]] = MappingProxyType({"stt": ("gigaam",)})
 #: Фразы, которые выбирает код (решения Шифу 22.10): «промолчать» на адресованную реплику и подтверждение «новой сессии».
 PASSED_ADDRESSED_PHRASE = "understand.nothing_to_say"
 NEW_SESSION_PHRASE = "tier1.new_session"
