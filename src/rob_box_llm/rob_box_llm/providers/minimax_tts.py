@@ -487,6 +487,22 @@ def _coerce_tts_timeout(value: "float | httpx.Timeout | None") -> "httpx.Timeout
     return httpx.Timeout(timeout=float(value))
 
 
+def _answer_rate(data: dict[str, Any], requested_rate: int) -> int:
+    """Sample rate of a whole answer, Hz.
+
+    The service puts it in ``extra_info``, beside ``data`` and not inside it.
+    An answer without it has the rate we asked for: a 32 kHz guess would play
+    24 kHz speech a third faster and higher.
+    """
+    extra = data.get("extra_info") or {}
+    inside = data.get("data") or {}
+    return int(
+        extra.get("audio_sample_rate")
+        or inside.get("audio_sample_rate")
+        or requested_rate
+    )
+
+
 class MiniMaxTTSProvider(BaseTTSProvider):
     """MiniMax TTS via the T2A v2 HTTP endpoint.
 
@@ -809,8 +825,10 @@ class MiniMaxTTSProvider(BaseTTSProvider):
         # idiom used in ``rob_box_llm/providers/deepseek.py``.
         return cast("dict[str, Any]", data)
 
-    def _decode_audio(self, data: dict[str, Any], fmt: TTSFormat) -> tuple[bytes, int]:
-        """Extract raw audio bytes from the MiniMax response.
+    def _decode_audio(
+        self, data: dict[str, Any], requested_rate: int
+    ) -> tuple[bytes, int]:
+        """Extract raw audio bytes and their sample rate from the MiniMax response.
 
         MiniMax returns hex-encoded PCM in ``data.audio`` when format=pcm,
         or a hex-encoded MP3/WAV blob when those formats are requested.
@@ -821,9 +839,7 @@ class MiniMaxTTSProvider(BaseTTSProvider):
         if not audio_hex:
             raise TTSError("minimax response missing 'data.audio'", provider=self.name)
         try:
-            return bytes.fromhex(audio_hex), int(
-                payload.get("audio_sample_rate", 32000)
-            )
+            return bytes.fromhex(audio_hex), _answer_rate(data, requested_rate)
         except ValueError as exc:
             raise TTSError(
                 f"minimax returned non-hex audio payload: {exc}", provider=self.name
@@ -853,7 +869,9 @@ class MiniMaxTTSProvider(BaseTTSProvider):
             default_model=self._default_model,
         )
         data = await self._post(payload)
-        samples, sample_rate = self._decode_audio(data, s.format)
+        samples, sample_rate = self._decode_audio(
+            data, payload["audio_setting"]["sample_rate"]
+        )
         actual_format = TTSFormat.MP3 if s.format == TTSFormat.OGG else s.format
         _log.info(
             "minimax TTS: %d samples @ %d Hz (model=%s, voice=%s, fmt=%s)",

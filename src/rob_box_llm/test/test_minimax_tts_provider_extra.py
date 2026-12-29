@@ -729,25 +729,38 @@ class TestTTSAudioShapeForRos2Sink:
         assert body["audio_setting"]["format"] == wire_container
         assert body["audio_setting"]["sample_rate"] == 24_000
 
-    async def test_audio_sample_rate_falls_back_to_default_when_missing(
+    @pytest.mark.parametrize(
+        ("extra_info", "requested", "expected"),
+        [
+            # The answer as the service sends it: the rate stands beside ``data``.
+            (
+                {
+                    "audio_length": 1,
+                    "audio_sample_rate": 16_000,
+                    "audio_format": "pcm",
+                    "audio_channel": 1,
+                },
+                24_000,
+                16_000,
+            ),
+            # No rate in the answer: the one that was asked for, and MiniMax's own when nothing was.
+            (None, 24_000, 24_000),
+            (None, None, 32_000),
+        ],
+    )
+    async def test_rate_is_the_one_of_the_answer_or_the_one_asked_for(
         self,
         mock_minimax_http: respx.Router,
         minimax_provider: MiniMaxTTSProvider,
+        extra_info: dict[str, Any] | None,
+        requested: int | None,
+        expected: int,
     ) -> None:
-        """If the upstream response omits ``audio_sample_rate`` (some.
-        older API versions did), the provider defaults to 32000 — the
-        documented MiniMax T2A v2 default. We assert the fallback here
-        so a regression that returned 0 silently is caught.
-
-        The provider's ``_decode_audio`` falls back to 32000 in that
-        case (see minimax_tts.py:632-634).
-        """
+        """A wrong rate is heard: 24 kHz speech taken for 32 kHz plays a third faster and higher."""
         envelope = {
-            "data": {
-                "audio": (b"\x00\x01" * 10).hex(),
-                "audio_length": 20,
-                # NOTE: no audio_sample_rate key — forces the fallback
-            },
+            "data": {"audio": (b"\x00\x01" * 10).hex(), "status": 2},
+            "extra_info": extra_info,
+            "trace_id": "0",
             "base_resp": {"status_code": 0, "status_msg": "success"},
         }
         mock_minimax_http.post(
@@ -755,5 +768,7 @@ class TestTTSAudioShapeForRos2Sink:
             params={"GroupId": FAKE_GROUP_ID},
         ).mock(return_value=httpx.Response(200, json=envelope))
 
-        out = await minimax_provider.synthesize("hi")
-        assert out.sample_rate == 32_000
+        out = await minimax_provider.synthesize(
+            "hi", settings=TTSSettings(sample_rate=requested)
+        )
+        assert out.sample_rate == expected
