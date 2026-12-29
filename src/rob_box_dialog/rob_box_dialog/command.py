@@ -42,8 +42,8 @@ from rob_box_dialog.face_scene import FIELDS as FACE_FIELDS, FaceScene, problem 
 from rob_box_dialog.later_events import of_now
 from rob_box_dialog.place_words import says_it_goes
 from rob_box_dialog.trip_confirm import asks_to_go
-from rob_box_dialog.words import (approach_promised, asks_question, done_claims, going_claims, has_form, music_promises,
-                                  only_about, search_promises, speaker_voice_claims, voice_promises)
+from rob_box_dialog.words import (approach_promised, done_claims, going_claims, has_form, music_promises, only_about,
+                                  search_promises, speaker_voice_claims, voice_promises)
 
 #: Поля команды и экспрессии — из той же схемы, что видит LLM (:func:`knowledge.command_schema`).
 _COMMAND_FIELDS: Tuple[str, ...] = tuple(kn.command_schema("json")["properties"])
@@ -325,6 +325,10 @@ class Form:
     goal_counts: Optional[FrozenSet[int]] = None
     #: Можно отметить сделанное по цели (``knowledge.GOAL_DONE_FIELD``): идёт вереница с целью. Вне хода открыто.
     goal_done: bool = True
+    #: Реплика человека - вопрос, а не просьба сделать (``words.asks_question``): слова рядом с ручкой звука тогда - ответ
+    #: ему (:func:`_code_tells`). В равенстве, как и ``text``, не участвует: это о реплике, а не о том, что ход решил открыть
+    #: модели. Не в ``FORM_FIELDS``.
+    question: bool = field(default=False, compare=False)
     #: Продукт ездит: среди тулов агента есть поездки (``knowledge.TRIP_ASK_TOOLS``). Нет — у действия нет и поручения
     #: по приезде (:func:`form_schema`), а в описании команды — ни слова о маршрутах. Вне хода открыто.
     trips: bool = True
@@ -1224,7 +1228,7 @@ def _code_tells(cmd: Command, form: Form) -> bool:
     knobs = [a.tool for a in cmd.actions if a.tool not in kn.SPOKEN_OUTCOME_TOOLS]
     if not knobs:
         return True
-    if not all(tool in kn.KNOB_WORDS for tool in knobs) or form.needs_speech or asks_question(form.text):
+    if not all(tool in kn.KNOB_WORDS for tool in knobs) or form.needs_speech or form.question:
         return False
     return only_about(cmd.speech or "", [stem for tool in knobs for stem in kn.KNOB_WORDS[tool]])
 

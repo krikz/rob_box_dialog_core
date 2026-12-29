@@ -685,6 +685,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     ``text`` — реплика для выбора семьи пения (:func:`sung_words`): семья, чьего тула у продукта нет, не выбирается.
     ``trips`` — у агента есть поездки: без них нет ни цели маршрута, ни поручений по приезде.
     ``voice_known`` — голос собеседника записан (``speaker_adapter.voice_on_record``): «голос ваш я запомнил» ему - правда.
+    ``question`` — реплика спрашивает, а не просит сделать: слова рядом с громкостью и темпом - ответ ей.
     Имена — только голосов звучащего провайдера (``grammar.own_voices``): голос реплики модель берёт из его каталога, а
     имя голоса другого провайдера («Антон» — и голос Яндекса, и человек) форму не открывает."""
     names = tuple(name for entry in own_voices(voices) for name in entry if name)
@@ -698,6 +699,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
         backing=music_asked(turn.text),
         library=library_asked(turn.text),
         needs_speech=words and turn.source not in kn.SPEECH_FREE_SOURCES,
+        question=asks_question(turn.text, turn.wake_words),
         on_route=turn.source in kn.STOP_SOURCES,
         abilities=abilities_asked(turn.text),
         text=sung_words(turn.text, sing, snapshot),

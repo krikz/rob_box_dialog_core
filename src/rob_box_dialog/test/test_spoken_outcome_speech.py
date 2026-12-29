@@ -18,8 +18,11 @@ import pytest
 
 from rob_box_core.tool_catalog import TOOL_CATALOG
 from rob_box_dialog import knowledge as kn
+from rob_box_dialog.address import VOICE
 from rob_box_dialog.command import Command, Form, Invalid, parse, validate
 from rob_box_dialog.respond import ActionResult, join
+from rob_box_dialog.session import Session
+from rob_box_dialog.turn import _Turn, command_form
 
 ALL = [t.name for t in TOOL_CATALOG]
 
@@ -161,13 +164,20 @@ def test_other_words_beside_a_knob_are_judged_as_before(speech):
     assert kn.VIOLATION_SPEECH_WITH_ACTIONS in _violations(_knob(speech))
 
 
-@pytest.mark.parametrize("form", [
-    Form(text="робот, а почему ты так орёшь?"),
-    Form(text="робот, сделай потише и расскажи анекдот", needs_speech=True),
-])
+@pytest.mark.parametrize("form", [Form(question=True), Form(needs_speech=True)])
 def test_an_answer_beside_a_knob_is_judged_as_before(form):
     """Человек спросил или попросил рассказать: слова рядом с ручкой - ответ ему, молча он не пропадает."""
     assert kn.VIOLATION_SPEECH_WITH_ACTIONS in _violations(_knob("Делаю тише, орал из-за музыки."), form=form)
+
+
+@pytest.mark.parametrize("asked, question", [
+    ("робот, а почему ты так орёшь?", True),
+    ("робот, можешь говорить потише?", False),  # просьба в форме вопроса
+    ("робот, говори потише", False),
+])
+def test_the_turn_knows_whether_the_person_asked(asked, question):
+    form = command_form(_Turn("t1", 0, asked, VOICE, deadline=None), Session("personality").snapshot)
+    assert form.question is question
 
 
 def test_a_knob_beside_a_music_stop_is_dropped_too():
