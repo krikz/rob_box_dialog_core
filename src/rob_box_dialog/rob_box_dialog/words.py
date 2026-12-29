@@ -1146,6 +1146,13 @@ def has_speech_manner(text: str) -> bool:
     return any(speech_manner(tokens, i) is not None for i in range(len(tokens)))
 
 
+def after_wake(text: str, wake_words: Optional[Sequence[str]] = None) -> str:
+    """Слова ПОСЛЕ первого вейка, без крайних знаков; вейка нет или он в конце фразы - «»."""
+    words = _wake_table(wake_words)
+    match = _pattern(words, _RIGHT).search(text or "") if words else None
+    return "" if match is None else (text or "")[match.end():].strip(" ,.!?;:-–—")
+
+
 def wake_command(text: str, wake_words: Optional[Sequence[str]] = None) -> str:
     """Команда фразы с вейком — то, что ПОСЛЕ него (вейк в конце фразы — перед ним, вейка нет — вся фраза), без
     крайних знаков: слова перед вейком — хвост речи самого робота, который микрофон склеил с фразой человека (n811

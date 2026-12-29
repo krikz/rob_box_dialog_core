@@ -86,6 +86,15 @@ def answers(frame: Optional[SceneFrame], heard: Any) -> bool:
     return not _someone_else(frame.payload, heard)
 
 
+def awaited(frame: Optional[SceneFrame], t: float) -> bool:
+    """Ждёт ли робот ответа С вейком на фразу, кончившуюся в ``t``: вопрос ещё звучит или идёт его окно. Поверх вопроса
+    отвечают только с именем: голое «да» может быть эхом самого вопроса («Скажи «да» — выключусь.»), а имени в нём нет."""
+    if frame is None or frame.kind != kn.ASK_REPLY_SCENE:
+        return False
+    asked_at = frame.payload.get(_ASKED_AT)
+    return asked_at is None or in_reply_window(asked_at, t, in_grace=True)
+
+
 def _someone_else(asked_whom: Mapping[str, Any], heard: Any) -> bool:
     """Фраза точно не от того, кого спросили: узнанные голоса разные (``trusted_voice`` - фраза длинная, голосу
     верим) или оба направления известны и расходятся больше сектора подхвата (``PICKUP_DOA_SECTOR_DEG``). Чего не
@@ -107,4 +116,4 @@ def close(session: Session) -> None:
     session.pop_scene(kn.ASK_REPLY_SCENE)
 
 
-__all__ = ["answers", "armed", "asked", "close", "offer", "question_said", "spoken"]
+__all__ = ["answers", "armed", "asked", "awaited", "close", "offer", "question_said", "spoken"]

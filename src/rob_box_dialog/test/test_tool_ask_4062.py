@@ -294,6 +294,27 @@ def test_right_after_the_question_the_answer_needs_no_wake(said, left):
     assert engine.session.snapshot.top(kn.ASK_REPLY_SCENE) is None
 
 
+@pytest.mark.parametrize("after_s, sounded", [(1.0, False), (2.0, True), (kn.REPLY_WINDOW_S + 20, True)])
+def test_yes_after_the_name_confirms_over_the_question_and_after_its_window(after_s, sounded):
+    """«Робот, да» - тот же ответ, что «Робот, да, удаляй»: пока вопрос звучит, сразу после него и когда окно без вейка уже
+    кончилось, а вопрос тула ещё открыт (``TOOL_ASK_TTL_S``). До правки - голый вейк: трек оставался, робот молчал."""
+    engine, ports, library = _asked_to_delete()
+    if sounded:
+        engine.speech_ended("sp1", len(QUESTION))
+    addressed = _heard(engine, "робот да", after_s)
+    assert (addressed.text, addressed.source) == ("да", VOICE)
+    _run(engine, addressed.text, addressed.source)
+    assert "t-1" not in library.tracks and ports.said[-1][0] == DELETED
+
+
+def test_guests_talking_about_the_robot_confirm_nothing():
+    """«Это робот?» - «Да, робот»: согласия роботу тут нет."""
+    engine, _, library = _asked_to_delete()
+    engine.speech_ended("sp1", len(QUESTION))
+    assert _heard(engine, "да робот").source == BARE_WAKE
+    assert library.tracks["t-1"] == "Кот и ёж"
+
+
 def test_tool_asking_again_waits_for_an_answer_without_the_wake_too():
     engine, ports, library = _asked_to_delete()
     library.asked.clear()

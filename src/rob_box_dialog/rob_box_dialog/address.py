@@ -38,18 +38,22 @@ from rob_box_dialog.speaker_adapter import (
     attributed_person,
     greeting_open,
     in_reply_window,
+    question_open,
 )
 from rob_box_dialog.knowledge import (
     ADDRESS_FILLER_WORDS,
+    ADDRESS_FILLER_YES,
     ALONE_SCENE,
     ASK_REPLY_SCENE,
     COORDINATOR_NAMES,
     STOP_REPLY_SOURCE,
     STOP_TALK_SCENE,
+    TOOL_ASK_SCENE,
     TRIP_ASK_KEEP_S,
     TRIP_ASK_SCENE,
 )
 from rob_box_dialog.words import (
+    after_wake,
     forward_meter_asked,
     has_wake_word,
     music_stop_unwoken,
@@ -191,6 +195,27 @@ def _woken_window(ask: Optional[SceneFrame]) -> Optional[float]:
     return TRIP_ASK_KEEP_S if ask is not None and ask.kind == TRIP_ASK_SCENE else None
 
 
+def _agreed(text: str, wake_words: Sequence[str]) -> str:
+    """Согласие после имени робота («робот, да», «робот, ну давай») - его слова, иначе «». Имя впереди обязательно: «Это
+    робот?» - «Да, робот» говорят о нём, а не ему."""
+    after = after_wake(text, wake_words)
+    while has_wake_word(after, wake_words):  # «робот, робот, да»
+        after = strip_wake_word(after, wake_words)
+    return after if is_bare(after) and any(w in ADDRESS_FILLER_YES for w in _WORD.findall(after.lower())) else ""
+
+
+def _woken_yes(text: str, heard: Heard, backlog: Optional[Backlog], wake_words: Sequence[str],
+               question: Optional[SceneFrame], asked: Optional[SceneFrame],
+               tool: Optional[SceneFrame]) -> Optional[Addressed]:
+    """«Робот, да» и «Робот, давай», пока робот ждёт ответа (вопрос модели - ``asked``, тула - ``tool``, «Саша, это ты?» -
+    ``question``), - обычный ход с этими словами, как «Робот, ага». Голым вейком он терял ответ и брал вместо него чужую
+    фразу из бэклога. Робот не ждёт - ``None``."""
+    if not (question_open(question) or tool is not None or ask_reply.awaited(asked, heard.t)):
+        return None
+    said = _agreed(text, wake_words)
+    return _with_background(said, heard, backlog) if said else None
+
+
 def _wakeless_reply(text: str, heard: Heard, question: Optional[SceneFrame],
                     greeting: Optional[SceneFrame], ask: Optional[SceneFrame] = None,
                     music_playing: bool = False, wake_words: Sequence[str] = (),
@@ -225,7 +250,8 @@ def decide(heard: Heard, backlog: Optional[Backlog], wake_words: Sequence[str],
            question: Optional[SceneFrame] = None, greeting: Optional[SceneFrame] = None,
            ask: Optional[SceneFrame] = None, hold: Optional[SceneFrame] = None, *,
            music_playing: bool = False, talk: Optional[SceneFrame] = None,
-           alone_frame: Optional[SceneFrame] = None, asked: Optional[SceneFrame] = None) -> Decision:
+           alone_frame: Optional[SceneFrame] = None, asked: Optional[SceneFrame] = None,
+           tool: Optional[SceneFrame] = None) -> Decision:
     """Адресована ли реплика роботу и какой у хода текст (§4.2, В12). ``question`` — живой кадр ``Identity``
     (робот спросил имя), `greeting` — окно после приветствия, ``ask`` — окно вопроса выступления
     ``PerformAsk`` (О9′): фраза без вейка, похожая на ответ, — ход. ``hold`` — кадр ``OperatorHold``: пока он
@@ -234,10 +260,10 @@ def decide(heard: Heard, backlog: Optional[Backlog], wake_words: Sequence[str],
     ворота ``under_music`` в ``knowledge.WAKE_SLIP_GATES``). ``talk`` — кадр ``StopTalk``: робот на остановке
     маршрута сказал слова и ждёт ответа — фраза без вейка в его окне — ход (:data:`STOP_REPLY`). ``alone_frame`` —
     кадр режима «наедине» (:func:`_alone_phrase`). ``asked`` — кадр ``AskReply``: робот спросил и ждёт ответа — фраза
-    без вейка в его окне — ход (:data:`ASK_REPLY`). Ход из самой фразы помнит её id (``Addressed.utterance_id``,
-    :func:`_of_phrase`)."""
+    без вейка в его окне — ход (:data:`ASK_REPLY`). ``tool`` — кадр ``ToolAsk``: тул спросил «Удалить «X»?» и ждёт
+    «да» (:func:`_woken_yes`). Ход из самой фразы помнит её id (``Addressed.utterance_id``, :func:`_of_phrase`)."""
     decision = _decide(heard, backlog, wake_words, question, greeting, ask, hold, music_playing, talk, alone_frame,
-                       asked)
+                       asked, tool)
     _note_answered(decision, heard, backlog)
     return _of_phrase(decision, heard, wake_words)
 
@@ -274,7 +300,8 @@ def _of_phrase(decision: Decision, heard: Heard, wake_words: Sequence[str]) -> D
 def _decide(heard: Heard, backlog: Optional[Backlog], wake_words: Sequence[str], question: Optional[SceneFrame],
             greeting: Optional[SceneFrame], ask: Optional[SceneFrame], hold: Optional[SceneFrame],
             music_playing: bool, talk: Optional[SceneFrame] = None,
-            alone_frame: Optional[SceneFrame] = None, asked: Optional[SceneFrame] = None) -> Decision:
+            alone_frame: Optional[SceneFrame] = None, asked: Optional[SceneFrame] = None,
+            tool: Optional[SceneFrame] = None) -> Decision:
     """Тело :func:`decide`: адресована ли реплика и какой у хода текст."""
     text = (heard.text or "").strip()
     if _held(heard, hold):
@@ -295,6 +322,9 @@ def _decide(heard: Heard, backlog: Optional[Backlog], wake_words: Sequence[str],
     # «Робот, да» — ответ на вопрос, не голый вейк (на «Поехать: …?» — и позже окна без вейка, :func:`_woken_window`)
     if is_bare(rest) and _yes_no_in_window(ask, rest, heard.t, wake_words, window_s=_woken_window(ask)):
         return Addressed(rest, PERFORM_ANSWER)
+    answer = _woken_yes(text, heard, backlog, wake_words, question, asked, tool) if is_bare(rest) else None
+    if answer is not None:
+        return answer
     return _greeting_wake(_woken(rest, heard, backlog, _command(text, rest, wake_words) if woken else ""), greeting)
 
 
@@ -347,7 +377,8 @@ def decide_in_session(heard: Heard, backlog: Optional[Backlog], wake_words: Sequ
     return decide(heard, backlog, wake_words, question=snap.top("Identity"), greeting=greeting,
                   ask=snap.top("PerformAsk") or snap.top(TRIP_ASK_SCENE), hold=snap.top("OperatorHold"),
                   music_playing=snap.music_playing,
-                  talk=snap.top(STOP_TALK_SCENE), alone_frame=snap.top(ALONE_SCENE), asked=snap.top(ASK_REPLY_SCENE))
+                  talk=snap.top(STOP_TALK_SCENE), alone_frame=snap.top(ALONE_SCENE), asked=snap.top(ASK_REPLY_SCENE),
+                  tool=snap.top(TOOL_ASK_SCENE))
 
 
 def _woken(rest: str, heard: Heard, backlog: Optional[Backlog], command: str = "") -> Addressed:
