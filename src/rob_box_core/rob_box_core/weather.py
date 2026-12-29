@@ -58,6 +58,10 @@ _SKY: Mapping[int, str] = {
     61: "небольшой дождь", 63: "дождь", 65: "сильный дождь", 66: "ледяной дождь", 67: "сильный ледяной дождь",
     71: "небольшой снег", 73: "снег", 75: "сильный снег", 77: "мелкий снег", 80: "небольшой ливень", 81: "ливень",
     82: "сильный ливень", 85: "снегопад", 86: "сильный снегопад", 95: "гроза", 96: "гроза с градом", 99: "гроза с градом"}
+#: Меньше стольких процентов — какими словами. Одно число модель толковала наоборот: 29.12 на 60 % — «осадки
+#: маловероятны, всего около шестидесяти процентов».
+_CHANCES = ((10, "без осадков"), (30, "осадки маловероятны"), (55, "возможны осадки"), (85, "осадки вероятны"),
+            (101, "осадки почти наверняка"))
 _WEEKDAYS = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 _NEAR_DAYS = ("сегодня", "завтра", "послезавтра")
 
@@ -161,7 +165,7 @@ def _told(data: Mapping[str, Any]) -> str:
         name = f"{_NEAR_DAYS[index]}, " if index < len(_NEAR_DAYS) else ""
         low, high = (_warmth(daily[f"temperature_2m_{edge}"][index]) for edge in ("min", "max"))
         line = (f"{name}{_WEEKDAYS[date.weekday()]} {date:%d.%m}: {low if low == high else f'от {low} до {high}'}, "
-                f"{_sky(daily['weather_code'][index])}, вероятность осадков {daily['precipitation_probability_max'][index]} %, "
+                f"{_sky(daily['weather_code'][index])}, {_chance(daily['precipitation_probability_max'][index])}"
                 f"ветер до {daily['wind_speed_10m_max'][index]:.0f} м/с")
         if index < 2:  # сегодня и завтра — ещё и по часам, что впереди
             hours = [(hour, *at[moment]) for hour, moment in ((hour, f"{day}T{hour:02d}:00") for hour in HOURS)
@@ -176,6 +180,13 @@ def _warmth(value: float) -> str:
     """«минус 2», «0», «плюс 5». Знак словом: «от −2 до −1» модель прочла вслух как «от двух до минус одного»."""
     whole = round(value)
     return f"{'минус' if whole < 0 else 'плюс'} {abs(whole)}" if whole else "0"
+
+
+def _chance(percent: Optional[float]) -> str:
+    """«осадки вероятны (60 %), »; прогноз вероятности не дал — пусто."""
+    if percent is None:
+        return ""
+    return f"{next(words for below, words in _CHANCES if percent < below)} ({percent:.0f} %), "
 
 
 def _sky(code: Any) -> str:
