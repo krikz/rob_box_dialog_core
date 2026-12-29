@@ -1020,6 +1020,14 @@ _RECALLS = re.compile(r"(?<!\bтак )\bчто (?:я )?(?:запомнил|за�
 _CLAIM_PART = re.compile(r"[,;:—–]|\s-\s")
 
 
+def only_about(text: str, stems: Sequence[str]) -> bool:
+    """Говорит ли речь об одном этом: одно предложение, и в нём есть слово с одной из основ. «Хорошо.», «Есть!» (одни
+    служебные слова ``CLAIM_HEAD_LEADS``) не в счёт: «Есть! Говорю громче.» - только о громкости, а «Сделал тише. Сейчас
+    девять вечера.» - уже нет."""
+    told = [part for part in _CLAIM_SENTENCE.findall(text or "") if set(name_tokens(part)) - set(CLAIM_HEAD_LEADS)]
+    return len(told) == 1 and has_word(told[0], stems)
+
+
 def _filler_part(part: Sequence[Span]) -> bool:
     return all(token in MUSIC_OFF_FILLER for token, _, _ in part)
 
