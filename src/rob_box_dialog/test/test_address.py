@@ -411,6 +411,60 @@ def test_in_the_perform_window_yes_is_the_answer_and_bare_wake_still_takes_the_b
     assert (bare.text, bare.source) == ("покажи анимацию ускорения", BACKLOG_PICKUP)
 
 
+# --- «Робот, да» на вопрос робота: ответ, а не голый вейк ---------------------------------------------------------------
+
+
+def _frame(kind, **payload):
+    from rob_box_dialog.session import SceneFrame
+
+    return SceneFrame(kind, "code", payload=payload)
+
+
+#: Вопросы, которых ждёт робот к 105-й секунде: модель ещё спрашивает, уже спросила, спросил тул, «Саша, это ты?».
+OPEN_QUESTIONS = {
+    "model_is_asking": dict(asked=_frame("AskReply", speech_id="sp1", asked_at=None)),
+    "model_asked": dict(asked=_frame("AskReply", speech_id="sp1", asked_at=100.0)),
+    "tool_asked": dict(tool=_frame("ToolAsk", tool="power_off", reason="needs_power_confirmation")),
+    "is_it_you": dict(question=_question(asked_at=100.0)),
+}
+
+
+@pytest.mark.parametrize("opened", OPEN_QUESTIONS.values(), ids=OPEN_QUESTIONS)
+@pytest.mark.parametrize("text, said", [
+    ("Робот, да", "да"), ("робот ну да", "ну да"), ("Роббокс, давай!", "давай"), ("ну робот да", "да"),
+    ("робот робот да", "да"),
+])
+def test_yes_after_the_name_answers_the_open_question(opened, text, said):
+    """«Да» и «давай» - заполнители голого вейка, и ответ «Робот, да» терялся, а вместо него в ход шла чужая фраза из
+    бэклога (колонка, 28.12.2026: на «Рассказать ещё?» - тишина)."""
+    backlog = _backlog_with("а у нас вчера кот на шкаф залез", t=104.0, doa=90.0)
+    out = decide(_heard(text, t=105.0), backlog, ROBOT_WAKE, **opened)
+    assert (out.text, out.source, out.pickup) == (said, VOICE, False)
+
+
+@pytest.mark.parametrize("opened", OPEN_QUESTIONS.values(), ids=OPEN_QUESTIONS)
+@pytest.mark.parametrize("text", ["Робот", "Робот, ну?", "эй робот слушай", "да, робот", "да это робот"])
+def test_a_bare_name_is_a_call_even_while_the_robot_waits(opened, text):
+    """«Это робот?» - «Да, робот»: гости говорят о нём, а не ему. «Да» перед именем ничего не подтверждает, даже
+    выключение, - по-прежнему голый вейк."""
+    assert decide(_heard(text, t=105.0), None, ROBOT_WAKE, **opened) == Addressed("", BARE_WAKE)
+
+
+@pytest.mark.parametrize("opened", [
+    {}, dict(asked=_frame("AskReply", speech_id="sp1", asked_at=80.0)), dict(question=_question(asked_at=None)),
+], ids=["nobody_asked", "the_window_is_over", "is_it_you_still_sounds"])
+def test_yes_after_the_name_without_an_open_question_is_a_call(opened):
+    assert decide(_heard("Робот, да", t=105.0), None, ROBOT_WAKE, **opened) == Addressed("", BARE_WAKE)
+
+
+def test_yes_without_the_name_over_the_question_is_still_not_an_answer():
+    """Робот сам говорит «Скажи «да» - выключусь.» и слышит себя: голое «да» поверх вопроса может быть его эхом (живой
+    робот 29.12.2026 09:30:56Z). Имени в вопросе нет - с именем ответ принимается сразу."""
+    opened = {**OPEN_QUESTIONS["model_is_asking"], **OPEN_QUESTIONS["tool_asked"]}
+    assert decide(_heard("да", t=105.0), None, ROBOT_WAKE, **opened) == NotAddressed(NO_WAKE)
+    assert decide(_heard("Робот, да", t=105.0), None, ROBOT_WAKE, **opened).text == "да"
+
+
 def test_decide_in_session_reads_windows_and_hold_from_the_snapshot_frames():
     """#3906: ROS-хост и сухой стенд решают адресацию одной функцией; окна и удержание берутся из кадров снимка."""
     session = Session("personality", clock=lambda: 100.0)
