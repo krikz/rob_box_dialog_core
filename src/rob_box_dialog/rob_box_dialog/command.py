@@ -1200,14 +1200,15 @@ def _drop_speech_beside_spoken(cmd: Command, agent: str, form: Form) -> Command:
     исполняются сразу.
 
     Не трогает: речь, что прозвучала бы и так (вереница, план поездки, телеграм-агент — :func:`_speech_is_dropped`);
-    команду, где есть другой тул; вопрос (на него ждут ответа); последнюю итерацию после запроса
+    команду, где есть другой тул; вопрос (на него ждут ответа) — кроме тулов, чей вопрос задаёт код
+    (``knowledge.CODE_ASKS_TOOLS``: «Выключиться совсем?» у ``power_off``); последнюю итерацию после запроса
     (``Form.speech_required``); речь, что обещает или называет сделанным то, чего команда не делает (музыка, голос,
     поиск, «Еду…», «Пришлю фото»): её судят, как раньше, и повтор даёт модели добавить недостающий тул."""
     if not _speech_is_dropped(cmd, agent) or form.speech_required:
         return cmd
     if any(a.tool not in kn.SPOKEN_OUTCOME_TOOLS for a in cmd.actions):
         return cmd
-    if (cmd.speech or "").rstrip().endswith("?"):
+    if (cmd.speech or "").rstrip().endswith("?") and any(a.tool not in kn.CODE_ASKS_TOOLS for a in cmd.actions):
         return cmd
     if unkept_promises(cmd) or unkept_voice_promises(cmd) or _unkept_search_promises(cmd) or unkept_done_claims(cmd):
         return cmd
