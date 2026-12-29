@@ -16,12 +16,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
+from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import Performance
 from rob_box_dialog.plan.backing import Backing, MusicStop
 from rob_box_dialog.plan.perform import AskReplace, Cancel, PerformBlock, Say
 from rob_box_dialog.plan.plan_events import PlanEvent
 
-LATENCY_MS = 550
+LATENCY_MS = kn.SPEECH_OUTPUT_LATENCY_MS
 _SENTENCE_END = re.compile(r"[.!?…]+(?=\s|$)")
 
 
