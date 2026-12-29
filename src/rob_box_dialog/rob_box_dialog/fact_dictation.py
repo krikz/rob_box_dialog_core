@@ -23,7 +23,7 @@ from typing import Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog.command import Command, ToolCall
-from rob_box_dialog.words import done_claims, has_form, name_tokens, recording_claims
+from rob_box_dialog.words import asks_recall, done_claims, has_form, name_tokens, recording_claims
 
 #: Ведущее слово диктовки. Прошедшее «запомнил» — ответ, не команда: его нет в таблице.
 _LEAD = "запомни"
@@ -217,15 +217,17 @@ def _tool_failed(results: Sequence[object], tool: str) -> bool:
     )
 
 
-def unkept_claim(speech: Optional[str], actions: Sequence[ToolCall], acted: Sequence[ToolCall] = ()) -> bool:
+def unkept_claim(speech: Optional[str], actions: Sequence[ToolCall], acted: Sequence[ToolCall] = (),
+                 text: str = "") -> bool:
     """Речь утверждает запись факта, а ``memory_save`` нет ни в команде, ни в исполненном хода (#5128).
 
-    Та же сверка, что у валидатора: «Запомнил, Борис: …» при пустых действиях — неправда.
+    Та же сверка, что у валидатора: «Запомнил, Борис: …» при пустых действиях — неправда. В ответе на вопрос ``text``
+    «что ты обо мне запомнил?» — правда: это рассказ о памяти (``words.asks_recall``, ``Form.recall``).
     Диктовка сюда не доходит с пустой командой: хук хода уже положил тул, и утверждение
     держит он. Фразу вместо лжи говорит код (``command.done_claim``), модель второй раз
     не зовётся: повтор моста этот случай уже отдал, а тест хода мост не зовёт.
     """
-    if not claimed(speech):
+    if not claimed(speech) or asks_recall(text):
         return False
     return not any(_saves(call) for call in (*actions, *acted))
 

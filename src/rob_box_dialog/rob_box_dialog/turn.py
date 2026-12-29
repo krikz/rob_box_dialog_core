@@ -156,8 +156,8 @@ from rob_box_dialog.speaker_adapter import (asks_recognized, known_voice_registe
                                             voice_on_record)
 from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
 from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
-from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form, has_word,
-                                  music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
+from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_recall, asks_to_listen, has_form,
+                                  has_word, music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
 from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, camera_asked, camera_only, catalogs_asked,
                                        find_named, item_slice, library_asked, map_item_tools, music_asked,
                                        needs_words, report_named, robot_asked, show_asked, speech_asked, stop_slice,
@@ -685,7 +685,8 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     ``text`` — реплика для выбора семьи пения (:func:`sung_words`): семья, чьего тула у продукта нет, не выбирается.
     ``trips`` — у агента есть поездки: без них нет ни цели маршрута, ни поручений по приезде.
     ``voice_known`` — голос собеседника записан (``speaker_adapter.voice_on_record``): «голос ваш я запомнил» ему - правда.
-    ``question`` — реплика спрашивает, а не просит сделать: слова рядом с громкостью и темпом - ответ ей.
+    ``question`` — реплика спрашивает, а не просит сделать: слова рядом с громкостью и темпом - ответ ей. ``recall`` —
+    спрашивает, что робот о человеке запомнил: «запомнил» в ответе - рассказ о памяти.
     Имена — только голосов звучащего провайдера (``grammar.own_voices``): голос реплики модель берёт из его каталога, а
     имя голоса другого провайдера («Антон» — и голос Яндекса, и человек) форму не открывает."""
     names = tuple(name for entry in own_voices(voices) for name in entry if name)
@@ -700,6 +701,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
         library=library_asked(turn.text),
         needs_speech=words and turn.source not in kn.SPEECH_FREE_SOURCES,
         question=asks_question(turn.text, turn.wake_words),
+        recall=asks_recall(turn.text),
         on_route=turn.source in kn.STOP_SOURCES,
         abilities=abilities_asked(turn.text),
         text=sung_words(turn.text, sing, snapshot),
@@ -2010,7 +2012,7 @@ def _spoken_outcome(cmd: Command, results: Sequence[ActionResult], agent: str,
     # утверждение «запомнил» без тула, и сказать без него нечего: фраза кода, не слова модели (#5128). Остальное речи
     # звучит без утверждения (#5864, :func:`_without_unkept_claim`). Диктовка сюда не попадает — хук хода уже положил
     # тул, и её успех сказал код выше.
-    if fact_dictation.unkept_claim(cmd.speech, cmd.actions) and not fact_dictation.kept_speech(cmd.speech):
+    if fact_dictation.unkept_claim(cmd.speech, cmd.actions, text=text) and not fact_dictation.kept_speech(cmd.speech):
         return phrases.text(kn.DONE_CLAIM_PHRASE)
     return None
 
@@ -2026,7 +2028,7 @@ def _content_lines(cmd: Command, agent: str = kn.AGENTS[0], segments: bool = Tru
     said = cmd.speech or (cmd.ask.text if cmd.ask is not None else None)
     if fact_dictation.drop_speech(text, cmd.speech, results):
         said = None
-    elif fact_dictation.unkept_claim(cmd.speech, cmd.actions):
+    elif fact_dictation.unkept_claim(cmd.speech, cmd.actions, text=text):
         said = _without_unkept_claim(cmd.speech)
     if said and (not loud_actions(cmd) or agent == kn.TEXT_CHANNEL_AGENT):
         lines.append((said, cmd.voice or ""))

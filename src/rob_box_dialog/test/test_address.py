@@ -86,16 +86,22 @@ def test_coordinator_prefix_from_telegram_is_not_addressed(text):
     assert decide(_heard(text, source="telegram"), None, WAKES) == NotAddressed(COORDINATOR)
 
 
-@pytest.mark.parametrize("text", ["Елод вектор ты нашел гибы из алюминия?", "Корл вектор мне понравилось", "клдо веткор",
-                                  "Клож Вектор, глянь"])
-def test_misprinted_name_of_the_coordinator_is_still_his(text):
+@pytest.mark.parametrize("text", [
+    "Елод вектор ты нашел гибы из алюминия?", "Корл вектор мне понравилось", "клдо веткор", "Клож Вектор, глянь",
+    # голосовые и второпях 29.12.2026: на каждое ответил робот, а одно записал в память и пообещал «передам»
+    "кло вектор ты не посчитал что крышка одним краем стоит на роботе", "Код вектор ты там 1 можешь шуметь сколько влезет",
+    "Клад вектор еще посмотри пожалуйста логи колонки", "коды вектор ещё пожалуйста посмотри", "код вектор ещё такой вопрос",
+    "Вот вектор еще можешь схематично показать как правильно крепить коромысло", "Вот виктор я отправил пылесос на уборку кухни",
+    "Лично вектор клод вектор а может быть тогда мы вот эти лезвия", "Да клод вектор все есть я поставил обновление"])
+def test_misheard_name_of_the_coordinator_is_still_his(text):
     """29.12.2026: «Елод вектор…» робот принял на свой счёт и ответил, что гибов из алюминия не искал."""
     assert decide(_heard(text, source="telegram"), None, WAKES) == NotAddressed(COORDINATOR)
     assert decide(_heard(text), None, WAKES) == NotAddressed(NO_WAKE)
 
 
 @pytest.mark.parametrize("text", ["код вектора прерываний", "вектор", "нарисуй вектор скорости", "холодно сегодня",
-                                  "Клара, вектор куда?", "клад, ректор", ""])
+                                  "Клара, вектор куда?", "клад, ректор", "", "вот ветер поднялся", "лично я против",
+                                  "вот Виктория пришла", "кот Виктор спит", "скажи клоду вектору привет", "покажи код"])
 def test_what_only_resembles_the_coordinator_is_for_the_robot(text):
     assert decide(_heard(text, source="telegram"), None, WAKES) != NotAddressed(COORDINATOR)
 
