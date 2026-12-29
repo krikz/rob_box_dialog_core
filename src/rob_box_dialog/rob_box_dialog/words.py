@@ -58,6 +58,7 @@ from rob_box_dialog.knowledge import (
     QUESTION_LEADS,
     REACH_END_OR_NEXT,
     REACH_NEXT,
+    RECALL_ASK,
     RECORDING_CLAIMS,
     REPLY_INTRO_PHRASES,
     REPLY_NOT_A_NAME,
@@ -785,6 +786,15 @@ def asks_own_memory(text: str) -> bool:
         return False
     return has_form(said, SELF_MEMORY_ASK["whole"]) or (
         has_word(said, SELF_MEMORY_ASK["verbs"]) and has_form(said, SELF_MEMORY_ASK["self"]))
+
+
+def asks_recall(text: str) -> bool:
+    """Спрашивает ли человек, что робот о нём запомнил («что ты обо мне запомнил за эту ночь?»), и ничего не велит
+    записать в той же реплике (таблица ``knowledge.RECALL_ASK``): «запомнил» в ответе - рассказ о памяти, а не слова без
+    тула."""
+    said = " ".join(name_tokens(text))
+    return (has_word(said, SELF_MEMORY_ASK["verbs"]) and has_form(said, RECALL_ASK["about"])
+            and not has_form(said, RECALL_ASK["unless"]) and not has_word(said, SELF_MEMORY_ASK["condition"]))
 
 
 def asks_question(text: str, wake_words: Optional[Sequence[str]] = None) -> bool:

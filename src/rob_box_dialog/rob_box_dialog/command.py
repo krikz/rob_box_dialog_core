@@ -307,6 +307,9 @@ class Form:
     #: Голос собеседника уже записан под его именем (``speaker_adapter.voice_on_record``): «голос ваш я запомнил» ему - правда,
     #: а не слова без тула (:func:`_check_done_claim`). Не в ``FORM_FIELDS``.
     voice_known: bool = False
+    #: Человек спросил, что робот о нём запомнил (``words.asks_recall``): «я запомнил про тебя: …» - рассказ о памяти, а
+    #: не слова без тула. Как и ``question``, это о реплике: в равенстве не участвует. Не в ``FORM_FIELDS``.
+    recall: bool = field(default=False, compare=False)
     #: Снимок в этом ходе уже ушёл (``turn.answer_form``): «Отправляю фото. Передо мной один человек» по данным взгляда - правда. Не в
     #: ``FORM_FIELDS``.
     shot: bool = False
@@ -1596,10 +1599,12 @@ def _goes_elsewhere(cmd: Command, form: Form) -> Tuple[str, ...]:
 def _true_anyway(form: Form, speech: str = "") -> Tuple[str, ...]:
     """Виды слов о действии, что правда и без тула в этой команде. Ход остановки маршрута (``Form.on_route``) - «приехал» и «еду
     дальше»: робота привезла вереница (``knowledge.STOP_TRUE_CLAIMS``, rob_box_project#5756 шаг 2); недавно стёрты записи о
-    человеке (``Form.forgot``) - «стёр»; снимок этого хода уже ушёл (``Form.shot``) - «отправляю фото»; голос собеседника
-    записан (``Form.voice_known``) - «голос ваш я запомнил» о нём самом (``words.speaker_voice_claims``)."""
-    return ((kn.STOP_TRUE_CLAIMS if form.on_route else ()) + ((kn.ERASED_CLAIM,) if form.forgot else ())
-            + ((kn.PHOTO_CLAIM,) if form.shot else ()) + (speaker_voice_claims(speech) if form.voice_known else ()))
+    человеке (``Form.forgot``) - «стёр»; снимок этого хода уже ушёл (``Form.shot``) - «отправляю фото»; человек спросил,
+    что робот о нём запомнил (``Form.recall``) - «запомнил»; голос собеседника записан (``Form.voice_known``) - «голос ваш
+    я запомнил» о нём самом (``words.speaker_voice_claims``)."""
+    told = ((kn.ERASED_CLAIM, form.forgot), (kn.PHOTO_CLAIM, form.shot), (kn.RECALLED_CLAIM, form.recall))
+    return ((kn.STOP_TRUE_CLAIMS if form.on_route else ()) + tuple(kind for kind, true in told if true)
+            + (speaker_voice_claims(speech) if form.voice_known else ()))
 
 
 def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form = Form()) -> None:

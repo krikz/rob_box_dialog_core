@@ -47,7 +47,8 @@ from rob_box_dialog.knowledge import (
     ALONE_SCENE,
     ASK_REPLY_SCENE,
     COORDINATOR_NAMES,
-    COORDINATOR_SURNAME,
+    COORDINATOR_NAMES_HEARD,
+    COORDINATOR_SURNAMES_HEARD,
     STOP_REPLY_SOURCE,
     STOP_TALK_SCENE,
     TOOL_ASK_SCENE,
@@ -153,20 +154,32 @@ Decision = Union[Addressed, NotAddressed]
 
 def is_coordinator_call(text: str) -> bool:
     """Реплика начинается с обращения к координатору («Клод», «claude», не «Клодия»)."""
-    return isinstance(text, str) and (_COORDINATOR_RE.match(text) is not None or _misprinted_call(text))
+    return isinstance(text, str) and (_COORDINATOR_RE.match(text) is not None or _misheard_call(text))
 
 
-def _misprinted_call(text: str) -> bool:
-    """«Елод вектор, ты нашёл гибы?» (29.12.2026), «Корл вектор…» (26.12): опечатка в первом слове, и робот отвечал вместо
-    координатора, невпопад. Первому слову хватит трёх букв имени из четырёх, второму - пяти из шести: первая своя,
-    чужих нет."""
-    words = _WORD.findall(text.lower())[:2]
-    if len(words) < 2 or len(words[0]) not in (4, 5) or words[1][0] != COORDINATOR_SURNAME[0] or (
-            set(words[1]) - set(COORDINATOR_SURNAME)):
+def _misheard_call(text: str) -> bool:
+    """«Елод вектор, ты нашёл гибы?», «Код вектор…», «Вот виктор…», «Да клод вектор…»: опечатка или ослышка голосового,
+    и робот отвечал вместо координатора, невпопад (29.12.2026, 13 сообщений за день). Имя выдаёт второе слово: рядом с
+    ним первому хватит трёх букв «клод» или слова из ``COORDINATOR_NAMES_HEARD``, а перед точным «клод вектор» может стоять
+    ещё одно."""
+    words = _WORD.findall(text.lower())[:3]
+    if len(words) == 3 and words[1] == COORDINATOR_NAMES[0] and _is_surname(words[2]):
+        return True
+    if len(words) < 2 or not _is_surname(words[1]):
         return False
-    name, surname = (sum((Counter(word) & Counter(known)).values())
-                     for word, known in zip(words, (COORDINATOR_NAMES[0], COORDINATOR_SURNAME)))
-    return name >= 3 and surname >= 5
+    name = words[0]
+    return name in COORDINATOR_NAMES_HEARD or 3 <= len(name) <= 5 and _shared(name, COORDINATOR_NAMES[0]) >= 3
+
+
+def _is_surname(word: str) -> bool:
+    """«Вектор», «веткор», «виктор», но не «вектора»: первая буква своя, чужих нет, не хватает не больше одной."""
+    return any(word[0] == known[0] and not set(word) - set(known) and _shared(word, known) >= len(known) - 1
+               for known in COORDINATOR_SURNAMES_HEARD)
+
+
+def _shared(word: str, known: str) -> int:
+    """Сколько у слов общих букв."""
+    return sum((Counter(word) & Counter(known)).values())
 
 
 def is_bare(rest: str) -> bool:

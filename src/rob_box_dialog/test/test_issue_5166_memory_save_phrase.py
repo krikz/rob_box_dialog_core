@@ -138,8 +138,9 @@ def test_a_claimed_save_that_is_not_a_dictation_is_said_from_the_result():
 
 
 def test_a_claimed_save_without_the_tool_is_not_said():
-    """Утверждение «запомнил» без тула и не диктовка: фраза кода, выдумка модели не звучит (#5128)."""
-    ports = _run("что ты про меня помнишь", INVENTED)
+    """Утверждение «запомнил» без тула и не диктовка: фраза кода, выдумка модели не звучит (#5128). На вопрос «что ты про
+    меня помнишь?» «запомнил» - рассказ о памяти, а не ложь о записи (``test_recall_is_not_a_claim``)."""
+    ports = _run("робот я борис болею за спартак", INVENTED)
     assert all(tool != kn.MEMORY_SAVE_TOOL for batch in ports.executed for tool, _args in batch)
     assert ports.said == [phrases.text(kn.DONE_CLAIM_PHRASE)]
     assert INVENTED not in ports.said
