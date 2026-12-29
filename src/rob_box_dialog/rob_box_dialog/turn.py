@@ -93,6 +93,7 @@ from rob_box_core.utterance import Sink, Utterance
 from rob_box_dialog import alone
 from rob_box_dialog import ask_reply
 from rob_box_dialog import counting
+from rob_box_dialog import ded_moroz
 from rob_box_dialog import fact_dictation
 from rob_box_dialog import face_group
 from rob_box_dialog import face_scene
@@ -5717,6 +5718,7 @@ class TurnEngine:
         messages += [{"role": e.role, "content": e.for_llm()} for e in history]
         words = f"{user_text(turn, self._voices())}{places_note(self, turn)}{route_note(self, turn)}{confirm_note(self, turn)}"
         words += later_manner.note(self._ports, turn_speaker(snap, turn), turn.phrase_faces, turn.source)
+        words += ded_moroz.note(turn.text, history, snap.agent)
         messages.append({"role": "user", "content": f"{context}\n\n{words}"})
         return messages
 
