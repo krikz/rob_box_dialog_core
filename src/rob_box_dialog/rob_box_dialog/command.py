@@ -42,7 +42,7 @@ from rob_box_dialog.face_scene import FIELDS as FACE_FIELDS, FaceScene, problem 
 from rob_box_dialog.later_events import of_now
 from rob_box_dialog.place_words import says_it_goes
 from rob_box_dialog.trip_confirm import asks_to_go
-from rob_box_dialog.words import (approach_promised, done_claims, going_claims, has_form, music_promises,
+from rob_box_dialog.words import (approach_promised, done_claims, going_claims, has_form, music_promises, only_about,
                                   search_promises, speaker_voice_claims, voice_promises)
 
 #: Поля команды и экспрессии — из той же схемы, что видит LLM (:func:`knowledge.command_schema`).
@@ -325,6 +325,10 @@ class Form:
     goal_counts: Optional[FrozenSet[int]] = None
     #: Можно отметить сделанное по цели (``knowledge.GOAL_DONE_FIELD``): идёт вереница с целью. Вне хода открыто.
     goal_done: bool = True
+    #: Реплика человека - вопрос, а не просьба сделать (``words.asks_question``): слова рядом с ручкой звука тогда - ответ
+    #: ему (:func:`_code_tells`). В равенстве, как и ``text``, не участвует: это о реплике, а не о том, что ход решил открыть
+    #: модели. Не в ``FORM_FIELDS``.
+    question: bool = field(default=False, compare=False)
     #: Продукт ездит: среди тулов агента есть поездки (``knowledge.TRIP_ASK_TOOLS``). Нет — у действия нет и поручения
     #: по приезде (:func:`form_schema`), а в описании команды — ни слова о маршрутах. Вне хода открыто.
     trips: bool = True
@@ -1203,19 +1207,30 @@ def _drop_speech_beside_spoken(cmd: Command, agent: str, form: Form) -> Command:
     исполняются сразу.
 
     Не трогает: речь, что прозвучала бы и так (вереница, план поездки, телеграм-агент — :func:`_speech_is_dropped`);
-    команду, где есть другой тул; вопрос (на него ждут ответа) — кроме тулов, чей вопрос задаёт код
-    (``knowledge.CODE_ASKS_TOOLS``: «Выключиться совсем?» у ``power_off``); последнюю итерацию после запроса
+    команду, где есть другой тул (:func:`_code_tells`); вопрос (на него ждут ответа) — кроме тулов, чей вопрос
+    задаёт код (``knowledge.CODE_ASKS_TOOLS``: «Выключиться совсем?» у ``power_off``); последнюю итерацию после запроса
     (``Form.speech_required``); речь, что обещает или называет сделанным то, чего команда не делает (музыка, голос,
     поиск, «Еду…», «Пришлю фото»): её судят, как раньше, и повтор даёт модели добавить недостающий тул."""
-    if not _speech_is_dropped(cmd, agent) or form.speech_required:
-        return cmd
-    if any(a.tool not in kn.SPOKEN_OUTCOME_TOOLS for a in cmd.actions):
+    if not _speech_is_dropped(cmd, agent) or form.speech_required or not _code_tells(cmd, form):
         return cmd
     if (cmd.speech or "").rstrip().endswith("?") and any(a.tool not in kn.CODE_ASKS_TOOLS for a in cmd.actions):
         return cmd
     if unkept_promises(cmd) or unkept_voice_promises(cmd) or _unkept_search_promises(cmd) or unkept_done_claims(cmd):
         return cmd
     return replace(cmd, speech=None, dropped=cmd.dropped + ("speech",))
+
+
+def _code_tells(cmd: Command, form: Form) -> bool:
+    """Говорит ли код обо всём, что сказала модель: каждое действие - тул из ``knowledge.SPOKEN_OUTCOME_TOOLS`` или
+    ручка звука (``knowledge.KNOB_WORDS``: громкость, темп, тон, правка музыки). Рядом с ручкой слова должны быть о ней
+    самой (``words.only_about``), а человек - ни о чём не спросить и не просить рассказать: иначе это ответ ему («Сделал
+    тише. Сейчас девять вечера.»), и терять его молча нельзя."""
+    knobs = [a.tool for a in cmd.actions if a.tool not in kn.SPOKEN_OUTCOME_TOOLS]
+    if not knobs:
+        return True
+    if not all(tool in kn.KNOB_WORDS for tool in knobs) or form.needs_speech or form.question:
+        return False
+    return only_about(cmd.speech or "", [stem for tool in knobs for stem in kn.KNOB_WORDS[tool]])
 
 
 def _plain_query(call: ToolCall) -> bool:

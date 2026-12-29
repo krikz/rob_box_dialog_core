@@ -685,6 +685,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     ``text`` — реплика для выбора семьи пения (:func:`sung_words`): семья, чьего тула у продукта нет, не выбирается.
     ``trips`` — у агента есть поездки: без них нет ни цели маршрута, ни поручений по приезде.
     ``voice_known`` — голос собеседника записан (``speaker_adapter.voice_on_record``): «голос ваш я запомнил» ему - правда.
+    ``question`` — реплика спрашивает, а не просит сделать: слова рядом с громкостью и темпом - ответ ей.
     Имена — только голосов звучащего провайдера (``grammar.own_voices``): голос реплики модель берёт из его каталога, а
     имя голоса другого провайдера («Антон» — и голос Яндекса, и человек) форму не открывает."""
     names = tuple(name for entry in own_voices(voices) for name in entry if name)
@@ -698,6 +699,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
         backing=music_asked(turn.text),
         library=library_asked(turn.text),
         needs_speech=words and turn.source not in kn.SPEECH_FREE_SOURCES,
+        question=asks_question(turn.text, turn.wake_words),
         on_route=turn.source in kn.STOP_SOURCES,
         abilities=abilities_asked(turn.text),
         text=sung_words(turn.text, sing, snapshot),
@@ -1185,11 +1187,23 @@ def unsaid_stops(turn: "_Turn", results: Sequence[ActionResult]) -> Sequence[Act
     return [r for r in results if not (r.status == "done" and r.data.get(kn.STOPPED_EARLIER_FIELD))]
 
 
+def volume_phrase(command: Tier1Command, results: Sequence[ActionResult]) -> str:
+    """Фраза быстрой громкости по исходу тула её канала: «Говорю громче.», а ручка уже на пределе (причина
+    ``knowledge.VOICE_STEP_AT_LIMIT``, уровень не менялся) — «Громче уже некуда…»; не вышло — фраза отказа канала."""
+    channel = "music" if command.args["channel"] == "music" else "voice"
+    if not results or any(r.status != "done" for r in results):
+        return phrases.text(f"{channel}.volume_fail")
+    said = f"{channel}.volume.{command.args['action']}"
+    edge = next((r.reason for r in results if r.reason), "")
+    return phrases.text(phrases.first_key(f"{said}.{edge}", said) or said)
+
+
 def tier1_phrase(command: Tier1Command, results: Sequence[ActionResult],
                  pick: Callable[[str], str] = lambda key: "", last_spoken: str = "") -> Optional[str]:
-    """Фраза Tier-1: громкость — по исходу тула; сброс скорости и тона — по исходам тулов (:func:`prosody_phrase`);
-    шаг голоса — по исходам тулов («Говорю ниже.», ось на границе — «Ниже уже некуда…», отказ — его фраза);
-    новая сессия — вариант из каталога; очередь показа — лицом, слова только о провале (:func:`show_queue_phrase`);
+    """Фраза Tier-1: громкость — по исходу тула (:func:`volume_phrase`); сброс скорости и тона — по исходам тулов
+    (:func:`prosody_phrase`); шаг голоса — по исходам тулов («Говорю ниже.», ось на границе — «Ниже уже некуда…»,
+    отказ — его фраза); новая сессия — вариант из каталога; очередь показа — лицом, слова только о провале
+    (:func:`show_queue_phrase`);
     «повтори» — ``last_spoken`` дословно (последняя озвученная реплика робота, ``TurnLog.last_spoken``), а
     повторять нечего — фраза кода ``REPEAT_NOTHING_PHRASE``; стоп музыки — вариант кода по исходу
     (:func:`music_stop_phrase`), стоп одной речи и тишина молчат; смена голоса — одна фраза кода по результатам тулов
@@ -1212,9 +1226,7 @@ def tier1_phrase(command: Tier1Command, results: Sequence[ActionResult],
         return voice_phrase(results)
     if command.kind != "volume":
         return None
-    prefix = "music" if command.args["channel"] == "music" else "voice"
-    ok = bool(results) and all(r.status == "done" for r in results)
-    return phrases.text(f"{prefix}.volume.{command.args['action']}" if ok else f"{prefix}.volume_fail")
+    return volume_phrase(command, results)
 
 
 def hold_silence(engine: "TurnEngine", turn: "_Turn") -> bool:

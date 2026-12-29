@@ -2901,6 +2901,12 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     LATER_TOOL: MappingProxyType({"done": LATER_SAID, "rejected": LATER_SAID}),
     # робот гасит свои платы (rob_box_project#5396): «Выключаюсь. …» строит код тула - он знает, какие платы ответили
     "power_off": MappingProxyType({"done": "power.off"}),
+    # громкость по просьбе модели - те же слова, что у быстрого «громче» (``turn.tier1_phrase``), а не «Готово.» класса;
+    # уровень в процентах (``action=set``) своей фразы не имеет
+    **{channel.tool: MappingProxyType({
+        "done": ByData(("action",), {(intent,): f"{prefix}.volume.{intent}" for intent in VOLUME_INTENTS}),
+        "rejected": f"{prefix}.volume_fail",
+    }) for prefix, channel in (("voice", VOLUME_CHANNELS["tts"]), ("music", VOLUME_CHANNELS["music"]))},
     "set_voice": MappingProxyType({"done": VOICE_DONE, "rejected": VOICE_FAILED, "timeout": "voice.timeout"}),
     "set_tts_provider": MappingProxyType({"done": VOICE_DONE, "rejected": VOICE_FAILED, "timeout": "voice.timeout"}),
     # звук - не музыка: класс action.media, но фраза о SoundEvent, а не «Включаю музыку»
@@ -3644,6 +3650,9 @@ PHRASE_KEYS: Tuple[str, ...] = (
     # Tier-1 громкость по каналу (``grammar``): фраза после ответа тула владельца канала
     *(f"{channel}.volume.{intent}" for channel in ("music", "voice") for intent in VOLUME_INTENTS),
     "music.volume_fail", "voice.volume_fail",
+    # громкость уже на пределе: «Громче уже некуда», а не «Говорю громче» без перемены
+    *(f"{channel}.volume.{step}.{VOICE_STEP_AT_LIMIT}"
+      for channel in ("music", "voice") for step in ("louder", "quieter")),
     # встреча лицом и стартовая фраза (перенос v1)
     "meeting.long_absence", "meeting.hello", "meeting.look_remark",
     *(f"meeting.tod.{part}" for part in ("morning", "day", "evening", "night")),
@@ -4656,6 +4665,24 @@ SPOKEN_OUTCOME_TOOLS: Tuple[str, ...] = (
 #: Робот, набор №45, 29.12.2026 05:14Z: «робот, выключайся» → {speech: «Выключиться совсем?», actions: [power_off]} →
 #: ``speech_with_actions``, повтор +1,4 с вернул тот же ``power_off`` без слов, и вопрос задал код.
 CODE_ASKS_TOOLS: Tuple[str, ...] = ("power_off",)
+#: Ручки звука - громкость, темп и тон речи, правка играющей музыки - и основы слов, которыми о них говорят. Их исход
+#: тоже говорит код («Говорю громче.», «Сделал сет спокойнее - дальше лоуфай.»), но рядом с ними модель бывает и
+#: отвечает на другое: «Сделал тише. Сейчас девять вечера.» Поэтому в ``dropped`` уходит только одно предложение о самой
+#: ручке, и только когда человек ни о чём не спросил (``command._code_tells``); остальные слова судит
+#: ``speech_with_actions``, как раньше. Марафон 29.12.2026: 4 таких отказа на 160 ответов модели, повтор 4 раза из 4
+#: вернул тот же тул без слов за 2,1-3,4 с («Тише, тише - сделал.» → «Секунду, думаю.» → «Готово.»).
+_LOUDNESS_WORDS: Tuple[str, ...] = (
+    *TOOL_GROUPS["volume"].stems, "тих", *(stem for stems in VOLUME_STEMS.values() for stem in stems))
+KNOB_WORDS: Mapping[str, Tuple[str, ...]] = MappingProxyType({
+    **{channel.tool: _LOUDNESS_WORDS for channel in VOLUME_CHANNELS.values() if channel.tool},
+    "set_speed": (*VOICE_PACE_STEMS, "темп"),
+    "set_pitch": (
+        "тон", "бас",
+        *(stem for (tool, _), stems in VOICE_STEP.requests.items() if tool == "set_pitch" for stem in stems)),
+    EDIT_TOOL: (
+        *MUSIC_STEMS, *MUSIC_AMBIGUOUS_STEMS, *_LOUDNESS_WORDS, "звук", "звуч", "бас", "барабан", "спокой", "успока",
+        "мягк", "тепл", "тяжел", "тяжёл", "мрач", "темн", "светл", "весел", "бодр"),
+})
 
 
 @dataclass(frozen=True)

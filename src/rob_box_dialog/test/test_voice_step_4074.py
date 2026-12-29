@@ -306,6 +306,7 @@ def test_n411_from_stt_lowers_the_pitch_and_keeps_the_voice():
 
 @pytest.mark.parametrize("tool, text, key", [
     ("set_speed", "тараторь", "speed.faster.at_limit"), ("set_pitch", "говори басом", "pitch.lower.at_limit"),
+    ("set_volume", "громче", "voice.volume.louder.at_limit"), ("set_volume", "тише", "voice.volume.quieter.at_limit"),
 ])
 def test_step_at_the_end_of_the_axis_says_so_instead_of_claiming_a_change(tool, text, key):
     ports = Ports(outcomes={tool: ("done", kn.VOICE_STEP_AT_LIMIT, {"status": "done"})})
