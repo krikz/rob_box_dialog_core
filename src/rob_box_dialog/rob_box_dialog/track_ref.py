@@ -53,6 +53,13 @@ _JUST_WINDOW = 4
 ORDER_FRESH_S = 1200.0
 #: Слова о другой, не свежей версии («вчерашнюю песню про енота», «другую», «старую»): темой ссылка не ставится; основы.
 _OLDER = ("вчераш", "позавчераш", "стар", "прошл", "прежн", "друг", "давн")
+#: О песне расспрашивают: «расскажи про песню про енота», «сколько она длится», «кто поёт»; основы...
+_ABOUT = ("расска", "длит", "длин", "называ", "поет", "исполня", "жанр", "стил")
+#: ...и два слова подряд: «что за песня», «про что она», «о чём».
+_ABOUT_PAIRS = (("что", "за"), ("про", "что"), ("о", "чем"))
+#: ...а не просят что-то с ней сделать («включи», «удали», «пришли», «расскажи и поставь»): это решает модель; основы.
+_DEED = ("включ", "постав", "сыгр", "запус", "удал", "сотр", "переимен", "пришл", "отправ", "скин", "спой", "останов",
+         "выключ", "повтор", "сдела", "добав", "оцен")
 
 
 def refers_to_last_generated(text: str) -> bool:
@@ -80,6 +87,19 @@ def names_generated_topic(text: str, topic: Sequence[str], wake_words: Optional[
         return False
     said = topic_stems(" ".join(tokens))
     return any(s.startswith(t) or t.startswith(s) for s in said for t in topic)
+
+
+def asks_about_generated(text: str, topic: Sequence[str], wake_words: Optional[Sequence[str]] = None) -> bool:
+    """Расспрашивают о песне последнего заказа, названной темой: «расскажи про песню про енота: кто, про что, сколько
+    длится» (марафон 29.12.2026, n707). Карточку читает код, до модели: библиотеку она смотрела двумя минутами раньше и
+    ответила по той выдаче - «два варианта, 42 и 53 секунды, рок», а песня, что появилась после, длится 39 и в чиптюне.
+    «Расскажи про эту песню» сюда не входит: «эта» бывает и играющей."""
+    if not names_generated_topic(text, topic, wake_words):
+        return False
+    tokens = name_tokens(strip_wake_word(text, wake_words))
+    if any(w.startswith(_DEED) for w in tokens):
+        return False
+    return any(w.startswith(_ABOUT) for w in tokens) or any(pair in _ABOUT_PAIRS for pair in zip(tokens, tokens[1:]))
 
 
 class GeneratedTopic:
@@ -129,5 +149,5 @@ def _ref(call: ToolCall) -> ToolCall:
     return ToolCall(call.tool, MappingProxyType(args))
 
 
-__all__ = ["LAST_GENERATED", "ORDER_FRESH_S", "REF_ACTIONS", "REF_ARG", "GeneratedTopic", "bind_last_generated",
-           "names_generated_topic", "refers_to_last_generated"]
+__all__ = ["LAST_GENERATED", "ORDER_FRESH_S", "REF_ACTIONS", "REF_ARG", "GeneratedTopic", "asks_about_generated",
+           "bind_last_generated", "names_generated_topic", "refers_to_last_generated"]

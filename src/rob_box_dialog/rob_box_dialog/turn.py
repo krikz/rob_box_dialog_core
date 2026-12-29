@@ -152,7 +152,8 @@ from rob_box_dialog.respond import (ActionResult, asks, audible, chooses, classe
                                     person_forgotten, phrase_from_result, reconcile_stops)
 from rob_box_dialog.second_ask import cry_and_rest, only_words, song_and_words
 from rob_box_dialog.session import Session, SessionSnapshot, SpeakerRef
-from rob_box_dialog.speaker_adapter import asks_recognized, known_voice_registers, recognition_reply, speaker_block
+from rob_box_dialog.speaker_adapter import (asks_recognized, known_voice_registers, recognition_reply, speaker_block,
+                                            voice_on_record)
 from rob_box_dialog.sung_piece import SUNG_PLAY_VERBS
 from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
 from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_to_listen, has_form, has_word,
@@ -377,7 +378,7 @@ class _Turn:
     said: List[str] = field(default_factory=list)
     queried: Tuple[ActionResult, ...] = ()  # исходы выполненного в этом ходе query (для страховки от молчания)
     phrase_faces: Tuple[str, ...] = ()  # имена или #id только за время этой голосовой реплики
-    first_look: Optional[str] = None  # данные взгляда до первого вопроса модели; ей можно вернуть их один раз
+    first_read: Optional[Tuple[ToolCall, str]] = None  # что код прочитал до первого вопроса модели; ей можно вернуть это один раз
     replacing: bool = False  # ход заказал новую музыку, пока играла прежняя (#4313): фразы ожидания - по этому факту
     waiting: str = "llm"  # чего ждёт ход: ответа LLM или события владельца (класс действия) — фразы В31
     waiting_tool: str = ""  # тул первого ждущего действия: у разворота к людям своя фраза ожидания, не «Еду.» класса
@@ -683,6 +684,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
     :func:`goal_running`).
     ``text`` — реплика для выбора семьи пения (:func:`sung_words`): семья, чьего тула у продукта нет, не выбирается.
     ``trips`` — у агента есть поездки: без них нет ни цели маршрута, ни поручений по приезде.
+    ``voice_known`` — голос собеседника записан (``speaker_adapter.voice_on_record``): «голос ваш я запомнил» ему - правда.
     Имена — только голосов звучащего провайдера (``grammar.own_voices``): голос реплики модель берёт из его каталога, а
     имя голоса другого провайдера («Антон» — и голос Яндекса, и человек) форму не открывает."""
     names = tuple(name for entry in own_voices(voices) for name in entry if name)
@@ -707,6 +709,7 @@ def command_form(turn: "_Turn", snapshot: SessionSnapshot, voices: Voices = (), 
         goal_counts=None if goal_open or not asked else asked,
         goal_done=goal_open and turn.source != kn.STOP_SOURCE,
         trips=trips,
+        voice_known=voice_on_record(turn_speaker(snapshot, turn)),
     )
 
 
@@ -1687,25 +1690,44 @@ def _count(names: Optional[Tuple[str, ...]]) -> str:
     return "?" if names is None else str(len(names))
 
 
-def read_first(turn: "_Turn", snap: SessionSnapshot, looked: bool = False) -> Optional[ToolCall]:
+def read_first(turn: "_Turn", snap: SessionSnapshot, looked: bool = False,
+               topic: Sequence[str] = ()) -> Optional[ToolCall]:
     """Что прочитать до модели: она всё равно начала бы с этого же вызова. «Учти, что знаешь про меня» - факты
-    подтверждённого собеседника; вся реплика - вопрос о погоде, новостях или курсе (``fresh_ask``) - свежее из сети; «кого ты
-    видишь?» (``look_ask``) - взгляд: модель повторяла прошлый ответ. ``looked`` - робот только что смотрел."""
+    подтверждённого собеседника; вся реплика - вопрос о погоде, новостях или курсе (``fresh_ask``) - свежее из сети; звуки,
+    голоса и состояние робота (:func:`catalog_to_read`) - их тул; «расскажи про песню про енота» - карточка песни последнего
+    заказа (``topic`` - его тема, ``track_ref``); «кого ты видишь?» (``look_ask``) - взгляд: модель повторяла прошлый
+    ответ. ``looked`` - робот только что смотрел."""
     if asks_own_memory_condition(turn.text) and memory.memory_owner(snap):
         return ToolCall("memory_context", {"query": turn.text})
     tools = tools_for(agent_spec(snap.agent), snap.owners)
     query = fresh_asked(request_of(turn)) or fresh_asked(turn.command)
     if query and FRESH_TOOL in tools:
         return ToolCall(FRESH_TOOL, {"query": query})
+    catalog = catalog_to_read(turn, tools)
+    if catalog is not None:
+        return catalog
+    if kn.LIBRARY_TOOL in tools and track_ref.asks_about_generated(turn.text, topic, turn.wake_words):
+        return ToolCall(kn.LIBRARY_TOOL, {"action": "info"})  # чья карточка, скажет track_ref.bind_last_generated
     words = request_of(turn)
     sees = look_ask.TOOL in tools and look_ask.looks(words, looked) and not camera_asked(words)
     return ToolCall(look_ask.TOOL) if sees else None
 
 
+def catalog_to_read(turn: "_Turn", tools: Collection[str]) -> Optional[ToolCall]:
+    """Спросили о том, что знает только тул робота (``knowledge.CATALOGS``: звуки, голоса, состояние), - его и читать.
+    Марафон 29.12.2026: голоса модель перечислила по памяти, и до ответа прошло 24 с (n401), а «всё ли у тебя работает?»
+    получило «ничего не отвалилось» наугад (n105). Задание оператора - не вопрос человека (:func:`catalog_owed`)."""
+    if turn.source in kn.TASK_SOURCES:
+        return None
+    asked = (kn.CATALOGS[key].tool for key in catalogs_asked(turn.text))
+    return next((ToolCall(tool) for tool in asked if tool in tools), None)
+
+
 async def read_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot, messages: List[Any]) -> bool:
     """Прочитать это (:func:`read_first`) и положить в первый запрос LLM; ``True`` - ход за это время отменили."""
     source, at = engine.last_look
-    call = read_first(turn, snap, source == turn.source and engine._clock() - at < look_ask.AGAIN_S)
+    looked = source == turn.source and engine._clock() - at < look_ask.AGAIN_S
+    call = read_first(turn, snap, looked, engine._generated.stems())
     engine.last_look = ("", 0.0)
     if call is None:
         return False
@@ -1715,19 +1737,19 @@ async def read_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapsho
     more = query_more(engine, turn, results)
     if more is not None:
         messages.extend(_follow_as_user(more))
+        turn.first_read = (call, more)
         if call.tool == look_ask.TOOL:
-            turn.first_look = more
             engine.last_look = (turn.source, engine._clock())
     return False
 
 
 async def act_on_result(engine: "TurnEngine", turn: "_Turn", result: Any, snap: SessionSnapshot,
                         last: bool) -> Optional[str]:
-    # Первый ответ запросил ровно тот взгляд, который код взял до него. Это первая просьба модели, а не
+    # Первый ответ запросил ровно то, что код прочитал до него. Это первая просьба модели, а не
     # нарушение QUERY_REPEAT: возвращаем ей тот же результат без исполнения и без расхода повтора за словами.
-    first_look, turn.first_look = turn.first_look, None
-    if first_look is not None and result == Command(actions=(ToolCall(look_ask.TOOL),)):
-        return first_look
+    first_read, turn.first_read = turn.first_read, None
+    if first_read is not None and result == Command(actions=(first_read[0],)):
+        return first_read[1]
     result = unasked_by_words(engine, turn, result, snap)
     if isinstance(result, Command) and result.unasked:
         return await offer_trip(engine, turn, result, snap, last)

@@ -465,6 +465,12 @@ def named_self(text: str, *, wake_words: Optional[Sequence[str]] = None) -> Opti
     return rename.name if rename is not None else self_intro_name(text)
 
 
+def voice_on_record(speaker: Optional[SpeakerRef]) -> bool:
+    """Голос собеседника уже записан под его именем (``confirmed``): «голос твой я запомнил» ему - правда
+    (``command.Form.voice_known``), а записывать его снова незачем (:func:`known_voice_registers`)."""
+    return speaker is not None and speaker.name_state == NAME_CONFIRMED
+
+
 def known_voice_registers(speaker: Optional[SpeakerRef], text: str, actions: Iterable[Any], *,
                           wake_words: Optional[Sequence[str]] = None) -> Tuple[Any, ...]:
     """Вызовы ``register_speaker`` команды, которым нечего записать (``knowledge.VIOLATION_KNOWN_VOICE_REGISTER``):
@@ -472,7 +478,7 @@ def known_voice_registers(speaker: Optional[SpeakerRef], text: str, actions: Ite
     (:func:`named_self`). М13 n211: «перечисли всех, кого ты сегодня запомнил по голосу» голосом Саши →
     ``register_speaker(name="Саша")`` вместо ответа. Представился («я Саша, чиню технику», акт 2b n701) - вызов законен:
     владелец голосов ответит «уже знаю»; другое имя - судит гейт регистрации (``not_self_introduction``)."""
-    if speaker is None or speaker.name_state != NAME_CONFIRMED or named_self(text, wake_words=wake_words):
+    if not voice_on_record(speaker) or named_self(text, wake_words=wake_words):
         return ()
     return tuple(a for a in actions if a.tool == kn.NAME_OWNER_TOOL and same_name(a.args.get("name"), speaker.name))
 

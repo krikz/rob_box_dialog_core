@@ -43,7 +43,7 @@ from rob_box_dialog.later_events import of_now
 from rob_box_dialog.place_words import says_it_goes
 from rob_box_dialog.trip_confirm import asks_to_go
 from rob_box_dialog.words import (approach_promised, done_claims, going_claims, has_form, music_promises,
-                                  search_promises, voice_promises)
+                                  search_promises, speaker_voice_claims, voice_promises)
 
 #: Поля команды и экспрессии — из той же схемы, что видит LLM (:func:`knowledge.command_schema`).
 _COMMAND_FIELDS: Tuple[str, ...] = tuple(kn.command_schema("json")["properties"])
@@ -304,6 +304,9 @@ class Form:
     #: Записи о человеке стёрты недавно, а сейчас стирать не просят (``turn.forgot_before``): «всё стёр, как ты просил» -
     #: рассказ о сделанном, а не слова без тула (:func:`_check_done_claim`). Не в ``FORM_FIELDS``.
     forgot: bool = False
+    #: Голос собеседника уже записан под его именем (``speaker_adapter.voice_on_record``): «голос ваш я запомнил» ему - правда,
+    #: а не слова без тула (:func:`_check_done_claim`). Не в ``FORM_FIELDS``.
+    voice_known: bool = False
     #: Снимок в этом ходе уже ушёл (``turn.answer_form``): «Отправляю фото. Передо мной один человек» по данным взгляда - правда. Не в
     #: ``FORM_FIELDS``.
     shot: bool = False
@@ -1575,12 +1578,13 @@ def _goes_elsewhere(cmd: Command, form: Form) -> Tuple[str, ...]:
     return () if set(promised) & set(form.heading) else promised
 
 
-def _true_anyway(form: Form) -> Tuple[str, ...]:
+def _true_anyway(form: Form, speech: str = "") -> Tuple[str, ...]:
     """Виды слов о действии, что правда и без тула в этой команде. Ход остановки маршрута (``Form.on_route``) - «приехал» и «еду
     дальше»: робота привезла вереница (``knowledge.STOP_TRUE_CLAIMS``, rob_box_project#5756 шаг 2); недавно стёрты записи о
-    человеке (``Form.forgot``) - «стёр»; снимок этого хода уже ушёл (``Form.shot``) - «отправляю фото»."""
+    человеке (``Form.forgot``) - «стёр»; снимок этого хода уже ушёл (``Form.shot``) - «отправляю фото»; голос собеседника
+    записан (``Form.voice_known``) - «голос ваш я запомнил» о нём самом (``words.speaker_voice_claims``)."""
     return ((kn.STOP_TRUE_CLAIMS if form.on_route else ()) + ((kn.ERASED_CLAIM,) if form.forgot else ())
-            + ((kn.PHOTO_CLAIM,) if form.shot else ()))
+            + ((kn.PHOTO_CLAIM,) if form.shot else ()) + (speaker_voice_claims(speech) if form.voice_known else ()))
 
 
 def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form = Form()) -> None:
@@ -1606,7 +1610,7 @@ def _check_done_claim(cmd: Command, agent: str, busy: Busy = Busy(), form: Form 
     going = unkept_going_claims(cmd, busy.driving)
     broken = (action_chain.plan_claims(cmd.speech) or _unkept_promises(cmd) or going) if chain else unkept_done_claims(
         cmd, busy.driving)
-    broken = tuple(kind for kind in broken if kind not in _true_anyway(form))
+    broken = tuple(kind for kind in broken if kind not in _true_anyway(form, cmd.speech or ""))
     if broken:
         tools = tuple(dict.fromkeys(t for kind in broken for t in kn.DONE_CLAIMS[kind].tools))
         where = "в плане до шагов" if chain else "без тула"
