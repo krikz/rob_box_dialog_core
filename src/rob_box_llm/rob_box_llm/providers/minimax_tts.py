@@ -487,6 +487,22 @@ def _coerce_tts_timeout(value: "float | httpx.Timeout | None") -> "httpx.Timeout
     return httpx.Timeout(timeout=float(value))
 
 
+def _answer_rate(data: dict[str, Any], requested_rate: int) -> int:
+    """Sample rate of a whole answer, Hz.
+
+    The service puts it in ``extra_info``, beside ``data`` and not inside it.
+    An answer without it has the rate we asked for: a 32 kHz guess would play
+    24 kHz speech a third faster and higher.
+    """
+    extra = data.get("extra_info") or {}
+    inside = data.get("data") or {}
+    return int(
+        extra.get("audio_sample_rate")
+        or inside.get("audio_sample_rate")
+        or requested_rate
+    )
+
+
 class MiniMaxTTSProvider(BaseTTSProvider):
     """MiniMax TTS via the T2A v2 HTTP endpoint.
 
@@ -817,22 +833,13 @@ class MiniMaxTTSProvider(BaseTTSProvider):
         MiniMax returns hex-encoded PCM in ``data.audio`` when format=pcm,
         or a hex-encoded MP3/WAV blob when those formats are requested.
         We assume hex because that's what every documented sample shows.
-
-        The rate comes in ``extra_info``, beside ``data`` and not inside it.
-        An answer without it has the rate we asked for: a 32 kHz guess would
-        play 24 kHz speech a third faster and higher.
         """
         payload = data.get("data") or {}
         audio_hex = payload.get("audio")
         if not audio_hex:
             raise TTSError("minimax response missing 'data.audio'", provider=self.name)
-        sample_rate = (
-            (data.get("extra_info") or {}).get("audio_sample_rate")
-            or payload.get("audio_sample_rate")
-            or requested_rate
-        )
         try:
-            return bytes.fromhex(audio_hex), int(sample_rate)
+            return bytes.fromhex(audio_hex), _answer_rate(data, requested_rate)
         except ValueError as exc:
             raise TTSError(
                 f"minimax returned non-hex audio payload: {exc}", provider=self.name
