@@ -4604,7 +4604,14 @@ QUERY_SPEECH_KEPT_TOOLS: Tuple[str, ...] = ("listen_for_response",)
 #: отказам ``speech_with_actions`` рядом с ними повтор моста 14 раз из 14 вернул тот же тул без слов (``stop_music`` -
 #: с теми же аргументами 5 из 5), ценой 1,6 с медианы (до 3,6 с) и ~15 тыс. токенов; у стопа музыки всё это время
 #: играла музыка.
-SPOKEN_OUTCOME_TOOLS: Tuple[str, ...] = ("stop_music", "dj_set", "request_music", "generate_music", LATER_TOOL)
+SPOKEN_OUTCOME_TOOLS: Tuple[str, ...] = (
+    "stop_music", "dj_set", "request_music", "generate_music", LATER_TOOL, "power_off",
+)
+#: ...и тулы, чей вопрос задаёт код (:data:`TOOL_QUESTIONS`): «Выключиться совсем? Потом меня включит только кнопка
+#: питания.» Вопрос модели рядом с ними («Выключиться совсем?») - тот же вопрос второй раз, его тоже в ``dropped``.
+#: Робот, набор №45, 29.12.2026 05:14Z: «робот, выключайся» → {speech: «Выключиться совсем?», actions: [power_off]} →
+#: ``speech_with_actions``, повтор +1,4 с вернул тот же ``power_off`` без слов, и вопрос задал код.
+CODE_ASKS_TOOLS: Tuple[str, ...] = ("power_off",)
 
 
 @dataclass(frozen=True)

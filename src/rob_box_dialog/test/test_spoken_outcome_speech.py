@@ -29,7 +29,11 @@ LIVE_CALM_TRACK = ('{"speech": "Ставлю спокойную мелодию."
 LIVE_ALARM = ('{"speech": "Хорошо, разбужу вас в семь утра.", "actions": [{"tool": "later", "args": '
               '{"do": "act", "when": "в семь утра", "what": "разбуди меня", "promise": "разбужу вас в семь утра"}}]}')
 
+#: Робот, набор №45, 29.12.2026 05:14Z: «робот, выключайся» - модель спросила сама, хотя вопрос задаёт код.
+LIVE_POWER_OFF = '{"speech": "Выключиться совсем?", "actions": [{"tool": "power_off", "args": {}}]}'
+
 LIVE_ANSWERS = {
+    "power_off": LIVE_POWER_OFF,
     "stop_music": LIVE_STOP_ENOUGH,
     "stop_music boundary": LIVE_STOP_GOOD_EVENING,
     "dj_set start": LIVE_CLUB_SET,
@@ -88,6 +92,13 @@ def test_a_question_beside_a_music_stop_is_judged_as_before():
     """Вопрос ждёт ответа — его не отбрасываем молча."""
     reasons = _violations('{"speech": "Выключить совсем или потише?", "actions": [{"tool": "stop_music", "args": {}}]}')
     assert kn.VIOLATION_SPEECH_WITH_ACTIONS in reasons
+
+
+def test_a_question_beside_power_off_and_another_tool_is_judged_as_before():
+    """Вопрос задаёт код только у ``power_off``; рядом стоп музыки - вопрос модели судится, как раньше."""
+    raw = ('{"speech": "Выключиться совсем?", "actions": [{"tool": "power_off", "args": {}}, '
+           '{"tool": "stop_music", "args": {}}]}')
+    assert kn.VIOLATION_SPEECH_WITH_ACTIONS in _violations(raw)
 
 
 def test_words_beside_a_listed_tool_and_another_loud_action_are_judged_as_before():
