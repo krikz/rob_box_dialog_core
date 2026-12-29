@@ -143,6 +143,8 @@ FACE_HISTORY_S = 60.0
 ADDRESS_WAIT_S = 8.0
 #: Префикс обращения к координатору (Claude Code) в Telegram: такая реплика роботу не адресована.
 COORDINATOR_NAMES: Tuple[str, ...] = ("клод", "claude")
+#: Его второе имя, «Клод Вектор»: по нему узнаётся и первое, напечатанное второпях.
+COORDINATOR_SURNAME = "вектор"
 #: Пространства таблицы вейков: ``personality`` - речь в комнате, ``operator`` - вейк агента оператора, его слышит
 #: только микрофон шлема (namespace привязан к источнику аудио). Слова - в профиле продукта.
 WAKE_NAMESPACES: Tuple[str, ...] = ("personality", "operator")

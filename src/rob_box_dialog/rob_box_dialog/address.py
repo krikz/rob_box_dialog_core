@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
@@ -46,6 +47,7 @@ from rob_box_dialog.knowledge import (
     ALONE_SCENE,
     ASK_REPLY_SCENE,
     COORDINATOR_NAMES,
+    COORDINATOR_SURNAME,
     STOP_REPLY_SOURCE,
     STOP_TALK_SCENE,
     TOOL_ASK_SCENE,
@@ -151,7 +153,20 @@ Decision = Union[Addressed, NotAddressed]
 
 def is_coordinator_call(text: str) -> bool:
     """Реплика начинается с обращения к координатору («Клод», «claude», не «Клодия»)."""
-    return isinstance(text, str) and _COORDINATOR_RE.match(text) is not None
+    return isinstance(text, str) and (_COORDINATOR_RE.match(text) is not None or _misprinted_call(text))
+
+
+def _misprinted_call(text: str) -> bool:
+    """«Елод вектор, ты нашёл гибы?» (29.12.2026), «Корл вектор…» (26.12): опечатка в первом слове, и робот отвечал вместо
+    координатора, невпопад. Первому слову хватит трёх букв имени из четырёх, второму - пяти из шести: первая своя,
+    чужих нет."""
+    words = _WORD.findall(text.lower())[:2]
+    if len(words) < 2 or len(words[0]) not in (4, 5) or words[1][0] != COORDINATOR_SURNAME[0] or (
+            set(words[1]) - set(COORDINATOR_SURNAME)):
+        return False
+    name, surname = (sum((Counter(word) & Counter(known)).values())
+                     for word, known in zip(words, (COORDINATOR_NAMES[0], COORDINATOR_SURNAME)))
+    return name >= 3 and surname >= 5
 
 
 def is_bare(rest: str) -> bool:

@@ -86,6 +86,20 @@ def test_coordinator_prefix_from_telegram_is_not_addressed(text):
     assert decide(_heard(text, source="telegram"), None, WAKES) == NotAddressed(COORDINATOR)
 
 
+@pytest.mark.parametrize("text", ["Елод вектор ты нашел гибы из алюминия?", "Корл вектор мне понравилось", "клдо веткор",
+                                  "Клож Вектор, глянь"])
+def test_misprinted_name_of_the_coordinator_is_still_his(text):
+    """29.12.2026: «Елод вектор…» робот принял на свой счёт и ответил, что гибов из алюминия не искал."""
+    assert decide(_heard(text, source="telegram"), None, WAKES) == NotAddressed(COORDINATOR)
+    assert decide(_heard(text), None, WAKES) == NotAddressed(NO_WAKE)
+
+
+@pytest.mark.parametrize("text", ["код вектора прерываний", "вектор", "нарисуй вектор скорости", "холодно сегодня",
+                                  "Клара, вектор куда?", "клад, ректор", ""])
+def test_what_only_resembles_the_coordinator_is_for_the_robot(text):
+    assert decide(_heard(text, source="telegram"), None, WAKES) != NotAddressed(COORDINATOR)
+
+
 def test_coordinator_word_elsewhere_or_from_voice_is_not_the_coordinator():
     assert decide(_heard("Клодия привет", source="telegram"), None, WAKES) == Addressed("Клодия привет", "telegram")
     assert decide(_heard("скажи клоду привет", source="telegram"), None, WAKES).source == "telegram"
