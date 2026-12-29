@@ -809,21 +809,30 @@ class MiniMaxTTSProvider(BaseTTSProvider):
         # idiom used in ``rob_box_llm/providers/deepseek.py``.
         return cast("dict[str, Any]", data)
 
-    def _decode_audio(self, data: dict[str, Any], fmt: TTSFormat) -> tuple[bytes, int]:
-        """Extract raw audio bytes from the MiniMax response.
+    def _decode_audio(
+        self, data: dict[str, Any], requested_rate: int
+    ) -> tuple[bytes, int]:
+        """Extract raw audio bytes and their sample rate from the MiniMax response.
 
         MiniMax returns hex-encoded PCM in ``data.audio`` when format=pcm,
         or a hex-encoded MP3/WAV blob when those formats are requested.
         We assume hex because that's what every documented sample shows.
+
+        The rate comes in ``extra_info``, beside ``data`` and not inside it.
+        An answer without it has the rate we asked for: a 32 kHz guess would
+        play 24 kHz speech a third faster and higher.
         """
         payload = data.get("data") or {}
         audio_hex = payload.get("audio")
         if not audio_hex:
             raise TTSError("minimax response missing 'data.audio'", provider=self.name)
+        sample_rate = (
+            (data.get("extra_info") or {}).get("audio_sample_rate")
+            or payload.get("audio_sample_rate")
+            or requested_rate
+        )
         try:
-            return bytes.fromhex(audio_hex), int(
-                payload.get("audio_sample_rate", 32000)
-            )
+            return bytes.fromhex(audio_hex), int(sample_rate)
         except ValueError as exc:
             raise TTSError(
                 f"minimax returned non-hex audio payload: {exc}", provider=self.name
@@ -853,7 +862,9 @@ class MiniMaxTTSProvider(BaseTTSProvider):
             default_model=self._default_model,
         )
         data = await self._post(payload)
-        samples, sample_rate = self._decode_audio(data, s.format)
+        samples, sample_rate = self._decode_audio(
+            data, payload["audio_setting"]["sample_rate"]
+        )
         actual_format = TTSFormat.MP3 if s.format == TTSFormat.OGG else s.format
         _log.info(
             "minimax TTS: %d samples @ %d Hz (model=%s, voice=%s, fmt=%s)",
