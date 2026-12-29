@@ -16,7 +16,6 @@ import asyncio
 import pytest
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import phrases
 from rob_box_dialog.address import VOICE, Addressed
 from rob_box_dialog.command import Command, ToolCall
 from rob_box_dialog.session import Session
@@ -25,7 +24,7 @@ from rob_box_dialog.turn import TurnEngine, _Turn, catalog_owed, owed_reason, st
 from rob_box_dialog.words import music_stop_claimed
 
 from test_music_stop_honest_m11 import PLAYING, Ports as MusicPorts, _run as _run_music, _say
-from test_sound_answer_after_query_n109 import Ports, _answer
+from test_sound_answer_after_query_n109 import SOUND_DATA, SOUNDS_PHRASE, Ports, _answer
 
 # --- n311: пересказ «раз тишина давит» - не утверждение о плеере ----------------------------------------------------
 
@@ -108,25 +107,26 @@ def test_n401_voices_from_memory_are_a_voice_catalog_violation():
     assert catalog_owed(snap, turn, Command(actions=(VOICES,))) == ""
 
 
+#: Спросили сразу о двух каталогах: первый (звуки) читает код до модели (``turn.catalog_to_read``, 29.12.2026), голоса -
+#: ещё нет. Один каталог модель получает с первым же запросом - ``test_marathon_red_steps_2912.py``.
+BOTH = "робот какие звуки ты умеешь и какими голосами ты умеешь говорить"
+
+
 def test_n401_list_from_memory_is_returned_and_the_answer_comes_from_the_catalog():
-    """Живой n401: голоса словами без запроса. Список по памяти не звучит - модели нарушение с подсказкой «положи
-    list_tts_voices»; она читает каталог и отвечает по данным."""
+    """Голоса словами без запроса. Список по памяти не звучит - модели нарушение с подсказкой «положи list_tts_voices»;
+    она читает каталог и отвечает по данным."""
     ports = Ports([_answer(speech=N401_LLM), _answer(actions=(VOICES,)),
                    _answer(speech="Голосов у меня двадцать восемь: пятнадцать у MiniMax и тринадцать у Яндекса.")],
                   {kn.VOICE_CATALOG_TOOL: ("done", VOICES_DATA)})
-    _run(ports)
+    _run(ports, BOTH)
     assert ports.said == ["Голосов у меня двадцать восемь: пятнадцать у MiniMax и тринадцать у Яндекса."]
     hint = ports.asked[1][-1]["content"]
     assert kn.VIOLATION_VOICE_CATALOG in hint and kn.VOICE_CATALOG_HINT in hint
     assert _reads(ports) == [(kn.VOICE_CATALOG_TOOL, {})]
 
 
-def test_n401_model_insists_on_memory_the_code_reads_the_catalog_and_speaks():
-    """Модель и после повторов перечисляет по памяти: её список не звучит - код сам читает ``list_tts_voices`` и
-    говорит сводку по данным каталога."""
-    ports = Ports([_answer(speech=N401_LLM)] * (kn.COMMAND_RETRIES_MAX + 1),
-                  {kn.VOICE_CATALOG_TOOL: ("done", VOICES_DATA)})
-    _run(ports)
-    assert N401_LLM not in ports.said
-    assert ports.said == [phrases.text("query.voices_summary", summary="MiniMax — 15, Яндекс — 13")]
-    assert _reads(ports) == [(kn.VOICE_CATALOG_TOOL, {})]
+def test_n401_model_insists_on_memory_the_code_speaks_by_what_it_has_read():
+    """Модель и после повторов перечисляет голоса по памяти: её список не звучит - код говорит по прочитанному, звуки."""
+    ports = Ports([_answer(speech=N401_LLM)] * (kn.COMMAND_RETRIES_MAX + 1), {"get_sound_info": ("done", SOUND_DATA)})
+    _run(ports, BOTH)
+    assert ports.said == [SOUNDS_PHRASE] and N401_LLM not in ports.said

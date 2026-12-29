@@ -44,8 +44,9 @@ def test_not_a_promise(text):
 
 
 def test_table_is_one_knowledge_and_tools_exist():
-    assert set(kn.VOICE_PROMISES) == {"speed", "pitch", "voice"}
+    assert set(kn.VOICE_PROMISES) == {"speed", "tempo", "pitch", "voice"}
     assert kn.VOICE_PROMISES["speed"].tools == ("set_speed",)
+    assert {"set_speed", "edit_music"} <= set(kn.VOICE_PROMISES["tempo"].tools)  # «ускоряю» - речь или музыку
     assert kn.VOICE_PROMISES["pitch"].tools == ("set_pitch",)
     assert set(kn.VOICE_PROMISES["voice"].tools) == {"set_voice", "set_tts_provider"}
 

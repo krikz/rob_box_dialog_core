@@ -31,6 +31,7 @@ ADDRESSED = Form(passed=False, voice=False)  # адресованная репл
 ADDRESSED_TURN = Form(passed=False, voice=False, backing=False, trip_offer=True, goal=False, goal_done=False)
 N813 = "тишина"  # текст хода n813 после вейка (22:55:19.87 STT «робот тишина»)
 N109 = "а какие звуки ты умеешь играть"  # вопрос про звуки, голос не просили
+PLAYS = "а на чём ты любишь играть"  # то же без каталога: звуки до модели читает код (``turn.catalog_to_read``)
 N105_SPEECH = "Остально\ufffd\ufffd в порядке"  # 21:11:01.576
 
 
@@ -222,13 +223,13 @@ def test_n109_voice_is_open_only_when_the_voice_is_asked_in_this_reply():
     _turn(named, Addressed("скажи как шаонв", VOICE), voices=lambda: (("female-shaonv", "шаонв"),))
     assert named.forms == [Form(passed=False, voice=True, backing=False, needs_speech=True, trip_offer=True,
                                 goal=False, goal_done=False)]
-    # список звуков по памяти без ``get_sound_info`` - нарушение ``sound_catalog`` (М11 n109): второй ответ модели -
-    # встречный вопрос; форма у обоих вызовов одна
-    plain = _FormPorts([Answer(Command(speech="Сирену, звонок."), "deepseek"),
+    # обещание без тула - нарушение: второй ответ модели - встречный вопрос; форма у обоих вызовов одна
+    plain = _FormPorts([Answer(Command(speech="Включаю."), "deepseek"),
                         Answer(Command(ask=Ask(text="Какие тебе интересны?")), "deepseek")])
-    _turn(plain, Addressed(N109, VOICE))
+    _turn(plain, Addressed(PLAYS, VOICE))
     # «играть» - слово группы music (``tools_view.music_asked``, #4152): подложка выступления у такой реплики не закрыта
-    assert plain.forms == [Form(passed=False, voice=False, backing=True, trip_offer=True, goal=False, goal_done=False)] * 2
+    assert plain.forms[0] == Form(passed=False, voice=False, backing=True, trip_offer=True, goal=False, goal_done=False)
+    assert len(set(map(repr, plain.forms))) == 1
 
 
 JOVIALMAN = ("English_Jovialman", "Весельчак", "Джовиалмен", "Джовиалмэн")  # (id, display_name, *алиасы) реестра
@@ -287,7 +288,7 @@ def test_passed_insisted_after_the_bridge_retry_is_the_mumble_as_before():
 
 def test_other_invalid_commands_still_close_as_invalid():
     ports = _FormPorts([Answer(Invalid("bad_enum", "emotion=joy"), "deepseek", calls=2)])
-    _turn(ports, Addressed(N109, VOICE))
+    _turn(ports, Addressed(PLAYS, VOICE))
     assert ports.said == [(phrases.text(kn.INVALID_COMMAND_PHRASE), None, "sad")]
     assert ports.stages[-1] == ("done", "done", "invalid_salvaged:bad_enum")
 

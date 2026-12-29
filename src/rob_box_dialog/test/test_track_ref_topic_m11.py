@@ -94,8 +94,10 @@ def _library_calls(text, theme="енот-механик", gen_status="done", aft
 
 
 def test_n707_song_named_by_the_order_theme_gets_the_reference():
-    """Живая реплика n707: тема «енот» - из заказа «енот-механик»; ``track_id`` модели остаётся, тул его заменит."""
-    assert _library_calls(N707) == [("music_library", {"action": "info", "track_id": OLD, **REF})]
+    """Живая реплика n707: тема «енот» - из заказа «енот-механик». Карточку читает код (марафон 29.12.2026), а позовёт её и
+    модель - ``track_id`` модели остаётся, тул его заменит."""
+    assert _library_calls(N707) == [("music_library", {"action": "info", **REF}),
+                                    ("music_library", {"action": "info", "track_id": OLD, **REF})]
 
 
 @pytest.mark.parametrize("text", [

@@ -28,7 +28,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.command import Command, bare_answer
 from rob_box_dialog.session import SessionSnapshot
-from rob_box_dialog import later_events, later_meet, later_pass, phrases, waypoint_names
+from rob_box_dialog import later_events, later_meet, later_pass, phrases, status_ask, waypoint_names
 from rob_box_dialog.when import puts_off
 from rob_box_dialog.words import (asks_robot_to_act, has_form, has_speech_manner, has_word, introduces_self,
                                   name_tokens, names_where_to, silence_noun_asked, without_forms)
@@ -174,7 +174,8 @@ def show_asked(text: str, wake_words: Optional[Sequence[str]] = None) -> bool:
 
 
 def catalogs_asked(text: str) -> Tuple[str, ...]:
-    """О каких каталогах робота (ключи ``knowledge.CATALOGS``) спросил человек. Звуки (М11 n109): слово о звуках
+    """О чём из того, что знает только тул робота (ключи ``knowledge.CATALOGS``), спросил человек. Состояние («всё ли у тебя
+    работает?») узнаёт ``status_ask``. Звуки (М11 n109): слово о звуках
     (``SOUND_CATALOG_STEMS``) и «какие/сколько/перечисли» целым словом (``SOUND_CATALOG_ASK_FORMS``): «какие звуки ты
     умеешь издавать?»; «включи какой-нибудь звук» - просьба, не каталог. Голоса (М12 n401): «голоса/голосов/голосами»,
     глагол речи робота и форма вопроса (``VOICE_CATALOG_*``): «какими голосами ты умеешь говорить?»; «каким голосом
@@ -184,6 +185,7 @@ def catalogs_asked(text: str) -> Tuple[str, ...]:
         "sounds": has_word(text, kn.SOUND_CATALOG_STEMS) and has_form(text, kn.SOUND_CATALOG_ASK_FORMS),
         "voices": (has_form(text, kn.VOICE_CATALOG_NOUN_FORMS) and has_form(text, kn.VOICE_CATALOG_SPEAK_FORMS)
                    and has_form(text, kn.VOICE_CATALOG_ASK_FORMS)),
+        "status": status_ask.asked(text),
     }
     return tuple(key for key in kn.CATALOGS if asked[key])
 

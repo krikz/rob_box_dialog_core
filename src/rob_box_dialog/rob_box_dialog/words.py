@@ -31,6 +31,7 @@ from rob_box_dialog.knowledge import (
     INTRO_GREETING_WORDS,
     INTRO_NOT_A_NAME,
     KNOWN_FIRST_NAMES,
+    KNOWN_VOICE_CLAIMS,
     LISTEN_ONLY_FORMS,
     MUSIC_CANCEL_WORDS,
     MUSIC_OFF_FILLER,
@@ -68,6 +69,7 @@ from rob_box_dialog.knowledge import (
     SILENCE_NOUN_FILLER,
     SILENCE_NOUN_FORMS,
     SILENCE_WORDS,
+    SPEAKER_WORDS,
     STOP_LEAD_WORDS,
     STOP_QUESTION_PARTICLES,
     STOP_REST_VERBS,
@@ -382,6 +384,11 @@ def asked_level(text: str) -> str:
     return asked.pop() if len(asked) == 1 else ""
 
 
+def _around(tokens: Sequence[str], at: int) -> Tuple[str, ...]:
+    """Слова в ``MUSIC_PROMISE_WINDOW`` словах с любой стороны от ``tokens[at]``."""
+    return (*tokens[max(0, at - MUSIC_PROMISE_WINDOW):at], *tokens[at + 1:at + 1 + MUSIC_PROMISE_WINDOW])
+
+
 def _fact_excluded(text: str, tokens: Sequence[str], at: int, claim: MusicPromise) -> bool:
     """Глагол записи факта здесь — не факт: вопрос, объект чужого вида, знакомство или счёт.
 
@@ -396,7 +403,7 @@ def _fact_excluded(text: str, tokens: Sequence[str], at: int, claim: MusicPromis
     # «Запомнил!» объект несёт само: восклицание 1-го лица о факте. Вопрос снят строкой выше.
     if at + 1 == len(tokens) and not text.rstrip().endswith("!"):
         return True
-    window = (*tokens[max(0, at - MUSIC_PROMISE_WINDOW):at], *tokens[at + 1:at + 1 + MUSIC_PROMISE_WINDOW])
+    window = _around(tokens, at)
     if any(word.startswith(("точк", "голос", "лиц", "человек")) for word in window):
         return True
     if "зовут" in window or "звать" in window:
@@ -411,17 +418,19 @@ def _fact_excluded(text: str, tokens: Sequence[str], at: int, claim: MusicPromis
 
 def _promises(tokens: Sequence[str], promise: MusicPromise) -> bool:
     """Обещает ли фраза ``tokens`` (:func:`name_tokens`) это действие: глагол из ``alone``, либо глагол из ``with_near`` и
-    в ``MUSIC_PROMISE_WINDOW`` словах с любой стороны слово с основой из ``near``."""
+    в ``MUSIC_PROMISE_WINDOW`` словах с любой стороны слово с основой из ``near``. Слово из ``unless_before`` перед глаголом
+    обещание снимает."""
     for i, token in enumerate(tokens):
+        if set(tokens[max(0, i - 2):i]) & set(promise.unless_before):
+            continue
         if token in promise.alone:
             return True
-        if token in promise.with_near and not set(tokens[max(0, i - 2):i]) & set(promise.unless_before):
+        if token in promise.with_near:
             # слово из unless_after в том же окне ПОСЛЕ глагола снимает обещание: объект - не то, что правило стережёт
             # («запомнил двоих», «запомнил по голосу двоих» - счёт уже записанного, не новая запись)
             if set(tokens[i + 1:i + 1 + MUSIC_PROMISE_WINDOW]) & set(promise.unless_after):
                 continue
-            around = (*tokens[max(0, i - MUSIC_PROMISE_WINDOW):i], *tokens[i + 1:i + 1 + MUSIC_PROMISE_WINDOW])
-            if any(word.startswith(promise.near) for word in around):
+            if any(word.startswith(promise.near) for word in _around(tokens, i)):
                 return True
     return False
 
@@ -464,7 +473,9 @@ def _claim_kinds(text: str, table: Mapping) -> Tuple[str, ...]:
     Слово с ``unless_before`` за одно-два слова до глагола убирается до сверки. ``remember_fact``
     дополнительно снимает вопрос, голый глагол, объект чужого вида и счёт (:func:`_fact_excluded`). У обещания
     (``MusicPromise.promise``) вопросы и предложения не читаются (:func:`_without_offers`).
+    «Что я запомнил» (:data:`_RECALLS`) - о том, что в памяти, а не о записи сейчас: этих слов сверка не видит.
     """
+    text = _RECALLS.sub(" ", text or "")
     said, firm = name_tokens(text), name_tokens(_without_offers(text))
     found = []
     for kind, claim in table.items():
@@ -516,6 +527,17 @@ def done_claims(text: str) -> Tuple[str, ...]:
     что утверждение делает правдой, судит валидатор команды (``command._check_done_claim``). Настоящее время записи
     («Запоминаю: …») сюда не входит: фраза плана кода звучит до шагов и ничего не утверждает (#4403)."""
     return _claim_kinds(text, DONE_CLAIMS)
+
+
+def speaker_voice_claims(text: str) -> Tuple[str, ...]:
+    """Виды ``knowledge.KNOWN_VOICE_CLAIMS``, что ``text`` говорит только о самом собеседнике: у каждого такого глагола в
+    ``MUSIC_PROMISE_WINDOW`` словах с любой стороны есть слово о нём (``knowledge.SPEAKER_WORDS``) - «голос ваш я
+    запомнил», «буду тебя узнавать». «Голос Бориса я запомнил» - о другом: запись его голоса делает только тул."""
+    tokens = name_tokens(text)
+    verbs = {verb for kind in KNOWN_VOICE_CLAIMS for verb in DONE_CLAIMS[kind].with_near}
+    others = tuple("" if token in verbs and SPEAKER_WORDS & set(_around(tokens, at)) else token
+                   for at, token in enumerate(tokens))
+    return tuple(kind for kind in KNOWN_VOICE_CLAIMS if not _promises(others, DONE_CLAIMS[kind]))
 
 
 def going_claims(text: str) -> Tuple[str, ...]:
@@ -991,6 +1013,9 @@ def _silence_heads(part: str) -> bool:
 _CLAIM_SENTENCE = re.compile(r"[^.!?…]+[.!?…]*")
 #: «Уточню лишь: …», «Уточню, что …» - само уточнение, а не обещание уточнить в интернете.
 _CLARIFIES = re.compile(r"\bуточн(?:ю|им)\b[^.!?…:]{0,30}?(?::|\bчто\b)", re.IGNORECASE)
+#: «А что я запомнил, сказать не могу», «вот что запомнил: …» - о памяти, а не «запомнил сейчас». Глагол кончает свою часть
+#: предложения: «скажу, что запомнил твою просьбу» и «так что запомнил!» - по-прежнему утверждения.
+_RECALLS = re.compile(r"(?<!\bтак )\bчто (?:я )?(?:запомнил|записал|сохранил)а?(?= *(?:[^\w\s]|$))", re.IGNORECASE)
 #: Граница частей предложения для головы утверждения: запятая, точка с запятой, двоеточие, тире.
 _CLAIM_PART = re.compile(r"[,;:—–]|\s-\s")
 

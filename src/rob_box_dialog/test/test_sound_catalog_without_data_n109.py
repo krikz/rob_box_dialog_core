@@ -5,6 +5,9 @@ PR #4397 ловит звук без слов ПОСЛЕ запроса; здес
 звуков (``tools_view.catalogs_asked`` - слова человека) без данных каталога в ходе и без ``get_sound_info`` в
 команде - нарушение ``VIOLATION_SOUND_CATALOG`` (``turn.catalog_owed``): модели повтор с подсказкой, повтора нет -
 каталог читает код сам и говорит по его данным (``query.sounds_summary``), слова модели по памяти не звучат.
+
+С 29.12.2026 каталог код читает ещё до модели (``turn.catalog_to_read``): повтор остался на случай, когда спросили сразу о
+двух - прочитан первый, о втором модель отвечает по памяти.
 """
 
 import asyncio
@@ -23,6 +26,7 @@ from test_sound_answer_after_query_n109 import HAPPY, SOUND_DATA, SOUNDS, SOUNDS
 
 N109 = "Робот, какие звуки ты умеешь?"
 FROM_MEMORY = "Умею подтверждать, глючить, капать нотой и пикать."
+BY_DATA = "Звуков у меня полсотни: эмоции, интерфейс и эффекты."
 
 
 def _run(ports, text=N109):
@@ -36,33 +40,24 @@ def _reads(ports):
 # -- ход ---------------------------------------------------------------------------------------------------------------
 
 
-def test_n109_list_from_memory_is_returned_and_the_answer_comes_from_the_catalog():
-    """Живой n109: список звуков словами без запроса. Слова по памяти не звучат - модели нарушение с подсказкой
-    «положи get_sound_info»; она читает каталог и отвечает по данным."""
-    ports = Ports([_answer(speech=FROM_MEMORY), _answer(actions=(SOUNDS,)),
-                   _answer(speech="Звуков у меня полсотни: эмоции, интерфейс и эффекты.")],
-                  {"get_sound_info": ("done", SOUND_DATA)})
+def test_n109_the_code_reads_the_catalog_before_the_model():
+    """Живой n109: каталог - в первом же запросе, модель отвечает по нему сразу."""
+    ports = Ports([_answer(speech=BY_DATA)], {"get_sound_info": ("done", SOUND_DATA)})
     _run(ports)
-    assert ports.said == ["Звуков у меня полсотни: эмоции, интерфейс и эффекты."]
-    assert FROM_MEMORY not in ports.said
-    hint = ports.asked[1][-1]["content"]
-    assert kn.VIOLATION_SOUND_CATALOG in hint and kn.SOUND_CATALOG_HINT in hint
-    assert _reads(ports) == [("get_sound_info", {})]
+    assert ports.said == [BY_DATA] and _reads(ports) == [("get_sound_info", {})]
+    assert len(ports.asked) == 1 and "total_sounds" in str(ports.asked[0])
 
 
-def test_n109_model_insists_on_memory_the_code_reads_the_catalog_and_speaks():
-    """Модель и после повторов отвечает по памяти: ход не говорит её список - код сам читает ``get_sound_info`` и
-    называет категории по данным; звук вместо ответа не исполняется."""
-    memory = _answer(speech=FROM_MEMORY, actions=(HAPPY,))
-    ports = Ports([memory] * (kn.COMMAND_RETRIES_MAX + 1), {"get_sound_info": ("done", SOUND_DATA)})
+def test_n109_sound_instead_of_an_answer_after_the_catalog_is_not_played():
+    """Каталог прочитан, а модель пищит вместо слов: звук не исполняется, код называет категории по данным."""
+    sound = _answer(actions=(HAPPY,))
+    ports = Ports([sound] * (2 + kn.SPEECH_PUSHES_MAX), {"get_sound_info": ("done", SOUND_DATA)})
     _run(ports)
-    assert ports.said == [SOUNDS_PHRASE]
-    assert len(ports.asked) == kn.COMMAND_RETRIES_MAX + 1 and ports.answers == []
-    assert _reads(ports) == [("get_sound_info", {})] and _played(ports) == []
+    assert ports.said == [SOUNDS_PHRASE] and _played(ports) == []
 
 
 def test_catalog_read_in_the_command_is_not_a_violation():
-    """Модель сразу читает каталог - нарушения нет, ответ по данным."""
+    """Модель сама просит каталог, что код только что прочитал, - нарушения нет, ответ по тем же данным."""
     ports = Ports([_answer(actions=(SOUNDS,)), _answer(speech="Звуков полсотни.")],
                   {"get_sound_info": ("done", SOUND_DATA)})
     _run(ports)
