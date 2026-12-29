@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import status_ask, track_ref
+from rob_box_dialog import phrases, status_ask, track_ref
 from rob_box_dialog.address import VOICE, Addressed
 from rob_box_dialog.command import Command, Invalid, ToolCall, parse, unkept_voice_promises, validate
 from rob_box_dialog.grammar import Tier1Command, match
@@ -91,6 +91,25 @@ def test_n401_the_code_reads_the_voices_before_the_model():
     assert ports.executed == [[(kn.VOICE_CATALOG_TOOL, {})]]
     assert len(ports.asked) == 1 and "Яндекс" in str(ports.asked[0])
     assert ports.said == ["У Яндекса тринадцать голосов."]
+
+
+def test_n401_a_list_that_does_not_fit_is_said_as_a_summary():
+    """Модель и по данным перечисляет всех подряд, и мост обрывает её на «и так далее»: звучит сводка по тем же данным."""
+    voices = {"providers": [{"provider": "yandex", "label": "Яндекс", "voices_count": 13},
+                            {"provider": "minimax", "label": "MiniMax", "voices_count": 40}]}
+    cut = f"Я говорю голосами Алёна, Джейн, Захар {phrases.text(kn.SPEECH_CUT_PHRASE)}"
+    ports = Ports([_answer(speech=cut)], {kn.VOICE_CATALOG_TOOL: ("done", voices)})
+    _hear(_engine(ports), "робот какими голосами ты умеешь говорить перечисли что у тебя есть")
+    said, = ports.said
+    assert "Яндекс — 13" in said and "MiniMax — 40" in said and "Алёна" not in said
+
+
+def test_a_cut_answer_about_something_else_stays():
+    """У ответа не о каталоге сводки нет: звучит то, что успело."""
+    cut = f"Первое, второе, третье {phrases.text(kn.SPEECH_CUT_PHRASE)}"
+    ports = Ports([_answer(speech=cut)])
+    _hear(_engine(ports), "робот расскажи подробно как ты говоришь с людьми")
+    assert ports.said == [cut]
 
 
 # --- n405: смена голоса словами ---------------------------------------------------------------------------------------

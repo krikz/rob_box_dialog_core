@@ -2368,6 +2368,7 @@ def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) ->
     names = foreign_keys(engine.log.window(exclude=turn.turn_id), turn, fresh, snapshot)
     fresh = unnamed_without_retry(log, turn, fresh, names, last)
     fresh = unclaimed_without_retry(log, turn, fresh, snapshot.agent, last)
+    fresh = summed_catalog(turn, fresh)  # шестьдесят голосов подряд - сводкой, а не обрывком
     return identity_ask.limited(fresh, engine.session.identity_asked, snapshot.speaker), names
 
 
@@ -3384,6 +3385,18 @@ def unnamed_without_retry(log: Any, turn: _Turn, cmd: Command, names: Collection
     log.warning(f"{LOG_MARK} {kn.VIOLATION_FOREIGN_NAME}: обращение {list(called)} - не имя собеседника - и после "
                 f"повтора → вычищено из речи turn={turn.turn_id}")
     return foreign_name.unnamed(cmd, names)
+
+
+def summed_catalog(turn: _Turn, cmd: Command) -> Command:
+    """Перечень каталога (``knowledge.CATALOGS``) не влез в речь и после хода компактнее: мост оборвал его на «и так
+    далее» (``command.fit_speech``). Данные тула у хода есть - вместо первых имён из шестидесяти звучит сводка кода по ним
+    (:func:`query_answer`: сколько голосов в каждом наборе и «назвать?»). М12 n401 на сухом стенде 29.12.2026: каталог
+    теперь читает код до модели (:func:`catalog_to_read`), и нарушения «ответ без данных», после которого говорил код,
+    больше нет."""
+    read = tuple(r for r in turn.queried if any(r.tool == one.tool for one in kn.CATALOGS.values()))
+    if not read or not (cmd.speech or "").endswith(phrases.text(kn.SPEECH_CUT_PHRASE)):
+        return cmd
+    return replace(cmd, speech=query_answer(read) or cmd.speech)
 
 
 def unclaimed_without_retry(log: Any, turn: _Turn, cmd: Command, agent: str, last: bool) -> Command:
