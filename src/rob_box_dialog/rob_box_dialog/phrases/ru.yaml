@@ -800,11 +800,16 @@ music.volume.louder: ["Сделал музыку громче."]
 music.volume.quieter: ["Сделал музыку тише."]
 music.volume.max: ["Музыка на максимуме."]
 music.volume.normal: ["Музыка на обычной громкости."]
+# ручка уже на пределе (причина at_limit, уровень не менялся) - так и говорим, а не «Сделал громче» без перемены
+music.volume.louder.at_limit: ["Громче музыку уже не сделать — она на максимуме."]
+music.volume.quieter.at_limit: ["Тише музыку уже не сделать — могу только выключить."]
 voice.volume_fail: ["Не получилось поменять громкость голоса."]
 voice.volume.louder: ["Говорю громче."]
 voice.volume.quieter: ["Говорю тише."]
 voice.volume.max: ["Говорю на максимальной громкости."]
 voice.volume.normal: ["Говорю на обычной громкости."]
+voice.volume.louder.at_limit: ["Громче уже некуда — говорю на максимуме."]
+voice.volume.quieter.at_limit: ["Тише уже некуда — это самый тихий мой голос."]
 # Стоп музыки (решение Шифу 05.11: «всегда что-то говорить, разные вариации»): Tier-1 стоп выбирает вариант кодом
 # без повтора подряд (turn.music_stop_phrase): music.stop_said; музыки не было - music.stop_quiet. Стоп тулом модели -
 # music.stop_ok (фраза исхода тула, knowledge.TOOL_PHRASES).

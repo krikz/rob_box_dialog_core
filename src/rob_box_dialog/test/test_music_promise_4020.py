@@ -139,11 +139,14 @@ def test_speech_whisper_without_music_is_not_a_violation():
 
 
 def test_the_promise_with_its_tool_is_kept_by_the_command():
-    """«Сделаю потише» + ``set_music_volume``: обещание держит команда. Речь рядом с громким тулом ловит свой валидатор
-    (``speech_with_actions``: она не звучит) - но не как пустое обещание."""
-    cmd = parse({"speech": "Сделаю потише.", "actions": [{"tool": "set_music_volume", "args": {"action": "quieter"}}]})
+    """«Сделаю потише» + ``set_music_volume``: обещание держит команда. Слова об одной громкости лишние: «Сделал музыку
+    тише.» скажет код. Слова и о другом ловит ``speech_with_actions`` (они не звучат) - но не как пустое обещание."""
+    loud = [{"tool": "set_music_volume", "args": {"action": "quieter"}}]
+    cmd = parse({"speech": "Сделаю потише.", "actions": loud})
     assert unkept_promises(cmd) == ()
-    result = validate(cmd, TOOLS)
+    kept = validate(cmd, TOOLS)
+    assert isinstance(kept, Command) and kept.speech is None and kept.dropped == ("speech",)
+    result = validate(parse({"speech": "Сделаю потише. Борис, как дела?", "actions": loud}), TOOLS)
     assert isinstance(result, Invalid) and kn.VIOLATION_MUSIC_PROMISE not in {v.reason for v in result.all}
 
 
