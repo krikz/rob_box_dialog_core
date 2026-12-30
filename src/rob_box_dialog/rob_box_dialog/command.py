@@ -888,6 +888,7 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
     cmd = _drop_closed_passed(_drop_cosmetic_voice(_fit_soft_args(_drop_nested_extras(cmd)), form, busy), form)
     cmd = _drop_goal_off_route(cmd, form)  # цель - только у вереницы и где форма её открыла (rob_box_project#6270)
     cmd = _drop_replaced_stops(cmd)  # стоп + старт, что сам его заменяет, - смена, не два действия класса (#4347, #5862)
+    cmd = _drop_label_beside_act(cmd)  # метка истории рядом с делом: дело исполняется, метка не звучит
     cmd = _drop_speech_beside_clip(cmd, form)  # битбокс, хор, голос существа: слова рядом с ними не звучат (#5492)
     cmd = _drop_speech_beside_stop(cmd, agent)  # стоп поездки: исход говорит код, повтора модели нет (#5863)
     cmd = _drop_speech_beside_queries(cmd, agent, form)  # слова до данных запроса не звучат, повтора нет (#3930)
@@ -904,6 +905,7 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
     checks: Tuple[Callable[[], Any], ...] = (
         lambda: _check_passed(cmd, form),
         lambda: _check_answered(cmd, form),
+        lambda: _check_label(cmd),
         lambda: _check_spoken(cmd.speech, "speech"),
         lambda: _check_speech(cmd.voice, kn.VOICE_MAX_CHARS, "voice"),
         lambda: _check_ask(cmd.ask),
@@ -1400,6 +1402,26 @@ def _check_answered(cmd: Command, form: Form) -> None:
     слова рядом с ними были бы ``VIOLATION_SPEECH_WITH_ACTIONS``."""
     if form.speech_required and bare_answer(cmd):
         raise _Bad(kn.VIOLATION_SPEECH_REQUIRED, "на лице или анимации без слов")
+
+
+def _is_label(text: Optional[str]) -> bool:
+    """В тексте метка, которую окно ставит за код (``knowledge.WINDOW_LABEL_HEADS``): «[ответ действием: …]»."""
+    return any(head in (text or "").lower() for head in kn.WINDOW_LABEL_HEADS)
+
+
+def _check_label(cmd: Command) -> None:
+    """Речь или вопрос - метка из истории вместо ответа: «расскажи сказку» → «[ответ действием: perform tale — сделано]», и
+    ничего не звучит (колонка 30.12.2026, 3 просьбы из 10). Нарушение ``VIOLATION_LABEL_REPLY`` - повтор с подсказкой."""
+    if _is_label(cmd.speech) or (cmd.ask is not None and _is_label(cmd.ask.text)):
+        raise _Bad(kn.VIOLATION_LABEL_REPLY, "метка истории вместо ответа")
+
+
+def _drop_label_beside_act(cmd: Command) -> Command:
+    """Метка истории в речи рядом с делом (действия, выступление): дело - и есть ответ, повтор ради метки его отнял бы.
+    Метка уходит в ``dropped``."""
+    if not _is_label(cmd.speech) or not (cmd.actions or cmd.perform is not None):
+        return cmd
+    return replace(cmd, speech=None, dropped=cmd.dropped + ("speech.label",))
 
 
 def _check_speech(text: Optional[str], limit: int, where: str) -> None:
@@ -2252,6 +2274,7 @@ HINTS: Mapping[str, str] = MappingProxyType({
     kn.VIOLATION_SPEECH_REQUIRED: f"молчать нельзя: это последний ответ хода, данные запроса уже выше в окне, читать "
                                   f"больше нечем; лицо и анимация слов не заменяют — ответь словами по этим данным в "
                                   f"speech, коротко, не длиннее {kn.SPEECH_MAX_CHARS} символов",
+    kn.VIOLATION_LABEL_REPLY: kn.LABEL_REPLY_HINT,
     kn.VIOLATION_MUSIC_PROMISE: kn.MUSIC_PROMISE_HINT,
     kn.VIOLATION_VOICE_PROMISE: kn.VOICE_PROMISE_HINT,
     kn.VIOLATION_SEARCH_PROMISE: kn.SEARCH_PROMISE_HINT,
