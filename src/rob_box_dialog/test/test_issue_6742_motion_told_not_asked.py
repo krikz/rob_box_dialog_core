@@ -84,10 +84,10 @@ def test_live_telegram_message_reaches_the_turn_without_motion_tools():
 
 
 def test_infinitives_are_exactly_the_infinitive_forms_of_the_table():
-    """Неопределённые формы - подмножество таблицы движения, и все её формы на -ть/-ться/-йти в них есть («посети» -
-    повелительное, его окончание -ти не берём)."""
+    """Неопределённые формы - подмножество таблицы движения, и все её формы на -ть/-ться/-йти и «отвезти», «отнести» в
+    них есть («посети» - повелительное, его окончание -ти не берём)."""
     assert set(kn.MOTION_VERB_INFINITIVES) <= set(kn.MOTION_VERB_FORMS)
-    endings = ("ть", "ться", "йти")
+    endings = ("ть", "ться", "йти", "везти", "нести")
     assert {form for form in kn.MOTION_VERB_FORMS if form.endswith(endings)} == set(kn.MOTION_VERB_INFINITIVES)
 
 
