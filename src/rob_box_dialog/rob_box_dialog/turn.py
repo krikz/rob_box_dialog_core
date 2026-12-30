@@ -4881,10 +4881,15 @@ def remember_question(engine: "TurnEngine", turn: _Turn, cmd: Command, said: Seq
     санузла сигаретами тянет - разберись и доложи начальнику» → «А как зовут начальника?» → «начальника зовут Пётр
     Сергеевич» - в срезе ответа поиска знакомого не было (слов доклада в ответе нет), и доклад ушёл словами остановки в
     пустой санузел. Вопрос ``ask`` без лица и вопрос словами речи мост отдаёт ходу голой речью
-    (``command_bridge.for_turn``): ``Command.ask`` в ходе тогда нет, и вопрос виден только по «?»."""
+    (``command_bridge.for_turn``): ``Command.ask`` в ходе тогда нет, и вопрос виден только по «?».
+    Ход кончился словами без вопроса, без действий и без выступления - «Робот, давай» сразу после них отвечает им
+    (``ask_reply.said``)."""
+    last = said[-1] if said else None
     if ask_reply.asked(cmd):
         engine.asked_words, engine.asked_later, engine.asked_met = (slice_text(turn), engine._clock()), "", turn.met
-        ask_reply.offer(engine.session, said[-1] if said else None, turn.source)
+        ask_reply.offer(engine.session, last, turn.source)
+    elif cmd.speech and not cmd.actions and cmd.perform is None:
+        ask_reply.said(engine.session, last, turn.source)
 
 
 def remember_choice(engine: "TurnEngine", turn: _Turn, results: Sequence[ActionResult],

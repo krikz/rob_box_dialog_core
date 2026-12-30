@@ -13,6 +13,9 @@
 тула («Удалить «X»? Скажи «да, удаляй».») окно получает (``tool_asks``): «да»/«нет» решает его кадр
 (``tool_ask.reply``), остальное - модель. Кадр снимает следующий адресованный ход (:func:`close`) и срок. Чистый
 модуль: часы - у сессии, ``address`` его читает и сюда не импортируется.
+
+Слова робота без вопроса (:func:`said`, кадр ``knowledge.SAID_SCENE``) ответа без вейка не ждут, а «Робот, давай» сразу
+после них - ответ им, а не голый вейк (:func:`awaited`).
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ from rob_box_dialog.speaker_adapter import in_reply_window, trusted_voice
 _SPEECH_ID, _ASKED_AT, _PERSON, _AZIMUTH, _WINDOW = "speech_id", "asked_at", "person_ref", "azimuth_deg", "window_s"
 #: Ходы со своим окном ответа: на остановке маршрута (``StopTalk``) и задание оператора (оператор не у робота).
 _OWN_WINDOW_SOURCES = (*kn.STOP_SOURCES, *kn.TASK_SOURCES)
+#: Кадры, чья реплика ждёт ответа с вейком: вопрос робота и слова, которыми кончился ход.
+_AWAITING = (kn.ASK_REPLY_SCENE, kn.SAID_SCENE)
 
 
 def asked(cmd: Any) -> bool:
@@ -57,6 +62,16 @@ def offer(session: Session, speech_id: Optional[str], source: str = "", tool_ask
                                 _AZIMUTH: getattr(speaker, "azimuth_deg", None)})
 
 
+def said(session: Session, speech_id: Optional[str], source: str = "") -> None:
+    """Ход кончился словами робота без вопроса и без действий: «Сказку про демонов — извольте, …». Кадр ждёт конца
+    реплики ``speech_id``, дальше :data:`~rob_box_dialog.knowledge.REPLY_WINDOW_S` «Робот, давай» и «Робот, да» - ответ
+    этим словам (:func:`awaited`). Фразе без вейка он не окно: микрофону его не объявляют."""
+    session.pop_scene(kn.SAID_SCENE)
+    if speech_id and source not in _OWN_WINDOW_SOURCES:
+        session.push_scene(kn.SAID_SCENE, "code", ttl_s=kn.ASK_REPLY_QUESTION_WAIT_S + kn.REPLY_WINDOW_S,
+                           payload={_SPEECH_ID: speech_id, _ASKED_AT: None})
+
+
 def question_said(session: Session, phrase: str, speech_id: Optional[str], source: str = "") -> None:
     """Фраза кода отдана репликой ``speech_id``: с «?» («Скажи ещё раз?») - окно ответа (:func:`offer`)."""
     if stop_talk.asks(phrase):
@@ -64,16 +79,18 @@ def question_said(session: Session, phrase: str, speech_id: Optional[str], sourc
 
 
 def spoken(session: Session, speech_id: str, spoken_chars: int) -> None:
-    """Реплика отзвучала (``TurnEngine.speech_ended``). Это вопрос окна: прозвучал хоть частью - окно от его конца
-    (``asked_at`` - конец + грейс микрофона, срок - грейс и ``REPLY_WINDOW_S``); не прозвучал - кадр снят."""
-    frame = session.snapshot.top(kn.ASK_REPLY_SCENE)
-    if frame is None or frame.payload.get(_SPEECH_ID) != speech_id or frame.payload.get(_ASKED_AT) is not None:
-        return
-    if spoken_chars <= 0:
-        session.pop_scene(kn.ASK_REPLY_SCENE)
-        return
-    session.arm_scene(kn.ASK_REPLY_SCENE, kn.IDENTITY_MIC_GRACE_S + kn.REPLY_WINDOW_S,
-                      {_ASKED_AT: session.now() + kn.IDENTITY_MIC_GRACE_S, _WINDOW: float(kn.REPLY_WINDOW_S)})
+    """Реплика отзвучала (``TurnEngine.speech_ended``). Это вопрос окна или последние слова хода (:func:`said`): прозвучала
+    хоть частью - окно от её конца (``asked_at`` - конец + грейс микрофона, срок - грейс и ``REPLY_WINDOW_S``); не
+    прозвучала - кадр снят."""
+    for kind in _AWAITING:
+        frame = session.snapshot.top(kind)
+        if frame is None or frame.payload.get(_SPEECH_ID) != speech_id or frame.payload.get(_ASKED_AT) is not None:
+            continue
+        if spoken_chars <= 0:
+            session.pop_scene(kind)
+            continue
+        session.arm_scene(kind, kn.IDENTITY_MIC_GRACE_S + kn.REPLY_WINDOW_S,
+                          {_ASKED_AT: session.now() + kn.IDENTITY_MIC_GRACE_S, _WINDOW: float(kn.REPLY_WINDOW_S)})
 
 
 def answers(frame: Optional[SceneFrame], heard: Any) -> bool:
@@ -88,11 +105,14 @@ def answers(frame: Optional[SceneFrame], heard: Any) -> bool:
 
 def awaited(frame: Optional[SceneFrame], t: float) -> bool:
     """Ждёт ли робот ответа С вейком на фразу, кончившуюся в ``t``: вопрос ещё звучит или идёт его окно. Поверх вопроса
-    отвечают только с именем: голое «да» может быть эхом самого вопроса («Скажи «да» — выключусь.»), а имени в нём нет."""
-    if frame is None or frame.kind != kn.ASK_REPLY_SCENE:
+    отвечают только с именем: голое «да» может быть эхом самого вопроса («Скажи «да» — выключусь.»), а имени в нём нет.
+    Слова без вопроса (:func:`said`) - только когда отзвучали: «Робот, да…» поверх них - вейк, человек ещё говорит."""
+    if frame is None or frame.kind not in _AWAITING:
         return False
     asked_at = frame.payload.get(_ASKED_AT)
-    return asked_at is None or in_reply_window(asked_at, t, in_grace=True)
+    if asked_at is None:
+        return frame.kind == kn.ASK_REPLY_SCENE
+    return in_reply_window(asked_at, t, in_grace=True)
 
 
 def _someone_else(asked_whom: Mapping[str, Any], heard: Any) -> bool:
@@ -112,8 +132,9 @@ def armed(frame: Optional[SceneFrame]) -> bool:
 
 
 def close(session: Session) -> None:
-    """Снять кадр окна: следующий адресованный ход - ответ или новый разговор."""
-    session.pop_scene(kn.ASK_REPLY_SCENE)
+    """Снять кадры окна: следующий адресованный ход - ответ или новый разговор."""
+    for kind in _AWAITING:
+        session.pop_scene(kind)
 
 
-__all__ = ["answers", "armed", "asked", "awaited", "close", "offer", "question_said", "spoken"]
+__all__ = ["answers", "armed", "asked", "awaited", "close", "offer", "question_said", "said", "spoken"]
