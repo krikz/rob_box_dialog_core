@@ -2173,6 +2173,36 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
         'skill': ('mapping',)},
     {   'llm_visible': False,
         'operator_visible': False,
+        'read_only': False,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'long',
+        'event_source': 'action:/navigate_to_pose',
+        'name': 'patrol',
+        'description': 'Обойти комнаты и проверить, всё ли в порядке: закрыты ли окна,'
+                       ' горит ли свет, нет ли воды на полу. Звать на «обойди дом», '
+                       '«сделай обход», «проверь окна», «дома всё в порядке?» - и про '
+                       'одну комнату, если ты не там (places): «выключен ли свет на '
+                       'кухне?», «съезди на кухню, закрыто ли там окно». Сам доезжает,'
+                       ' в каждой комнате оглядывается кругом и возвращается - поездок'
+                       ' к нему не добавляй. Доклад говорит код, снимки находок уходят'
+                       ' хозяину в Telegram. Идёт минуты. О том, что прямо перед '
+                       'тобой, - observe; найти человека - find_person.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'places': {   'type': 'string',
+                                                          'description': 'Какие точки '
+                                                                         'проверить, через '
+                                                                         'запятую: «кухня, '
+                                                                         'спальня». Пусто '
+                                                                         '- все.',
+                                                          'default': ''}},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {'params': ['places'], 'required': [], 'accepts_kwargs': False},
+        'skill': ()},
+    {   'llm_visible': False,
+        'operator_visible': False,
         'read_only': True,
         'destructive': True,
         'idempotent': False,
