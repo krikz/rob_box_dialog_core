@@ -28,7 +28,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.command import Command, bare_answer
 from rob_box_dialog.session import SessionSnapshot
-from rob_box_dialog import later_events, later_meet, later_pass, phrases, status_ask, waypoint_names
+from rob_box_dialog import later_events, later_meet, later_pass, phrases, place_ask, status_ask, waypoint_names
 from rob_box_dialog.when import puts_off
 from rob_box_dialog.words import (asks_robot_to_act, has_form, has_speech_manner, has_word, introduces_self,
                                   name_tokens, names_where_to, silence_noun_asked, without_forms)
@@ -480,6 +480,7 @@ def _by_rule(text: str) -> set:
         (kn.MOTION_GROUP, motion_led),  # «едет в зал»: глагол распознан как другой (#5691)
         (kn.FORGET_GROUP, forget_ask.meant),  # «забудь, где я работаю» - стереть записанное (#7152)
         (kn.CAMERA_GROUP, camera_asked),  # «пришли фото», «покажи, что видишь» - живой снимок в чат
+        (kn.WAYPOINT_SAVE_GROUP, place_ask.names_place),  # «это кухня»: комнаты называют по дороге, пока пишется карта
     )
     return {group for group, opens in rules if opens(text)}
 

@@ -22,6 +22,7 @@ from types import MappingProxyType
 from typing import Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
+from rob_box_dialog import place_ask
 from rob_box_dialog.command import Command, ToolCall
 from rob_box_dialog.words import asks_recall, done_claims, has_form, name_tokens, recording_claims
 
@@ -75,10 +76,10 @@ def dictated_fact(text: str) -> Optional[str]:
     Ловит «запомни про меня: …», «запомни, что …», «запомни: …» и те же обороты без
     двоеточия: живой n206 пришёл без него. Не ловит вопрос («что ты про меня помнишь»),
     самопредставление («запомни меня как …»), просьбу запомнить человека без факта
-    («запомни меня»: имя скажет регистрация, #4184), прошедшее («запомнил…») и мету
-    («запомни, что я сказал», «запомни это»).
+    («запомни меня»: имя скажет регистрация, #4184), прошедшее («запомнил…»), мету
+    («запомни, что я сказал», «запомни это») и место («запомни, это кухня» - ``save_waypoint``).
     """
-    if not has_form(text or "", (_LEAD,)):
+    if not has_form(text or "", (_LEAD,)) or place_ask.names_place(text):
         return None
     tokens = name_tokens(text)
     at = tokens.index(_LEAD)
