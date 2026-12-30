@@ -1871,8 +1871,23 @@ NETWORK_STEMS: Tuple[str, ...] = ("сеть", "сети", "сетью", "сет�
 #: группу :data:`WAYPOINT_SAVE_GROUP` (``save_waypoint``). «Запомни, что я не ем лук» предмета не называет - это
 #: ``memory_save``.
 WAYPOINT_SAVE_GROUP = "waypoint_save"
-WAYPOINT_SAVE_VERBS: Tuple[str, ...] = ("запомни", "запоминай", "сохрани", "отметь", "запиши", "зафиксируй")
+WAYPOINT_SAVE_VERBS: Tuple[str, ...] = ("запомни", "запоминай", "сохрани", "отметь", "запиши", "зафиксируй", "назов", "называ")
 WAYPOINT_SAVE_OBJECTS: Tuple[str, ...] = ("мест", "точк", "здесь", "тут")
+#: ...и без глагола, словом самого места (``place_ask.names_place``): «это кухня», «тут у нас спальня», «запомни, здесь детская».
+#: Между «это» и местом - только :data:`PLACE_FILLER`; слова :data:`PLACE_NOT_NAMED` до «это» - вопрос или рассказ. Короткие
+#: слова - ровно этой формой: «зал» - не «залезь».
+PLACE_HERE_FORMS: FrozenSet[str] = frozenset({"это", "здесь", "тут"})
+PLACE_FILLER: FrozenSet[str] = frozenset({
+    "у", "нас", "меня", "вот", "и", "есть", "будет", "теперь", "называется", "зовется", "как", "моя", "мой", "наш", "наша", "место",
+    "большая", "маленькая", "большой", "маленький", "первая", "вторая", "первый", "второй", "общая", "общий", "главный", "главная"})
+PLACE_NOT_NAMED: FrozenSet[str] = frozenset({
+    "что", "кто", "где", "какой", "какая", "какое", "чей", "чья", "когда", "если", "зачем", "почему", "разве", "как", "не", "про"})
+PLACE_STEMS: Tuple[str, ...] = (
+    "кухн", "спальн", "гостин", "детск", "прихож", "коридор", "ванн", "туалет", "санузел", "комнат", "кабинет", "аудитор", "столов",
+    "мастерск", "кладов", "веранд", "террас", "лестниц", "лоджи", "лаборатор", "библиотек", "гардероб", "раздевалк", "переговорн",
+    "приемн", "деканат", "буфет", "котельн", "прачечн", "игров", "тамбур", "подъезд")
+PLACE_FORMS: FrozenSet[str] = frozenset({
+    "зал", "холл", "вход", "выход", "офис", "склад", "бар", "двор", "гараж", "балкон", "подвал", "чердак", "лифт", "вахта", "сцена"})
 
 #: Слова про лица и людей (группа ``faces``, #4469): основы по левой границе слова.
 FACES_STEMS: Tuple[str, ...] = (
@@ -2839,9 +2854,13 @@ MAP_START_DONE = ByData((MAP_NEW_FIELD, MAP_NAME_FIELD), {
     (True, True): "mapping.start", (True, False): "mapping.start_unnamed",
     (False, True): "mapping.start_existing", (False, False): "mapping.start_existing",
 }, "mapping.start", present=(MAP_NAME_FIELD,))
+#: Места, названные за съёмку (``finish_mapping``): имена через запятую, готовыми словами. Точек на карте нет - поля нет.
+MAP_POINTS_FIELD = "points"
 MAP_NAMED_DONE = {
-    "finish": ByData((MAP_NAME_FIELD,), {(True,): "mapping.finished", (False,): "mapping.finished_unnamed"},
-                     present=(MAP_NAME_FIELD,)),
+    "finish": ByData((MAP_NAME_FIELD, MAP_POINTS_FIELD), {
+        (True, False): "mapping.finished", (False, False): "mapping.finished_unnamed",
+        (True, True): "mapping.finished_points", (False, True): "mapping.finished_points_unnamed",
+    }, present=(MAP_NAME_FIELD, MAP_POINTS_FIELD)),
     "load": ByData((MAP_NAME_FIELD,), {(True,): "mapping.loaded", (False,): "mapping.loaded_unnamed"},
                    present=(MAP_NAME_FIELD,)),
 }
@@ -2927,6 +2946,8 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     }, "face_group.counted"), "rejected": ByData(("blocked",), {(True,): "face_group.blocked"},
                                                   "face_group.failed")}),
     "memory_save": MappingProxyType({"done": "memory.saved"}),
+    # «Запомнил: кухня.» - имя слышно сразу: ослышался - поправят, пока робот ещё в этой комнате
+    "save_waypoint": MappingProxyType({"done": "waypoint.saved"}),
     # стёртое называет код по списку владельца памяти; отказ - ключ ``memory.forget.<причина>``: чужая запись и своя -
     # другие слова, чем «не запомню» класса
     "memory_forget": MappingProxyType({"done": FORGET_DONE, "rejected": "memory.forget"}),
