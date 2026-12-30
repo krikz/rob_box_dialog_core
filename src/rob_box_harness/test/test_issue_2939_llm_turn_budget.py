@@ -11,7 +11,7 @@
 
 * интервал ~90 с — это ``timeout_s or 90.0`` из ``catalog.build_provider``
   (одно число на ВСЕ фазы httpx), а два «Retrying request» — скрытые
-  ретраи самого SDK (``AsyncOpenAI`` по умолчанию ``max_retries=2``):
+  ретраи самого SDK (``ChatClient`` по умолчанию ``max_retries=2``):
   3 попытки × 90 с = 270 с на один ход, фолбек-цепочка
   ``minimax → deepseek`` не получает исключения, пока SDK не сдастся;
 * first-chunk-гуард #2718 (10 с) в этом ходе не сработал — иначе был бы
@@ -133,7 +133,7 @@ def test_catalog_minimax_client_has_no_hidden_sdk_retries(monkeypatch: pytest.Mo
     provider = build_provider("minimax")
     client = provider._inner._client
     assert client.max_retries == 0, (
-        f"AsyncOpenAI.max_retries={client.max_retries}: SDK молча ретраит "
+        f"ChatClient.max_retries={client.max_retries}: SDK молча ретраит "
         "зависший запрос (живой лог #2939: два «Retrying request» по 90 с)"
     )
     assert client.timeout.connect is not None and client.timeout.connect <= 5.0, (

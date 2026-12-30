@@ -1,6 +1,6 @@
 """Tests for `DeepSeekProvider` / `MiMoProvider` — fully offline via mock client.
 
-We never hit the network: we inject a fake `AsyncOpenAI` whose `.chat.completions.create`
+We never hit the network: we inject a fake `ChatClient` whose `.chat.completions.create`
 returns canned objects. This is enough to exercise:
   - request shape (model, messages, stream flag)
   - response parsing (text vs. tool calls)
@@ -15,7 +15,7 @@ from typing import Any, AsyncIterator
 from unittest.mock import MagicMock
 
 import pytest
-from openai import (
+from rob_box_llm.chat_api import (
     APIConnectionError,
     APITimeoutError,
     AuthenticationError,
@@ -129,7 +129,7 @@ def _stream_chunk(
 
 
 class _FakeCompletions:
-    """Stand-in for `AsyncOpenAI().chat.completions`.
+    """Stand-in for `ChatClient().chat.completions`.
 
     `next_response` returns a single canned response; `next_stream` yields the
     pre-loaded chunks in order.
@@ -164,7 +164,7 @@ class _FakeOpenAIClient:
         self.close_calls = 0
 
     def is_closed(self) -> bool:
-        # Mirrors ``openai.AsyncOpenAI.is_closed``: a method, not a property.
+        # Mirrors ``ChatClient.is_closed``: a method, not a property.
         return self._is_closed
 
     async def close(self) -> None:
@@ -742,7 +742,7 @@ def test_aclose_is_noop_when_client_already_closed():
 
 
 def test_aclose_closes_the_real_sdk_client():
-    """``AsyncOpenAI.is_closed`` is a method: read as a flag it said «closed» and the client stayed open."""
+    """``ChatClient.is_closed`` is a method: read as a flag it said «closed» and the client stayed open."""
     p = DeepSeekProvider(base_url="https://example.invalid", api_key="x")
     assert not p._client.is_closed()
     asyncio.run(p.aclose())
@@ -754,7 +754,7 @@ def test_aclose_closes_the_real_sdk_client():
 # ---------------------------------------------------------------------------
 
 
-from openai import APIStatusError  # noqa: E402
+from rob_box_llm.chat_api import APIStatusError  # noqa: E402
 
 
 def _fake_401_response():

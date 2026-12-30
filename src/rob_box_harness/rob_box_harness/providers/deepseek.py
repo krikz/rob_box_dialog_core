@@ -39,7 +39,7 @@ import logging
 import os
 from typing import Any, AsyncIterator, Iterable, Mapping
 
-from openai import AsyncOpenAI
+from rob_box_llm.chat_api import ChatClient
 
 from rob_box_harness.errors import ConfigError
 # Сторож молчания — тот же, что у MiniMax (#2718, #2939; DeepSeek с 0.7.369).
@@ -138,12 +138,12 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
     base_url:
         Endpoint URL. Defaults to ``https://api.deepseek.com``.
     timeout:
-        Per-request timeout in seconds. Forwarded to the OpenAI SDK.
+        Per-request timeout in seconds. Forwarded to the HTTP client.
     retry:
         :class:`RetryPolicy` for transient failures. Pass
         ``RetryPolicy(max_attempts=1)`` to disable retries.
     client:
-        Optional pre-built ``AsyncOpenAI`` client. Useful for tests
+        Optional pre-built ``ChatClient`` client. Useful for tests
         that need to inject a mock transport.
     first_chunk_timeout_s:
         Сторож молчания (#2718): ``complete()`` ждёт весь ответ, стрим — первый чанк, не дольше этого; дальше
@@ -152,7 +152,7 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
         умолчанию; агентские цепочки включают его в ``catalog.build_provider``). Робот 28.12.2026: без сторожа один
         вызов DeepSeek шёл 42 с, человек ждал молча.
     sdk_max_retries:
-        Скрытые повторы ``AsyncOpenAI``: ``None`` — по умолчанию SDK (два), агентские цепочки передают 0 — повторы
+        Скрытые повторы ``ChatClient``: ``None`` — по умолчанию SDK (два), агентские цепочки передают 0 — повторы
         только свои, видимые в журнале (#2939).
     """
 
@@ -166,7 +166,7 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
         base_url: str = DEFAULT_BASE_URL,
         timeout: float = 30.0,
         retry: RetryPolicy | None = None,
-        client: AsyncOpenAI | None = None,
+        client: ChatClient | None = None,
         first_chunk_timeout_s: float | None = None,
         sdk_max_retries: int | None = None,
     ) -> None:
@@ -410,7 +410,7 @@ def build_deepseek_provider(
     base_url: str = DEFAULT_BASE_URL,
     timeout: float = 30.0,
     retry: RetryPolicy | None = None,
-    client: AsyncOpenAI | None = None,
+    client: ChatClient | None = None,
     first_chunk_timeout_s: float | None = None,
     sdk_max_retries: int | None = None,
 ) -> HarnessDeepSeekProvider:

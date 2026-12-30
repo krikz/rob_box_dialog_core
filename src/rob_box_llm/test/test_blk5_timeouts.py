@@ -4,7 +4,7 @@ Background
 ----------
 
 The previous single-float ``timeout: float = 30.0`` constructor argument
-flowed unchanged into ``AsyncOpenAI(timeout=...)`` and
+flowed unchanged into ``ChatClient(timeout=...)`` and
 ``httpx.AsyncClient(timeout=...)``. In both libraries a bare ``float``
 means "use this many seconds for every phase" — so a DNS / TLS hang on
 the connect phase would block the user for the full 30 s, which is the
@@ -23,7 +23,7 @@ What this module covers
 
 1. The MiniMax LLM provider's default client is constructed with a
    per-phase ``httpx.Timeout`` (verified by inspecting the real
-   ``AsyncOpenAI`` instance, not a fake).
+   ``ChatClient`` instance, not a fake).
 2. A user-supplied ``httpx.Timeout`` flows through to the SDK unchanged.
 3. A user-supplied ``float`` is normalised to "all phases" (httpx's
    behaviour, preserved for backwards compatibility).
@@ -38,7 +38,7 @@ What this module covers
 Why a separate file (and not appended to the existing suites)
 -------------------------------------------------------------
 
-The existing ``test_minimax_provider.py`` uses a fake ``AsyncOpenAI`` so
+The existing ``test_minimax_provider.py`` uses a fake ``ChatClient`` so
 none of those tests actually exercise the real SDK constructor. Putting
 the new tests in their own module makes the BLK-5 surface area easy to
 spot in a PR review ("here are the 6 tests that pin the per-phase
@@ -50,8 +50,8 @@ from __future__ import annotations
 import asyncio
 
 import httpx
-from openai import AsyncOpenAI
-from openai import Timeout as SdkTimeout  # httpx.Timeout on SDK 1-2, httpx2.Timeout on SDK 3 (rob_box_project#6302)
+from rob_box_llm.chat_api import ChatClient
+from httpx import Timeout as SdkTimeout
 
 from rob_box_llm.providers.minimax import (
     DEFAULT_TIMEOUT as LLM_DEFAULT_TIMEOUT,
@@ -73,7 +73,7 @@ _FAKE_GROUP_ID = "g-BLK5-00000000-0000-0000-0000-000000000000"
 
 
 # ---------------------------------------------------------------------------
-# 1. MiniMax LLM provider — per-phase default on the real AsyncOpenAI
+# 1. MiniMax LLM provider — per-phase default on the real ChatClient
 # ---------------------------------------------------------------------------
 
 
@@ -93,11 +93,11 @@ def test_minimax_default_timeout_is_per_phase_httpx_timeout() -> None:
 
 def test_minimax_provider_builds_real_asyncopenai_with_per_phase_timeout() -> None:
     """Without an injected client, ``MiniMaxProvider`` builds a real
-    ``AsyncOpenAI`` whose ``timeout`` is the per-phase default.
+    ``ChatClient`` whose ``timeout`` is the per-phase default.
 
     We have to pass ``thinking=None`` to dodge the openai SDK 2.x bug
     where a non-None ``thinking`` kwarg is forwarded as a top-level
-    argument to ``AsyncOpenAI.__init__``, which the SDK rejects (the
+    argument to ``ChatClient.__init__``, which the SDK rejects (the
     upstream fix is to push ``thinking`` into ``extra_body``, but the
     workaround documented in tests is to pass ``None``).
     """
@@ -108,14 +108,14 @@ def test_minimax_provider_builds_real_asyncopenai_with_per_phase_timeout() -> No
         thinking=None,
     )
     try:
-        # ``p._client`` is the underlying ``AsyncOpenAI``. Inspecting
+        # ``p._client`` is the underlying ``ChatClient``. Inspecting
         # its ``timeout`` (an httpx.Timeout in OpenAI 1.x/2.x) confirms
         # the per-phase default landed in the SDK.
         client = p._client
-        assert isinstance(client, AsyncOpenAI)
+        assert isinstance(client, ChatClient)
         sdk_timeout = client.timeout
         assert isinstance(sdk_timeout, SdkTimeout), (
-            "AsyncOpenAI should store its per-phase timeout type when given one; "
+            "ChatClient should store its per-phase timeout type when given one; "
             f"got {type(sdk_timeout).__name__}"
         )
         assert sdk_timeout.connect == 5.0
@@ -123,7 +123,7 @@ def test_minimax_provider_builds_real_asyncopenai_with_per_phase_timeout() -> No
         assert sdk_timeout.write == 10.0
         assert sdk_timeout.pool == 5.0
     finally:
-        # OpenAI 2.x: ``AsyncOpenAI.close`` is sync (returns coroutine
+        # OpenAI 2.x: ``ChatClient.close`` is sync (returns coroutine
         # via ``await`` from a different surface). The pattern is to
         # ``await client.close()``. We don't import the SDK's async
         # helper here — just call and, if it returned a coroutine, run

@@ -2,7 +2,7 @@
 
 All providers MUST wrap the underlying SDK errors into one of these so that
 callers (AgentSession, harnesses) can match on a stable type instead of
-`openai.APIError` / `httpx` / vendor-specific strings.
+`chat_api.APIError` / `httpx` / vendor-specific strings.
 """
 
 from __future__ import annotations

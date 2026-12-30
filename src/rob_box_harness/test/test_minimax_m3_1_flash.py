@@ -20,7 +20,7 @@ from types import SimpleNamespace
 from typing import Any, AsyncIterator
 
 import pytest
-from openai import APIStatusError
+from rob_box_llm.chat_api import APIStatusError
 
 from rob_box_harness.providers.catalog import LLM_PROVIDER_REGISTRY, build_provider
 from rob_box_harness.providers.minimax import (

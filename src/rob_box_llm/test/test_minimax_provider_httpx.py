@@ -1,7 +1,7 @@
 """HTTP-level tests for ``MiniMaxProvider`` using ``respx``.
 
 The companion file ``test_minimax_provider.py`` exercises the provider
-through a *fake* ``AsyncOpenAI`` client — that mocks the SDK surface but
+through a *fake* ``ChatClient`` client — that mocks the SDK surface but
 never touches the wire. This file goes one layer deeper and mocks the
 underlying HTTP transport with :mod:`respx`, so we can also assert:
 
@@ -32,7 +32,7 @@ from typing import Any, AsyncIterator
 import httpx
 import pytest
 import respx
-from openai import AsyncOpenAI
+from rob_box_llm.chat_api import ChatClient
 
 from rob_box_llm.errors import (
     AuthError,
@@ -78,7 +78,7 @@ def _make_provider(
     model: str = MiniMaxProvider.DEFAULT_MODEL,
     thinking: dict[str, str] | None = None,
 ) -> MiniMaxProvider:
-    """Build a provider with a real ``AsyncOpenAI`` client.
+    """Build a provider with a real ``ChatClient`` client.
 
     ``max_retries=0`` is the default for tests so each handler returns
     exactly one wire-level call. Tests that explicitly want to exercise
@@ -92,7 +92,7 @@ def _make_provider(
     for the unit-level behaviour of the thinking policy; the wire-level
     tests here focus on the HTTP contract, not on the thinking surface.
     """
-    client = AsyncOpenAI(
+    client = ChatClient(
         base_url=_BASE_URL,
         api_key=_API_KEY,
         max_retries=max_retries,
@@ -790,7 +790,7 @@ async def test_default_base_url_hits_minimax_global_chat_completions() -> None:
     to the wrong vendor (e.g. a Xiaomi MiMo mirror) and the test fails
     loudly.
     """
-    client = AsyncOpenAI(
+    client = ChatClient(
         base_url=MiniMaxProvider.DEFAULT_BASE_URL,
         api_key=_API_KEY,
         max_retries=0,
@@ -826,7 +826,7 @@ async def test_custom_base_url_is_honoured_on_wire() -> None:
     this test catches that regression.
     """
     custom_base = "https://llm.internal.example.corp/v1"
-    client = AsyncOpenAI(base_url=custom_base, api_key=_API_KEY, max_retries=0)
+    client = ChatClient(base_url=custom_base, api_key=_API_KEY, max_retries=0)
     provider = MiniMaxProvider(base_url=custom_base, api_key=_API_KEY, client=client, thinking=None)
     try:
         with respx.mock(base_url=custom_base, assert_all_called=False) as router:
@@ -1072,8 +1072,8 @@ async def test_concurrent_requests_with_distinct_keys_do_not_cross_auth() -> Non
     key_a = "key-a-secret-do-not-ship-1"
     key_b = "key-b-secret-do-not-ship-2"
 
-    client_a = AsyncOpenAI(base_url=base_a, api_key=key_a, max_retries=0)
-    client_b = AsyncOpenAI(base_url=base_b, api_key=key_b, max_retries=0)
+    client_a = ChatClient(base_url=base_a, api_key=key_a, max_retries=0)
+    client_b = ChatClient(base_url=base_b, api_key=key_b, max_retries=0)
     p_a = MiniMaxProvider(base_url=base_a, api_key=key_a, client=client_a, thinking=None)
     p_b = MiniMaxProvider(base_url=base_b, api_key=key_b, client=client_b, thinking=None)
     try:
@@ -1114,8 +1114,8 @@ async def test_unmocked_request_fails_within_respx_router() -> None:
     """An empty ``respx`` router fails fast — no real socket is opened.
 
     Brief rule: "никакой реальной сети". When ``respx`` is active and no
-    route matches, the SDK raises ``APIConnectionError`` immediately;
-    the provider maps that to ``TimeoutError``. We assert:
+    route matches, ``respx`` raises its own error immediately; the
+    provider maps that to ``ProviderError``. We assert:
 
     * the call returns a typed error (not a real DNS/socket timeout),
     * the test finishes in well under a second — proving the request
@@ -1129,13 +1129,13 @@ async def test_unmocked_request_fails_within_respx_router() -> None:
 
     from respx import MockRouter
 
-    client = AsyncOpenAI(base_url=_BASE_URL, api_key=_API_KEY, max_retries=0)
+    client = ChatClient(base_url=_BASE_URL, api_key=_API_KEY, max_retries=0)
     provider = MiniMaxProvider(base_url=_BASE_URL, api_key=_API_KEY, client=client, thinking=None)
     try:
         # Activate an empty router — any unmocked request is refused fast.
         with MockRouter(assert_all_called=False):
             start = time.monotonic()
-            with pytest.raises(TimeoutError):
+            with pytest.raises(ProviderError, match="not mocked"):
                 await provider.complete([LLMMessage(role="user", content="hi")])
             elapsed = time.monotonic() - start
 

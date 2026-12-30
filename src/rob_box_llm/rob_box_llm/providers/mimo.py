@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from openai import AsyncOpenAI
+from rob_box_llm.chat_api import ChatClient
 
 from rob_box_llm.providers.deepseek import _OpenAICompatibleProvider
 
@@ -37,7 +37,7 @@ class MiMoProvider(_OpenAICompatibleProvider):
         api_key: Optional[str] = None,
         model: str = DEFAULT_MODEL,
         timeout: float = 30.0,
-        client: Optional[AsyncOpenAI] = None,
+        client: Optional[ChatClient] = None,
     ) -> None:
         super().__init__(
             name="mimo",

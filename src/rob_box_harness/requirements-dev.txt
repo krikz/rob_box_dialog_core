@@ -2,7 +2,7 @@
 #
 # Mirrors the floor in ``rob_box_llm/requirements-dev.txt`` so the
 # two packages test cleanly in the same virtualenv. Strict upper
-# bounds are intentionally absent — openai/httpx/pyyaml are the
+# bounds are intentionally absent — httpx/pyyaml are the
 # only runtime dependencies and they are stable APIs.
 #
 # Install::

@@ -31,9 +31,9 @@ The class is async-end-to-end (``asyncio``) and exposes the canonical
 ``name = "minimax"`` so the harness registry's fallback chain
 (``[deepseek, minimax, mimo]``) can pick it by name.
 
-The actual HTTP transport is delegated to the OpenAI SDK that
+The actual HTTP transport is delegated to the chat client that
 :class:`rob_box_llm.providers.minimax.MiniMaxProvider` wraps, so a
-unit test can swap the SDK client (or pass an ``httpx.MockTransport``)
+unit test can swap the client (or pass an ``httpx.MockTransport``)
 without touching this module's code.
 
 See ``README.md`` in this directory for the YAML config shape and
@@ -49,7 +49,7 @@ from dataclasses import asdict
 from typing import Any, AsyncIterator, Iterable, Mapping
 
 import httpx
-from openai import AsyncOpenAI
+from rob_box_llm.chat_api import ChatClient
 
 from rob_box_harness.config import LLMConfig
 from rob_box_harness.errors import ConfigError
@@ -163,7 +163,7 @@ CONSECUTIVE_429_LIMIT: int = 3
 #: ни одного чанка нет, провайдер с высокой вероятностью висит.
 DEFAULT_FIRST_CHUNK_TIMEOUT_S: float = FIRST_CHUNK_TIMEOUT_S
 
-#: Ретраи внутри ``AsyncOpenAI`` (issue #2939). SDK по умолчанию делает
+#: Ретраи внутри ``ChatClient`` (issue #2939). SDK по умолчанию делает
 #: ``max_retries=2`` и логирует их только как «Retrying request» — живой
 #: ход #2939 висел 3 попытки × 90 с, фолбек-цепочка ``minimax→deepseek``
 #: исключения так и не получила. Ретраи остаются одни — harness-овые
@@ -233,7 +233,7 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
     * a no-op for non-transient errors so the caller sees the real
       failure type.
 
-    The underlying transport (``AsyncOpenAI``) is composed from
+    The underlying transport (``ChatClient``) is composed from
     :class:`rob_box_llm.providers.minimax.MiniMaxProvider`, so all
     M1-M10 requirements (capabilities, image-size limit, base_resp
     envelope, API-key redaction, auth hardening, ``aclose``) are
@@ -251,7 +251,7 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
     base_url:
         Endpoint URL. Defaults to ``https://api.minimax.io/v1``.
     timeout:
-        Per-request timeout in seconds. Forwarded to the OpenAI SDK.
+        Per-request timeout in seconds. Forwarded to the HTTP client.
     retry:
         :class:`RetryPolicy` for transient failures. Pass
         ``RetryPolicy(max_attempts=1)`` to disable retries.
@@ -263,7 +263,7 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
         without burning the full ``timeout`` budget. ``None`` (default)
         uses :data:`DEFAULT_FIRST_CHUNK_TIMEOUT_S` (10 s).
     client:
-        Optional pre-built ``AsyncOpenAI`` client. Useful for tests
+        Optional pre-built ``ChatClient`` client. Useful for tests
         that need to inject a mock transport.
     thinking:
         MiniMax thinking policy. Defaults to
@@ -282,7 +282,7 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
         timeout: float = 30.0,
         retry: RetryPolicy | None = None,
         first_chunk_timeout_s: float | None = DEFAULT_FIRST_CHUNK_TIMEOUT_S,
-        client: AsyncOpenAI | None = None,
+        client: ChatClient | None = None,
         thinking: Mapping[str, str] | None = DEFAULT_THINKING_POLICY,
     ) -> None:
         # Resolve API key from env when not supplied. We intentionally
@@ -520,7 +520,7 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
         settings, _reasoning = self._turn_settings(messages, settings)
         # We can't decorate an async generator with the retry loop
         # without buffering chunks, so we isolate the initial request
-        # call in a retryable wrapper. The upstream AsyncOpenAI stream
+        # call in a retryable wrapper. The upstream ChatClient stream
         # is lazy, so the initial network round-trip happens as soon
         # as we begin iterating.
         attempts = 0
@@ -615,7 +615,7 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
                 # HTTP response body. The async generator was created
                 # above (``self._inner.stream(...)``) and ``__anext__``
                 # raised before we drained it; without ``aclose()`` the
-                # underlying HTTP body sits in the openai SDK pool
+                # underlying HTTP body sits in the connection pool
                 # until GC — a connection-pool leak per retry. We
                 # guard with ``hasattr`` because ``AsyncIterator`` is
                 # the declared return type, and not every test double
@@ -806,7 +806,7 @@ def build_minimax_provider(
     env: Mapping[str, str] | None = None,
     retry: RetryPolicy | None = None,
     first_chunk_timeout_s: float | None = None,
-    client: AsyncOpenAI | None = None,
+    client: ChatClient | None = None,
 ) -> MiniMaxProvider:
     """Build a :class:`MiniMaxProvider` from a :class:`LLMConfig`.
 
@@ -829,7 +829,7 @@ def build_minimax_provider(
         Override the default retry policy. ``None`` uses the
         default ``RetryPolicy(max_attempts=3, backoff_base=0.5)``.
     client:
-        Pre-built OpenAI client (for tests with a mock transport).
+        Pre-built chat client (for tests with a mock transport).
 
     Raises
     ------
@@ -884,7 +884,7 @@ def build_minimax_provider(
         client=client,
         # 🔴 FIX (live 06.08): вернули DEFAULT_THINKING_POLICY — вчера (b5879b79)
         # thinking={"type":"disabled"} падал TypeError, т.к. шёл в kwargs →
-        # create(thinking=...) → AsyncOpenAI SDK строго типизирован. Теперь
+        # create(thinking=...) → ChatClient SDK строго типизирован. Теперь
         # _build_kwargs кладёт кастомные поля в extra_body → API принимает.
         # MiniMax-M3 по умолчанию включает adaptive thinking → <think> блоки
         # в каждом ответе = +10-20с на turn. Voice-путь latency-sensitive.
