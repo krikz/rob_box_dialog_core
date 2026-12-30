@@ -172,6 +172,12 @@ class SegmentList:
         return [line.text[:line.spoken_chars] if line.state == "cancelled" else line.text
                 for line in self.lines if line.no and line.state in FIXED]
 
+    def shift(self, step_s: float) -> None:
+        """Моменты реплик - вслед за часами хоста (:func:`.step_clock.shift`); 0 в ``at`` - «сразу за предыдущей», не время."""
+        for line in self.lines:
+            line.at = line.at and line.at + step_s
+            line.heard_at = None if line.heard_at is None else line.heard_at + step_s
+
     def live(self) -> bool:
         return any(line.state in LIVE for line in self.lines)
 

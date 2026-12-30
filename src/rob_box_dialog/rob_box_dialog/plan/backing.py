@@ -110,6 +110,11 @@ class BackingTrack:
             return None
         return Backing(self.mood, round(min_s, 1), extend=True)
 
+    def shift(self, step_s: float) -> None:
+        """Срок подложки и её такт - вслед за часами хоста (:func:`.step_clock.shift`)."""
+        self.deadline = None if self.deadline is None else self.deadline + step_s
+        self.grid = self.grid and self.grid.shifted(step_s)
+
     def started(self, track_id: str, fields: Mapping[str, Any]) -> None:
         self.state, self.track_id, self.deadline = "playing", track_id, None
         self.grid = grid_of(fields)

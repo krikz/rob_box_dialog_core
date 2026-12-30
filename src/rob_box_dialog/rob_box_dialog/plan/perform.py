@@ -220,6 +220,10 @@ class SpeechSide:
         """Сетка тактов: подложки, а без неё — своя (:meth:`own_beat`); ни той, ни другой — ``None``."""
         return self._backing_grid() or self._own_grid
 
+    def shift(self, step_s: float) -> None:
+        """Своя сетка тактов - вслед за часами хоста (:func:`.step_clock.shift`)."""
+        self._own_grid = self._own_grid and self._own_grid.shifted(step_s)
+
     def own_beat(self, bpm: float) -> List[Say]:
         """Рэп без подложки держит свой такт (акапелла, #5542): строки получают его как такт подложки, а сетка
         отсчитывается от первого слова — раньше его такта никто не слышал."""
