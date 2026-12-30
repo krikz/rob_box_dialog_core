@@ -75,7 +75,10 @@ _LATER = "потом"
 
 #: Аргумент с целью поездки по тулу; у остальных (подъезд, поиск знакомого) - ``name``.
 _TARGET_ARGS: Mapping[str, str] = MappingProxyType({
-    "navigate_to_waypoint": kn.WAYPOINT_ARG, kn.MAP_ITEM_TRIP_TOOL: kn.MAP_ITEM_ARG})
+    "navigate_to_waypoint": kn.WAYPOINT_ARG, kn.MAP_ITEM_TRIP_TOOL: kn.MAP_ITEM_ARG, kn.PATROL_TOOL: kn.PATROL_ARG})
+#: Цель не названа - слова кода по тулу; у остальных - ``TRIP_ASK_PLACE``.
+_UNNAMED: Mapping[str, str] = MappingProxyType({
+    kn.APPROACH_TOOL: kn.TRIP_ASK_PERSON, kn.FIND_TOOL: kn.TRIP_ASK_PERSON, kn.PATROL_TOOL: kn.TRIP_ASK_PATROL})
 
 
 @dataclass(frozen=True)
@@ -90,11 +93,11 @@ class Reply:
 
 def target_of(call: ToolCall) -> str:
     """Чем назвать цель поездки в вопросе: точка - её имя, предмет карты - слово вызова («диван», «Барсик»),
-    человек - имя или кличка; без имени - слова кода (``TRIP_ASK_PERSON`` / ``TRIP_ASK_PLACE``)."""
+    человек - имя или кличка; без имени - слова кода (:data:`_UNNAMED`, ``TRIP_ASK_PLACE``)."""
     name = call.args.get(_TARGET_ARGS.get(call.tool, "name"))
     if isinstance(name, str) and name.strip():
         return name.strip()
-    return kn.TRIP_ASK_PERSON if call.tool in (kn.APPROACH_TOOL, kn.FIND_TOOL) else kn.TRIP_ASK_PLACE
+    return _UNNAMED.get(call.tool, kn.TRIP_ASK_PLACE)
 
 
 def targets(cmd: Command) -> Tuple[str, ...]:

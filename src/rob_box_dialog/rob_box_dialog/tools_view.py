@@ -372,10 +372,21 @@ def find_named(text: str) -> bool:
     return has_form(text or "", kn.FIND_FORMS)
 
 
+def patrol_named(text: str) -> bool:
+    """Просят ли обойти дом (``knowledge.PATROL_TOOL``): «сделай обход», «обойди комнаты» - или проверить то, что робот на обходе
+    смотрит: «проверь окна», «закрыты ли окна», «не забыл ли я выключить свет», «дома всё в порядке?». «Обойди стол» сюда тоже
+    попадёт: лишний тул в срезе не страшен, а звать ли его, решает модель."""
+    said = text or ""
+    asks = has_word(said, kn.PATROL_CHECK_STEMS) or (
+        has_form(said, kn.PATROL_STATE_FORMS) and has_form(said, kn.PATROL_QUESTION_FORMS))
+    in_order = has_word(said, kn.PATROL_ORDER_STEMS) and has_word(said, kn.PATROL_PLACE_STEMS)
+    return has_word(said, kn.PATROL_STEMS) or in_order or (asks and has_word(said, kn.PATROL_OBJECT_STEMS))
+
+
 def rides(text: str) -> bool:
-    """Поедет ли робот по этим словам: глагол движения или поиск человека («найди Машу»; «найди трек» - музыка). По ним отложенная
-    просьба ждёт, пока отключат провод зарядки (``later.Later``, ADR-0182)."""
-    return motion_named(text) or (find_named(text) and not _named(text, "stems"))
+    """Поедет ли робот по этим словам: глагол движения, обход или поиск человека («найди Машу»; «найди трек» - музыка). По ним
+    отложенная просьба ждёт, пока отключат провод зарядки (``later.Later``, ADR-0182)."""
+    return motion_named(text) or patrol_named(text) or (find_named(text) and not _named(text, "stems"))
 
 
 def trip_amended(text: str) -> bool:
@@ -548,10 +559,11 @@ def _motion_opened(text: str, moving: bool) -> Tuple[bool, Tuple[str, ...], Tupl
     доложить или передать (:func:`report_named`) ставит поиск перед группами всегда: с глаголом движения и словами
     наблюдения («съезди в санузел — там курят, доложи Петру Сергеевичу») срез полон, и после групп поиск не влез бы.
     «Передай Маше, что ужин готов» без слов о поездке - дело до встречи (``later_pass``, ADR-0182): с поиском в срезе
-    модель бралась ехать искать (сухой стенд 28.12.2026)."""
+    модель бралась ехать искать (сухой стенд 28.12.2026). Обход (:func:`patrol_named`) - первым, и без глагола движения."""
     drive = _drive(text, moving)
     reports = report_named(text) and (drive or not later_pass.whom(text))
-    head = _driven(drive, follow_named(text), group_named(text)) + ((kn.FIND_TOOL,) if reports else ())
+    head = (kn.PATROL_TOOL,) if patrol_named(text) else ()
+    head += _driven(drive, follow_named(text), group_named(text)) + ((kn.FIND_TOOL,) if reports else ())
     find = (kn.FIND_TOOL,) if find_named(text) and kn.FIND_TOOL not in head else ()
     if find and _named(text, "stems"):
         return drive, head, find
@@ -560,12 +572,12 @@ def _motion_opened(text: str, moving: bool) -> Tuple[bool, Tuple[str, ...], Tupl
 
 def asked_trip_tools(text: str, moving: bool = False) -> FrozenSet[str]:
     """Тулы поездки, которые открыли сами слова человека: глагол движения или поправка идущей поездки - все тулы
-    движения; просьба найти человека (:func:`find_named`) - поиск знакомого; иначе - ничего. Слова доклада
+    движения; просьба найти человека (:func:`find_named`) - поиск знакомого, об обходе (:func:`patrol_named`) - обход. Слова доклада
     (:func:`report_named`) ставят поиск в срез, но ехать не просят. Поездка другим тулом в таком ходе - предложение
     «Поехать: …?» (``turn.unasked_by_words``, rob_box_project#6159)."""
     if _drive(text, moving):
         return frozenset(kn.MOTION_TOOLS)
-    return frozenset((kn.FIND_TOOL,) if find_named(text) else ())
+    return frozenset(tool for tool, named in ((kn.FIND_TOOL, find_named), (kn.PATROL_TOOL, patrol_named)) if named(text))
 
 
 def _handoff(agent: str) -> Tuple[str, ...]:
@@ -761,6 +773,6 @@ __all__ = ["asked_groups", "asked_trip_tools",
            "available_tools", "camera_asked", "camera_only", "catalogs_asked", "command_groups", "face_asked", "find_named", "follow_named",
            "group_named", "groups_for", "item_slice",
            "library_asked", "map_item_tools", "motion_led", "motion_named", "motion_refusal", "music_asked",
-           "needs_words", "report_named", "requested_groups",
+           "needs_words", "patrol_named", "report_named", "requested_groups",
            "robot_asked", "show_asked", "silence_asked", "silent_asked", "speech_asked", "stop_slice", "trip_amended", "voice_asked",
            "view_asked", "voice_named", "widen_for"]
