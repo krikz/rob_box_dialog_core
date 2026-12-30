@@ -380,6 +380,16 @@ COMMANDS: tuple[CommandSpec, ...] = (
         description="Heartbeat клиента пока держит teleop_floor (AV-19).",
     ),
     CommandSpec(
+        name="head_pose",
+        # Углы — от прямого взгляда робота, а не от комнаты: left_deg > 0 — влево, up_deg > 0 — вверх.
+        payload=_p({"cmd": "head_pose",
+            "ts_ms": "int",
+            "left_deg": "float",
+            "up_deg": "float",}),
+        subprotocol="v1",
+        description="Куда повёрнута голова оператора в шлеме: туда смотрят глаза робота; ответа нет.",
+    ),
+    CommandSpec(
         name="stop_emergency",
         # АНОМАЛИЯ (voice-vr 08): _bridge_protocol_data.py помечал
         # ``source`` как обязательный literal. ws_server.py на stop_emergency
