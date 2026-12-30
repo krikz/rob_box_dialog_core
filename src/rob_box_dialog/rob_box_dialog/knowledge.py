@@ -2947,7 +2947,7 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
                                                   "face_group.failed")}),
     "memory_save": MappingProxyType({"done": "memory.saved"}),
     # «Запомнил: кухня.» - имя слышно сразу: ослышался - поправят, пока робот ещё в этой комнате
-    "save_waypoint": MappingProxyType({"done": "waypoint.saved"}),
+    "save_waypoint": MappingProxyType({"done": ByData(("name",), {(True,): "waypoint.saved"}, present=("name",))}),
     # стёртое называет код по списку владельца памяти; отказ - ключ ``memory.forget.<причина>``: чужая запись и своя -
     # другие слова, чем «не запомню» класса
     "memory_forget": MappingProxyType({"done": FORGET_DONE, "rejected": "memory.forget"}),

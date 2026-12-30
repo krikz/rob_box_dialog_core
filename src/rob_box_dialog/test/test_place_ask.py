@@ -70,5 +70,6 @@ def test_the_finished_map_names_its_places(name, points, said):
 
 
 def test_the_name_is_heard_at_once():
-    key = kn.TOOL_PHRASES[SAVE]["done"]
-    assert phrases.text(key, name="детская") == "Запомнил: детская."
+    said = kn.TOOL_PHRASES[SAVE]["done"]
+    assert phrases.text(said.key({"name": "детская"}), name="детская") == "Запомнил: детская."
+    assert said.key({}) is None, "имени в ответе нет - «Готово.», как у всех"
