@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
@@ -47,6 +47,10 @@ class BeatGrid:
     def bar_s(self) -> float:
         """Длина такта, секунды."""
         return self.bar_beats * 60.0 / self.bpm
+
+    def shifted(self, step_s: float) -> "BeatGrid":
+        """Та же сетка после перестановки часов на ``step_s`` секунд (:func:`.step_clock.shift`)."""
+        return replace(self, beat_at=self.beat_at + step_s)
 
     def beat_time(self, beat: float) -> float:
         """Когда звучит доля ``beat`` клока плеера (``form_end_beat`` из ``nearly_finished``)."""
