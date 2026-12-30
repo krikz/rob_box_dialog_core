@@ -257,7 +257,7 @@ class OllamaEmbedder:
             return None
 
         try:
-            import httpx  # already in requirements.txt (via openai)
+            import httpx
 
             resp = httpx.post(
                 f"{self.base_url}/api/embeddings",

@@ -14,7 +14,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 import pytest
-from openai import APITimeoutError
+from rob_box_llm.chat_api import APITimeoutError
 
 from rob_box_harness.health import HealthAwareFallbackLLM, HealthCache
 from rob_box_harness.providers.catalog import build_provider

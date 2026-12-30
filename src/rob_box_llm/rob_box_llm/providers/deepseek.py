@@ -22,15 +22,9 @@ import os
 from types import MappingProxyType
 from typing import Any, AsyncIterator, Iterable, Mapping, Optional, Union
 
-from openai import (
-    APIConnectionError,
-    APIStatusError,
-    APITimeoutError,
-    AsyncOpenAI,
-    AuthenticationError,
-)
-from openai import Timeout as _SdkTimeout
+import httpx
 
+from rob_box_llm.chat_api import APIConnectionError, APIStatusError, APITimeoutError, AuthenticationError, ChatClient
 from rob_box_llm.errors import (
     AuthError,
     CapabilityUnavailableError,
@@ -39,7 +33,7 @@ from rob_box_llm.errors import (
     RateLimitError,
     TimeoutError,
 )
-from rob_box_llm.http_keepalive import sdk_http_client
+from rob_box_llm.http_keepalive import lasting_client
 from rob_box_llm.provider import (
     ImagePart,
     LLMChunk,
@@ -204,7 +198,7 @@ def _json_dumps(obj: Any) -> str:  # local to avoid hard json dep at module load
 
 
 def _map_exception(exc: Exception, *, provider: str) -> ProviderError:
-    """Map the openai SDK exception tree onto our domain errors."""
+    """Map the errors of the wire (:mod:`rob_box_llm.chat_api`) onto our domain errors."""
     if isinstance(exc, AuthenticationError):
         return AuthError(str(exc), provider=provider)
     if isinstance(exc, APITimeoutError):
@@ -291,24 +285,6 @@ def _trace_llm_request(
     _sys.stderr.flush()
 
 
-def sdk_timeout(value: Any) -> Any:
-    """Timeout in the type the installed OpenAI SDK accepts.
-
-    A number or ``None`` passes through. A per-phase timeout object is rebuilt as ``openai.Timeout`` - the type of the
-    HTTP library this SDK is built on. OpenAI SDK 3 moved from ``httpx`` to ``httpx2``, and ``httpx2`` 2.18 rejects a
-    foreign ``httpx.Timeout`` (``TypeError: Invalid timeout: expected … httpx2.Timeout, got httpx.Timeout``). The
-    providers and their callers build per-phase timeouts with ``httpx.Timeout`` (MiniMax ``DEFAULT_TIMEOUT``, the
-    harness wrapper), so with such an ``httpx2`` no LLM client could be constructed at all (rob_box_project#6302:
-    found on Python 3.14, where a fresh install took ``httpx2`` 2.18.1). It does not depend on the Python version: the
-    robot on 3.10 runs SDK 3.69 on ``httpx2`` 2.14, which still took the foreign type and honoured its phases
-    (checked 19.12.2026), and would break the same way on the next fresh install. On an ``httpx`` SDK (1-2)
-    ``openai.Timeout`` is ``httpx.Timeout`` and nothing changes."""
-    if value is None or isinstance(value, (int, float, _SdkTimeout)):
-        return value
-    phases = {name: getattr(value, name, None) for name in ("connect", "read", "write", "pool")}
-    return _SdkTimeout(**phases)
-
-
 class _OpenAICompatibleProvider(LLMProvider):
     """Shared implementation for any OpenAI Chat-Completions compatible API."""
 
@@ -344,11 +320,10 @@ class _OpenAICompatibleProvider(LLMProvider):
         # :class:`httpx.Timeout` — see ``MiniMaxProvider.DEFAULT_TIMEOUT``
         # for the BLK-5 rationale (per-phase defaults are needed so a
         # DNS/TLS hang on the connect phase doesn't burn the whole
-        # 30 s budget). OpenAI's ``AsyncOpenAI(timeout=...)`` accepts
-        # both shapes natively, so we pass through unchanged.
-        timeout: Union[float, "httpx.Timeout", None] = 30.0,
-        client: Optional[AsyncOpenAI] = None,
-        # Issue #2939: ``None`` — дефолт SDK (2 скрытых ретрая); harness
+        # 30 s budget). ``ChatClient(timeout=...)`` accepts both shapes.
+        timeout: Union[float, httpx.Timeout, None] = 30.0,
+        client: Optional[ChatClient] = None,
+        # Issue #2939: ``None`` — дефолт клиента (2 скрытых ретрая); harness
         # передаёт 0, чтобы ретраи были только свои, видимые в логе.
         max_retries: Optional[int] = None,
     ) -> None:
@@ -361,13 +336,11 @@ class _OpenAICompatibleProvider(LLMProvider):
             extra: dict[str, Any] = {}
             if max_retries is not None:
                 extra["max_retries"] = max_retries
-            self._client = AsyncOpenAI(
+            self._client = ChatClient(
                 base_url=base_url,
                 api_key=api_key or "no-key-configured",
-                timeout=sdk_timeout(timeout),  # per-phase httpx.Timeout → the SDK's own type (httpx2 on SDK 3)
-                # rob_box_project#6719: соединение держим между ходами (сервер — не меньше 130 с), не 5 с SDK;
-                # None (в SDK нет нужных имён) — SDK строит свой клиент, как до правки
-                http_client=sdk_http_client(),
+                timeout=timeout,
+                http_client=lasting_client(),  # соединение держим между ходами (rob_box_project#6719)
                 **extra,
             )
 
@@ -452,9 +425,8 @@ class _OpenAICompatibleProvider(LLMProvider):
             kwargs["stop"] = list(s.stop)
         if s.tool_choice is not None:
             kwargs["tool_choice"] = s.tool_choice
-        # 🔴 FIX (live 06.08): кастомные поля провайдеров — через extra_body,
-        # НЕ в kwargs! OpenAI SDK строго типизирован: create(thinking=...) →
-        # TypeError → AgentCore error → «задумался» (коммит b5879b79).
+        # Поля, которых нет в OpenAI (``thinking`` и прочие), — отдельно, в extra_body: по нему видно, что ушло
+        # сверх обычного, и чего не перекрывает вызывающий.
         # Поля, которые адаптер шлёт всегда (DeepSeek V4 — выключить размышления, #3798).
         # Глубокая копия: запрос не делит изменяемые словари с константой класса.
         extra_body: dict[str, Any] = copy.deepcopy(dict(self._ALWAYS_BODY))
@@ -668,7 +640,7 @@ class _OpenAICompatibleProvider(LLMProvider):
 
 
 def _is_closed(client: Any) -> bool:
-    """``AsyncOpenAI.is_closed`` — метод, у заглушек бывает и признак, и ``closed``.
+    """``ChatClient.is_closed`` — метод, у заглушек бывает и признак, и ``closed``.
 
     Прочитанный как признак, метод всегда истинен: клиент считался закрытым и не закрывался никогда, а его соединения
     убирала сборка мусора — в чужом цикле, «Event loop is closed» (rob_box_station#94)."""
@@ -863,7 +835,7 @@ class DeepSeekProvider(_OpenAICompatibleProvider):
         api_key: Optional[str] = None,
         model: str = DEFAULT_MODEL,
         timeout: float = 30.0,
-        client: Optional[AsyncOpenAI] = None,
+        client: Optional[ChatClient] = None,
         # ``None`` — повторы SDK по умолчанию (два скрытых); агентская цепочка харнеса передаёт 0 (0.7.369, как MiniMax
         # в #2939): 28.12.2026 вызов DeepSeek на роботе шёл 42 с, из них два скрытых «Retrying request».
         max_retries: Optional[int] = None,

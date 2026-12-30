@@ -10,15 +10,12 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
     ],
-    install_requires=["setuptools", "openai>=1.0", "httpx>=0.27"],
+    install_requires=["setuptools", "httpx>=0.27"],
     extras_require={
         # Dev-time test dependencies. ``pip install -e .[dev]`` is the
         # recommended way to bootstrap a contributor's venv — keeps
         # runtime deps separate from the testing stack so production
         # images don't ship with pytest/respx installed.
-        # openai comes from install_requires, without an upper bound: the
-        # tests run on the SDK the robot has (SDK 3 on httpx2). respx only
-        # intercepts httpx; test/conftest.py relays SDK requests to it.
         "dev": [
             "pytest>=7.4",
             "pytest-asyncio>=0.21",

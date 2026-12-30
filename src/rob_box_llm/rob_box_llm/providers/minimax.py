@@ -48,7 +48,7 @@ import os
 from typing import Any, Iterable, Mapping, Optional, Union
 
 import httpx
-from openai import AsyncOpenAI
+from rob_box_llm.chat_api import ChatClient
 
 from rob_box_llm.errors import (
     AuthError,
@@ -364,7 +364,7 @@ class MiniMaxProvider(_OpenAICompatibleProvider):
         api_key: Optional[str] = None,
         model: str = DEFAULT_MODEL,
         timeout: Union[float, httpx.Timeout, None] = DEFAULT_TIMEOUT,
-        client: Optional[AsyncOpenAI] = None,
+        client: Optional[ChatClient] = None,
         # Extra knobs the composition root may want to bind without subclassing:
         # Defaults to ``DEFAULT_THINKING_POLICY`` ("disabled") for latency-
         # sensitive paths (voice, perception). Pass ``thinking=None`` to opt

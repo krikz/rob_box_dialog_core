@@ -1,6 +1,6 @@
 """Tests for `MiniMaxProvider` — fully offline via fake SDK client.
 
-We never hit the network: we inject a fake ``AsyncOpenAI`` whose
+We never hit the network: we inject a fake ``ChatClient`` whose
 ``.chat.completions.create`` returns canned objects. This is enough to exercise:
 
 - request shape (model, messages, stream flag, image parts, thinking policy)
@@ -25,7 +25,7 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
-from openai import (
+from rob_box_llm.chat_api import (
     APIConnectionError,
     APIStatusError,
     APITimeoutError,
@@ -191,7 +191,7 @@ class _FakeOpenAIClient:
 
     @property
     def is_closed(self) -> bool:
-        # Mirrors ``openai.AsyncOpenAI.is_closed`` — the real provider
+        # Mirrors ``ChatClient.is_closed`` — the real provider
         # (inherited from ``_OpenAICompatibleProvider``) relies on this
         # attribute to make ``aclose`` idempotent.
         return self._is_closed

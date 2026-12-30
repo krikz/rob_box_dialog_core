@@ -29,7 +29,7 @@ from types import SimpleNamespace
 from typing import Any, AsyncIterator
 
 import pytest
-from openai import APIStatusError
+from rob_box_llm.chat_api import APIStatusError
 
 from rob_box_llm.provider import LLMMessage, LLMSettings
 from rob_box_llm.providers.deepseek import _thinking_label

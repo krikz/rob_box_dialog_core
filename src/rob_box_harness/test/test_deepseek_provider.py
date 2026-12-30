@@ -12,7 +12,7 @@ upstream ``rob_box_llm.providers.deepseek.DeepSeekProvider``:
 * ``aclose()`` idempotency.
 
 The HTTP transport is mocked at the SDK layer via a fake
-``AsyncOpenAI`` client. No real network is touched — the tests run
+``ChatClient`` client. No real network is touched — the tests run
 in CI without outbound access.
 
 The wiring (capabilities, ``aclose``) is exercised by the
@@ -28,7 +28,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openai import AsyncOpenAI
+from rob_box_llm.chat_api import ChatClient
 
 from rob_box_harness.errors import ConfigError
 from rob_box_harness.providers.deepseek import (
@@ -95,7 +95,7 @@ class _FakeChat:
 
 
 class _FakeOpenAIClient:
-    """Minimal stand-in for AsyncOpenAI used by harness tests."""
+    """Minimal stand-in for ChatClient used by harness tests."""
 
     def __init__(self, error: BaseException | None = None) -> None:
         completions = _FakeCompletions(error=error)

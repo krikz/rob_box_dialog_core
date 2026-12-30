@@ -17,7 +17,7 @@ pip install "rob-box-dialog-core @ git+https://github.com/krikz/rob_box_dialog_c
 pip install ".[test]"
 ```
 
-Нужен Python 3.10 или новее. Зависимости: PyYAML, openai, httpx. ROS не нужен.
+Нужен Python 3.10 или новее. Зависимости: PyYAML, httpx. ROS не нужен.
 
 Консоль стенда (сухой ход v2, без ROS и железа) — entry point `rbx-chat`:
 

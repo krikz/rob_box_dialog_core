@@ -31,7 +31,7 @@ import asyncio
 from typing import Any, AsyncIterator
 
 import pytest
-from openai import APIStatusError
+from rob_box_llm.chat_api import APIStatusError
 
 from rob_box_harness.providers.minimax import (
     DEFAULT_FIRST_CHUNK_TIMEOUT_S,

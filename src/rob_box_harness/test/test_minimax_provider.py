@@ -12,7 +12,7 @@ upstream ``rob_box_llm.providers.minimax.MiniMaxProvider``:
 * ``aclose()`` idempotency.
 
 The HTTP transport is mocked at the SDK layer via a fake
-``AsyncOpenAI`` client (mirrors the pattern in
+``ChatClient`` client (mirrors the pattern in
 ``rob_box_llm/test/test_minimax_provider.py``). No real network is
 touched — the tests run in CI without outbound access.
 
@@ -31,12 +31,12 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
-from openai import (
+from rob_box_llm.chat_api import (
     APIConnectionError,
     APIStatusError,
     APITimeoutError,
     AuthenticationError,
-    AsyncOpenAI,
+    ChatClient,
 )
 
 from rob_box_harness.config import LLMConfig
@@ -1029,7 +1029,7 @@ async def test_stream_retry_closes_failed_attempt(
     """W-1: when the initial ``__anext__`` on a freshly-opened inner.
     stream raises a transient error, the failed stream MUST be
     ``aclose()``-d before the next attempt opens a new one. Otherwise
-    the underlying HTTP body sits in the openai SDK's pool until GC
+    the underlying HTTP body sits in the connection pool until GC
     — a connection-pool leak per retry.
 
     Reference: ADR-0001 §2.6.1 M10 (``aclose()`` корректно закрывает
@@ -1435,7 +1435,7 @@ def _openai_response_payload(
 
 @pytest.mark.asyncio
 async def test_complete_over_mocked_http_transport() -> None:
-    """End-to-end test through a real ``AsyncOpenAI`` client whose.
+    """End-to-end test through a real ``ChatClient`` client whose.
     underlying ``httpx`` is swapped for a ``MockTransport``.
 
     The test never touches the network — the mock intercepts the
@@ -1462,19 +1462,15 @@ async def test_complete_over_mocked_http_transport() -> None:
         )
 
     transport = httpx.MockTransport(handler)
-    # The OpenAI SDK uses an httpx.AsyncClient under the hood. We
-    # build one explicitly and pass it to AsyncOpenAI so the
-    # MockTransport is the one that actually carries the request.
-    async_http_client = httpx.AsyncClient(
-        transport=transport, base_url="https://api.minimax.io/v1"
-    )
-    openai_client = AsyncOpenAI(
+    # The MockTransport is the one that actually carries the request.
+    chat_client = ChatClient(
+        base_url="https://api.minimax.io/v1",
         api_key="sk-test",
-        http_client=async_http_client,
+        http_client=httpx.AsyncClient(transport=transport),
     )
     p = MiniMaxProvider(
         api_key="sk-test",
-        client=openai_client,
+        client=chat_client,
         retry=RetryPolicy(max_attempts=1),
         # Disable the upstream thinking-policy injection for this test
         # so the request shape remains stable regardless of where the
@@ -1523,16 +1519,14 @@ async def test_http_transport_429_is_translated_and_retried() -> None:
         )
 
     transport = httpx.MockTransport(handler)
-    async_http_client = httpx.AsyncClient(
-        transport=transport, base_url="https://api.minimax.io/v1"
-    )
-    openai_client = AsyncOpenAI(
+    chat_client = ChatClient(
+        base_url="https://api.minimax.io/v1",
         api_key="sk-test",
-        http_client=async_http_client,
+        http_client=httpx.AsyncClient(transport=transport),
     )
     p = MiniMaxProvider(
         api_key="sk-test",
-        client=openai_client,
+        client=chat_client,
         retry=RetryPolicy(max_attempts=2, backoff_base=0.0, backoff_jitter=0.0),
         thinking=None,
     )
@@ -1553,16 +1547,14 @@ async def test_http_transport_401_is_translated_to_auth_error() -> None:
         )
 
     transport = httpx.MockTransport(handler)
-    async_http_client = httpx.AsyncClient(
-        transport=transport, base_url="https://api.minimax.io/v1"
-    )
-    openai_client = AsyncOpenAI(
+    chat_client = ChatClient(
+        base_url="https://api.minimax.io/v1",
         api_key="sk-test",
-        http_client=async_http_client,
+        http_client=httpx.AsyncClient(transport=transport),
     )
     p = MiniMaxProvider(
         api_key="sk-test",
-        client=openai_client,
+        client=chat_client,
         retry=RetryPolicy(max_attempts=5, backoff_base=0.0),
         thinking=None,
     )
