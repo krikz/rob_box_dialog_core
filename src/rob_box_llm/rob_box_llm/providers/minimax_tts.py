@@ -44,6 +44,7 @@ from rob_box_llm.errors import (
     TTSTimeoutError,
 )
 from rob_box_llm.http_keepalive import DEFAULT_KEEPALIVE_EXPIRY_S
+from rob_box_llm.minimax_limits import is_plan_rate_limit
 from rob_box_llm.tts import (
     TTSAudio,
     TTSChunk,
@@ -278,6 +279,25 @@ def _map_exception(
     return TTSError(
         _redact_sensitive_text(str(exc), secrets=secrets), provider=provider
     )
+
+
+def _api_error(raw_message: str, message: str, *, provider: str) -> TTSError:
+    """The kind of a refusal MiniMax sent with HTTP 200 (``base_resp.status_code != 0``).
+
+    There is no documented taxonomy to rely on, so the words of the original text pick a category: redaction may
+    replace short test credentials inside words such as ``key`` and must not alter it. The plan's rate limit goes
+    first: its text names the "Token Plan", and the key is fine.
+    """
+    lowered = raw_message.lower()
+    if is_plan_rate_limit(message):
+        return TTSRateLimitError(message, provider=provider)
+    if "auth" in lowered or "key" in lowered or "token" in lowered:
+        return TTSAuthError(message, provider=provider)
+    if "quota" in lowered or "rate" in lowered or "limit" in lowered:
+        return TTSRateLimitError(message, provider=provider)
+    if "invalid" in lowered or "param" in lowered or "voice" in lowered:
+        return TTSBadRequestError(message, provider=provider)
+    return TTSError(message, provider=provider)
 
 
 def _build_payload(
@@ -806,18 +826,7 @@ class MiniMaxTTSProvider(BaseTTSProvider):
                 secrets=(self._api_key, self._group_id),
             )
             message = f"minimax API error {status_code}: {status_msg}"
-            # Heuristic mapping — we don't have a documented taxonomy beyond
-            # status_code so we use the original status text to pick a category;
-            # redaction may replace short test credentials inside words such as
-            # ``key`` and must not alter exception classification.
-            msg_lower = raw_status_msg.lower()
-            if "auth" in msg_lower or "key" in msg_lower or "token" in msg_lower:
-                raise TTSAuthError(message, provider=self.name)
-            if "quota" in msg_lower or "rate" in msg_lower or "limit" in msg_lower:
-                raise TTSRateLimitError(message, provider=self.name)
-            if "invalid" in msg_lower or "param" in msg_lower or "voice" in msg_lower:
-                raise TTSBadRequestError(message, provider=self.name)
-            raise TTSError(message, provider=self.name)
+            raise _api_error(raw_status_msg, message, provider=self.name)
 
         # `resp.json()` is typed `Any` by httpx; the documented MiniMax
         # envelope is always a JSON object so narrowing here is safe.
@@ -1149,19 +1158,10 @@ class MiniMaxTTSProvider(BaseTTSProvider):
                             secrets=(self._api_key, self._group_id),
                         )
                         message = f"minimax stream error {base_resp.get('status_code')}: {status_msg}"
-                        msg_lower = raw_status_msg.lower()
-                        if "auth" in msg_lower or "key" in msg_lower or "token" in msg_lower:
-                            api_error: TTSError = TTSAuthError(message, provider=self.name)
-                        elif "quota" in msg_lower or "rate" in msg_lower or "limit" in msg_lower:
-                            api_error = TTSRateLimitError(message, provider=self.name)
-                        elif "invalid" in msg_lower or "param" in msg_lower or "voice" in msg_lower:
-                            api_error = TTSBadRequestError(message, provider=self.name)
-                        else:
-                            api_error = TTSError(message, provider=self.name)
                         if yielded_audio:
                             yield TTSChunk(finish_reason="error")
                             return
-                        raise api_error
+                        raise _api_error(raw_status_msg, message, provider=self.name)
                     payload_data = evt.get("data") or {}
                     # #3930: ``status=2`` is the closing event; if it still carries audio it is the
                     # aggregate of everything already yielded (``exclude_aggregated_audio`` ignored).

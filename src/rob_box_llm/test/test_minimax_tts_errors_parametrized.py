@@ -525,6 +525,8 @@ _API_ERROR_MATRIX: list[tuple[int, str, type[Exception]]] = [
     (1002, "invalid voice id", TTSBadRequestError),
     (1003, "rate limit exceeded", TTSRateLimitError),
     (1004, "unknown error", TTSError),
+    (2056, "Token Plan usage limit reached", TTSAuthError),  # план по словам отличает хост (rob_box_project#5800)
+    (2062, "Token Plan rate limit reached: Upgrade your Token Plan", TTSRateLimitError),
 ]
 
 
@@ -547,6 +549,8 @@ class TestApiLevelErrorEnvelope:
             "1002-bad-request",
             "1003-rate-limit",
             "1004-generic",
+            "2056-plan",
+            "2062-plan-rate-limit",
         ],
     )
     async def test_base_resp_error_envelope_maps_with_no_leak(

@@ -88,6 +88,7 @@ from rob_box_llm.errors import (
     SilentProviderError,
     TimeoutError,
 )
+from rob_box_llm.minimax_limits import is_plan_rate_limit
 from rob_box_llm.providers.minimax import (
     DEFAULT_THINKING_POLICY,
     MINIMAX_MAX_IMAGE_BYTES,
@@ -186,7 +187,7 @@ DEFAULT_CONNECT_TIMEOUT_S: float = 5.0
 
 #: Подстроки ответа MiniMax «кончилась квота/баланс» (длинное окно, НЕ секундный burst): ``2056`` - Token Plan
 #: usage limit, ``1008`` - insufficient balance. Единственное место, где эти коды известны (ADR-0150 §8): наружу
-#: уходит класс ``QuotaExhaustedError``.
+#: уходит класс ``QuotaExhaustedError``. Лимит частоты той же подписки (2062) - не квота: :mod:`rob_box_llm.minimax_limits`.
 MINIMAX_QUOTA_HINTS: tuple[str, ...] = ("2056", "1008", "token plan")
 
 
@@ -194,7 +195,7 @@ def _classify_quota(exc: BaseException) -> BaseException:
     """429 MiniMax с кодом квоты -> ``QuotaExhaustedError`` (остальное - как есть)."""
     if isinstance(exc, RateLimitError) and not isinstance(exc, QuotaExhaustedError):
         text = str(exc).lower()
-        if any(hint in text for hint in MINIMAX_QUOTA_HINTS):
+        if not is_plan_rate_limit(text) and any(hint in text for hint in MINIMAX_QUOTA_HINTS):
             return QuotaExhaustedError(str(exc), provider=getattr(exc, "provider", None) or "minimax")
     return exc
 

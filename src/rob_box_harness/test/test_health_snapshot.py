@@ -61,5 +61,6 @@ def test_minimax_adapter_turns_vendor_codes_into_quota_class():
     for text in ("base_resp 2056", "code 1008", "your current token plan"):
         out = _classify_quota(RateLimitError(text, provider="minimax"))
         assert isinstance(out, QuotaExhaustedError) and is_quota_exhausted(out)
-    burst = RateLimitError("429: rate-limited", provider="minimax")
-    assert _classify_quota(burst) is burst and not is_quota_exhausted(burst)
+    for text in ("429: rate-limited", "429: Token Plan rate limit reached: Upgrade your Token Plan or switch … (2062)"):
+        burst = RateLimitError(text, provider="minimax")  # спрашивали слишком часто, подписка цела
+        assert _classify_quota(burst) is burst and not is_quota_exhausted(burst)
