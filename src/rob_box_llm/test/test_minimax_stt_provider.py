@@ -159,6 +159,15 @@ def test_quota_in_body_not_http_status():
         _provider(_Client(200, payload)).transcribe(SILENCE)
 
 
+@pytest.mark.parametrize("status,payload", [
+    (200, {"base_resp": {"status_code": 2062, "status_msg": "Token Plan rate limit reached"}}),
+    (429, {"error": {"message": "Token Plan rate limit reached: Upgrade your Token Plan… (2062)"}}),
+])
+def test_asked_too_often_is_not_an_empty_plan(status, payload):
+    with pytest.raises(MiniMaxSTTRateLimitError):
+        _provider(_Client(status, payload)).transcribe(SILENCE)
+
+
 def test_error_hierarchy():
     assert issubclass(MiniMaxSTTAuthError, MiniMaxSTTError)
     assert issubclass(MiniMaxSTTRateLimitError, MiniMaxSTTError)
@@ -171,6 +180,7 @@ def test_looks_like_quota_problem():
     assert looks_like_quota_problem("token plan not support model (2061)")
     assert looks_like_quota_problem("insufficient balance")
     assert not looks_like_quota_problem("invalid audio format")
+    assert not looks_like_quota_problem("Token Plan rate limit reached: Upgrade your Token Plan")
     assert not looks_like_quota_problem("")
 
 

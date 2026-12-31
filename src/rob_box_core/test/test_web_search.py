@@ -115,7 +115,8 @@ def test_minimax_answers_and_nobody_else_is_asked(search, caplog):
 
 @pytest.mark.parametrize("reply,why", [
     ((200, refused(1004, "login fail")), "1004 (ключ отвергнут)"), ((200, refused(1008)), "1008 (на балансе пусто)"),
-    ((200, refused(2056)), "2056 (лимит подписки)"), ((200, refused(7)), "minimax не дал ответа: 7"),
+    ((200, refused(2056)), "2056 (лимит подписки)"), ((200, refused(2062)), "2062 (лимит запросов)"),
+    ((200, refused(7)), "minimax не дал ответа: 7"),
     ((200, {**PLAN, "organic": []}), "выдача пуста"), ((200, {"base_resp": None}), "в ответе нет organic[]"),
     ((200, []), "ответ не разобрать"), ((502, b"<html>"), "HTTP 502"), (TimeoutError("timed out"), "TimeoutError"),
 ])

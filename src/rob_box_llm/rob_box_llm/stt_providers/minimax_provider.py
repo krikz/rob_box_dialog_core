@@ -76,6 +76,7 @@ from typing import Any, Mapping, Optional
 import httpx
 
 from rob_box_llm.http_keepalive import DEFAULT_KEEPALIVE_EXPIRY_S
+from rob_box_llm.minimax_limits import is_plan_rate_limit
 
 # STTAuthError / STTQuotaError из rob_box_voice.stt_fallback НЕ переносятся: цепочки select_recognition
 # в pip-ядре нет, её держит робот в rob_box_voice (ADR-0167 §2.1). См. recognise() ниже.
@@ -633,9 +634,9 @@ def looks_like_quota_problem(text: Optional[str]) -> bool:
     """True when a MiniMax message is about the plan / quota / balance.
 
     See :data:`QUOTA_HINTS` for why this cannot be decided from the HTTP
-    status alone.
+    status alone. Too many requests at once is not it (:mod:`rob_box_llm.minimax_limits`).
     """
-    if not text:
+    if not text or is_plan_rate_limit(text):
         return False
     lowered = text.lower()
     return any(hint in lowered for hint in QUOTA_HINTS)
@@ -687,6 +688,8 @@ def _raise_for_http_status(resp: httpx.Response) -> None:
     stays under the ADR-0021 cyclomatic-complexity budget (CC<=15).
     """
     body_error = _body_error_message(resp)
+    if is_plan_rate_limit(body_error):
+        raise MiniMaxSTTRateLimitError(f"minimax STT: {body_error}")
     if body_error is not None and looks_like_quota_problem(body_error):
         # Не ретраим и помечаем мёртвым надолго: план не изменится за 30с.
         raise MiniMaxSTTQuotaError(f"minimax STT: {body_error}")

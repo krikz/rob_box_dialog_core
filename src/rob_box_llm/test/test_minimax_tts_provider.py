@@ -481,6 +481,18 @@ class TestStream:
                 raise AssertionError("provider yielded before initial error")
 
     @pytest.mark.asyncio
+    async def test_stream_asked_too_often_is_not_a_bad_key(self):
+        """The text of 2062 names the "Token Plan", and the word "token" used to make it a refused key."""
+        body = f"data:{json.dumps(_error_response(2062, 'Token Plan rate limit reached'))}\n\n"
+        p = MiniMaxTTSProvider(
+            api_key="k", group_id="g", client=_mock_client(lambda req: httpx.Response(200, text=body))
+        )
+
+        with pytest.raises(TTSRateLimitError):
+            async for _ in p.stream("hi"):
+                raise AssertionError("provider yielded before initial error")
+
+    @pytest.mark.asyncio
     async def test_ogg_stream_reports_actual_mp3_fallback_format(self):
         """The stream path must expose the server's MP3 fallback too."""
         payload = _ok_response(b"fake-mp3", sample_rate=24_000)

@@ -703,6 +703,25 @@ async def test_complete_does_not_retry_quota_exhaustion(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
+async def test_complete_asks_again_after_the_rate_limit_of_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    """2062 - слишком частые запросы, а не пустая подписка: через полсекунды спросить ещё раз."""
+    sleeps = _patch_sleep(monkeypatch)
+    p, client = _make_minimax(retry=RetryPolicy(max_attempts=3, backoff_base=0.1, backoff_jitter=0.0))
+
+    async def once_too_often(**kwargs: Any) -> Any:
+        client.chat.completions.calls.append(kwargs)
+        if len(client.chat.completions.calls) > 1:
+            return _streamed(_ok_response("ok"))
+        words = "Token Plan rate limit reached: Upgrade your Token Plan or switch to pay-as-you-go API usage. (2062)"
+        raise _FakeStatusError(status=429, body={"error": {"message": words}})
+
+    client.chat.completions.create = once_too_often  # type: ignore[assignment]
+
+    assert (await p.complete([LLMMessage(role="user", content="hi")])).content == "ok"
+    assert sleeps == [0.1]
+
+
+@pytest.mark.asyncio
 async def test_complete_falls_back_after_three_consecutive_429s(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
