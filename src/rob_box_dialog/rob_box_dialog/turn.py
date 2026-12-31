@@ -101,6 +101,7 @@ from rob_box_dialog import foreign_name
 from rob_box_dialog import forget_ask
 from rob_box_dialog import goal_words
 from rob_box_dialog import identity_ask
+from rob_box_dialog import in_detail
 from rob_box_dialog import knowledge as kn
 from rob_box_dialog import memory
 from rob_box_dialog import pickup_parties
@@ -5773,6 +5774,7 @@ class TurnEngine:
         words = f"{user_text(turn, self._voices())}{places_note(self, turn)}{route_note(self, turn)}{confirm_note(self, turn)}"
         words += later_manner.note(self._ports, turn_speaker(snap, turn), turn.phrase_faces, turn.source)
         words += ded_moroz.note(turn.text, history, snap.agent)
+        words += in_detail.note(turn.text, history, snap.agent, turn.source, turn.wake_words)
         messages.append({"role": "user", "content": f"{context}\n\n{words}"})
         return messages
 
