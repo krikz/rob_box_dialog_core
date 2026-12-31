@@ -135,10 +135,15 @@ class MeetWatch:
             self._left_told = now
             self.tell(Seen(LEFT, here=alone))
 
+    def alone(self) -> float:
+        """Сколько секунд рядом никого не видно и не слышно; камера молчит - 0: тогда робот этого не знает."""
+        now = self._clock()
+        return round(now - self._anyone, 1) if now - self._empty <= EYES_S else 0.0
+
     def _alone(self, now: float) -> float:
-        """Сколько секунд рядом никого. Кто-то есть, камера молчит или об этом только что сказано - 0."""
-        quiet = now - self._anyone
-        return round(quiet, 1) if quiet >= LEFT_S and now - self._empty <= EYES_S and now - self._left_told >= LEFT_TELL_S else 0.0
+        """Сколько секунд рядом никого - пора сказать. Кто-то есть, камера молчит или об этом только что сказано - 0."""
+        quiet = self.alone()
+        return quiet if quiet >= LEFT_S and now - self._left_told >= LEFT_TELL_S else 0.0
 
     def _note(self, key: str, frames: int, enough: int, name: str = "", nickname: str = "") -> None:
         """Кадр или фраза: человек всё ещё здесь - или пришёл, если кадров хватает."""
