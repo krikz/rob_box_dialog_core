@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created": "2026-12-31",
-  "base_sha": "b29df806284aa4273f8a4fb16515a1d43ceeb7e9",
+  "base_sha": "12cb49f3069a4f95906bee643831ceb3019ea6d3",
   "limits": {
     "method": 15,
     "init": 20
@@ -18,8 +18,7 @@
       "_OpenAICompatibleProvider.stream": 21
     },
     "src/rob_box_llm/rob_box_llm/providers/minimax_tts.py": {
-      "MiniMaxTTSProvider._post": 16,
-      "MiniMaxTTSProvider.stream": 37,
+      "MiniMaxTTSProvider.stream": 28,
       "_build_payload": 21
     }
   },
@@ -54,14 +53,8 @@
     },
     {
       "path": "src/rob_box_llm/rob_box_llm/providers/minimax_tts.py",
-      "method": "MiniMaxTTSProvider._post",
-      "cc": 16,
-      "since": "scope extension 2026-09-29 (architecture audit, G run 36577898577); legacy grandfather"
-    },
-    {
-      "path": "src/rob_box_llm/rob_box_llm/providers/minimax_tts.py",
       "method": "MiniMaxTTSProvider.stream",
-      "cc": 37,
+      "cc": 28,
       "since": "scope extension 2026-09-29 (architecture audit, G run 36577898577); legacy grandfather"
     },
     {
