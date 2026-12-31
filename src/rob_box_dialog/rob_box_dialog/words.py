@@ -10,7 +10,7 @@ import functools
 import itertools
 import re
 from dataclasses import dataclass, replace
-from typing import Any, Dict, FrozenSet, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, FrozenSet, Iterator, Mapping, Optional, Sequence, Set, Tuple
 
 from rob_box_dialog import knowledge as _kn
 from rob_box_dialog.knowledge import (
@@ -21,7 +21,15 @@ from rob_box_dialog.knowledge import (
     CHAT_ROBOT_ACT_VERBS,
     CHAT_ROBOT_ASK_FORMS,
     CHAT_TOPIC_MARKERS,
+    CLAIM_ASIDE_LEADS,
+    CLAIM_GOES_ON,
     CLAIM_HEAD_LEADS,
+    CLAIM_INTRANSITIVE,
+    CLAIM_NOT_A_SUBJECT,
+    CLAIM_OTHER_WORDS,
+    CLAIM_PRAISE_WORDS,
+    CLAIM_PREPOSITIONS,
+    CLAIM_SELF_WORDS,
     DONE_CLAIMS,
     GOING_CLAIMS,
     GOING_PROMISE_AFTER,
@@ -468,15 +476,91 @@ def search_promises(text: str) -> Tuple[str, ...]:
                  if any(_promises(tokens, promise) for tokens in sentences))
 
 
+def _claim_parts(text: str) -> Iterator[Tuple[Tuple["re.Match[str]", ...], bool, bool]]:
+    """Части предложений речи (:data:`_CLAIM_PART`): слова с местами в ``text``, первая ли это часть, вопрос ли она («Как
+    доехал?», но не «удалил точку» в «Готово, удалил точку — что дальше?»)."""
+    for sentence in _CLAIM_SENTENCE.finditer(text):
+        said, start = sentence.group(), sentence.start()
+        borders = [border.span() for border in _CLAIM_PART.finditer(said)] + [(len(said), len(said))]
+        at = 0
+        for left, right in borders:
+            asks = left == len(said) and said.rstrip().endswith("?")
+            yield tuple(_TOKEN.finditer(text, start + at, start + left)), at == 0, asks
+            at = right
+
+
+def _may_be_subject(word: str) -> bool:
+    """Сойдёт ли слово за подлежащее глагола прошедшего времени единственного числа: именительный падеж кончается согласной,
+    «й», «ь», «а» или «я». Наречия и другие глаголы («нарядил», «искать») - нет; сомнение - тоже нет, глагол остаётся за роботом."""
+    return not (word[-1:] in "оеуюыиэ0123456789" or word in CLAIM_NOT_A_SUBJECT or word in CLAIM_PREPOSITIONS
+                or _VERB_ENDING.search(word))
+
+
+def _names_someone(said: Sequence[str]) -> bool:
+    """Есть ли среди слов перед глаголом существительное-подлежащее: «папа поехал», «темп точно ускорился», «дед мороз сел и
+    поехал» (слово вплотную перед «и» - прошлый глагол). С предлога начинается место: «до кухни доехал»."""
+    for index, word in enumerate(said):
+        if word in CLAIM_PREPOSITIONS:
+            return False
+        if _may_be_subject(word) and said[index + 1:index + 2] != ("и",):
+            return True
+    return False
+
+
+def _whose(words: Sequence[str]) -> Optional[bool]:
+    """О ком последнее местоимение: ``True`` - о ком-то другом («ты», «кто-то»), ``False`` - о роботе, ``None`` - нет его."""
+    named = next((word for word in reversed(words) if word in CLAIM_SELF_WORDS or word in CLAIM_OTHER_WORDS), "")
+    return named in CLAIM_OTHER_WORDS if named else None
+
+
+def _praises(said: Sequence[str], before: Sequence[str]) -> bool:
+    """«Рад, что доехал», «спасибо что записал»: похвала, за ней «что» - глагол о собеседнике."""
+    around = (*before[-1:], *said) if said[:1] == ("что",) else said
+    return any(word == "что" and around[index] in CLAIM_PRAISE_WORDS for index, word in enumerate(around[1:]))
+
+
+def _of_another(words: Sequence[str], at: int, before: Sequence[str]) -> bool:
+    """О ком-то ли другом глагол прошедшего времени ``words[at]``; ``before`` - слова прошлой части предложения."""
+    said, after = words[:at], words[at + 1:at + 2]
+    whose = _whose((*after, *said))
+    if whose is not None:
+        return whose
+    if _praises(said, before) or said[-1:] == ("как",):
+        return True
+    if words[at] in CLAIM_INTRANSITIVE and (_names_someone(said) or any(map(_may_be_subject, after))):
+        return True
+    goes_on = bool(said and before) and said[0] in CLAIM_GOES_ON and before[0] not in CLAIM_ASIDE_LEADS
+    return goes_on and bool(_whose(before))
+
+
+def _without_others(text: str, table: Mapping) -> str:
+    """Речь, из которой убраны глаголы прошедшего времени не о роботе: «темп точно ускорился», «рад, что ты доехал», «приехал
+    Дед Мороз», «как доехал?». О таком он не лжёт. Глагол, чьё подлежащее не названо, остаётся: «Приехал.», «Файл удалил.»."""
+    verbs = {verb for claim in table.values() for verb in (*claim.alone, *claim.with_near) if _VERB_ENDING.search(verb)}
+    if verbs.isdisjoint(name_tokens(text)):
+        return text
+    kept, before = list(text), ()
+    for part, first, asks in _claim_parts(text):
+        words = tuple(word.group().lower().replace("ё", "е").strip("-") for word in part)
+        before = () if first else before
+        for at, word in enumerate(words):
+            if word in verbs and (asks or _of_another(words, at, before)):
+                start, end = part[at].span()
+                kept[start:end] = " " * (end - start)
+        before = words or before
+    return "".join(kept)
+
+
 def _claim_kinds(text: str, table: Mapping) -> Tuple[str, ...]:
     """Виды таблицы, чьи слова нашлись в ``text``: та же сверка, что у :func:`done_claims`.
 
     Слово с ``unless_before`` за одно-два слова до глагола убирается до сверки. ``remember_fact``
     дополнительно снимает вопрос, голый глагол, объект чужого вида и счёт (:func:`_fact_excluded`). У обещания
     (``MusicPromise.promise``) вопросы и предложения не читаются (:func:`_without_offers`).
-    «Что я запомнил» (:data:`_RECALLS`) - о том, что в памяти, а не о записи сейчас: этих слов сверка не видит.
+    «Что я запомнил» (:data:`_RECALLS`) - о том, что в памяти, а не о записи сейчас: этих слов сверка не видит. Не видит и
+    глаголов прошедшего времени о ком-то другом (:func:`_without_others`).
     """
-    text = _RECALLS.sub(" ", text or "")
+    text = _without_others(_RECALLS.sub(" ", text or ""), table)
     said, firm = name_tokens(text), name_tokens(_without_offers(text))
     found = []
     for kind, claim in table.items():
@@ -1028,6 +1112,8 @@ _CLARIFIES = re.compile(r"\bуточн(?:ю|им)\b[^.!?…:]{0,30}?(?::|\bчт�
 _RECALLS = re.compile(r"(?<!\bтак )\bчто (?:я )?(?:запомнил|записал|сохранил)а?(?= *(?:[^\w\s]|$))", re.IGNORECASE)
 #: Граница частей предложения для головы утверждения: запятая, точка с запятой, двоеточие, тире.
 _CLAIM_PART = re.compile(r"[,;:—–]|\s-\s")
+#: Окончание глагола прошедшего времени («удалил», «поехала», «ускорился») или неопределённой формы («искать», «кататься»).
+_VERB_ENDING = re.compile(r"(?:[аеиоуыя]л(?:а|и|ся|ась|ись)?|(?:ть|ти|чь)(?:ся)?|лся|лась)$")
 
 
 def only_about(text: str, stems: Sequence[str]) -> bool:
