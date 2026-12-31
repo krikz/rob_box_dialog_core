@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
+from rob_box_dialog import later_hear
 from rob_box_dialog.later_meet import Meeting, asks_at, asks_more, clause_end, cut, is_coming, is_seen
 from rob_box_dialog.waypoint_names import same_word, tokens
 
@@ -44,8 +45,8 @@ _WITH, _WHERE = frozenset("с со о об обо про по".split()), frozens
 _ASKS = frozenset("как где кто кого кому какой какая какое какие чей".split())
 _WHOSE = frozenset("он она оно они его ее их меня мне мой моя мое нас наш".split())
 _EMPTY = frozenset("не ни вот уже".split())
-#: Слышно, а не слово: «когда услышишь музыку, танцуй».
-_SOUNDS = ("музык", "песн", "стук", "звон", "шум", "сирен", "голос", "лай", "крик", "смех", "шаг", "плач", "храп", "будильник", "телефон")
+#: Слышно, а не слово: «когда услышишь музыку, танцуй». Лай, стук и плач робот и правда ждёт (``later_hear``).
+_SOUNDS = ("музык", "песн", "звон", "шум", "голос", "смех", "шаг")
 #: Слова, без которых фраза та же: «ну вот, я ушёл» - «я ушла».
 _FILLERS = frozenset("ну а и же ка вот так ладно пожалуйста давай я мы".split())
 #: Этим отвечают и останавливают: условным словом не бывает.
@@ -224,14 +225,19 @@ def _after(words: Sequence[str], at: int, most: int) -> int:
 def _literal(verb: str, between: Sequence[str], words: Sequence[str], told: bool) -> bool:
     """Само ли это слово, а не о чём речь; ``between`` - что стоит перед ним: «слово», «что». Слова нет - «когда я скажу, включи музыку»; а
     «я говорю включи музыку, а ты спишь» - жалоба."""
-    if not words:
-        return told or not verb.startswith("говор")
+    if not words:  # «когда кто-то кричит» - о крике, а не о слове
+        return not verb.startswith("крич") and (told or not verb.startswith("говор"))
     if any(map(_VAGUE.fullmatch, words)) or set(words) <= _EMPTY or words[0] in _WHERE:
         return False
-    if verb.startswith("говор") and words[0] in _WITH or verb.startswith(("слыш", "услыш")) and words[0].startswith(_SOUNDS) and not between:
+    if verb.startswith("говор") and words[0] in _WITH or verb.startswith(("слыш", "услыш")) and _audible(verb, between, words):
         return False
     retells = "что" in between and not _WHOSE.isdisjoint(words) or words[0] in _ASKS and words[1:2] and words[1] in _WHOSE
     return not retells
+
+
+def _audible(verb: str, between: Sequence[str], words: Sequence[str]) -> bool:
+    """Услышать просят звук, а не слово: «услышишь лай», «услышишь, что плачет малыш» - но «услышишь слово „стук“»."""
+    return not between and words[0].startswith(_SOUNDS) or _NOUNS.isdisjoint(between) and bool(later_hear.keys([verb, *words]))
 
 
 def _bare(said: str, heard: str) -> Optional[_Clause]:

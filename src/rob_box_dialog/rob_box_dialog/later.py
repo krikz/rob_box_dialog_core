@@ -29,7 +29,7 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Seq
 
 from rob_box_core.stt_hypotheses import NO_HYPOTHESES
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_events, later_manner, later_meet, later_spoken, later_wait, later_words, phrases
+from rob_box_dialog import later_events, later_hear, later_manner, later_meet, later_spoken, later_wait, later_words, phrases
 from rob_box_dialog.address import SOURCE_TELEGRAM, VOICE, Addressed
 from rob_box_dialog.command import ToolCall
 from rob_box_dialog.later_ask import CANCEL, EVERY_MIN_S, LIST, MOVE, Order, hour_on, meant, order_of
@@ -201,14 +201,14 @@ def before_trip(actions: Sequence[ToolCall]) -> Tuple[ToolCall, ...]:
 class Later:
     """Что запланировано. ``path`` пуст - без файла; ``zone`` - пояс робота, ``steady`` - часы без скачков; ``tell`` - кому
     отдать список (``later_deed.listed``), как только он сменился, и сразу при запуске; ``charging`` - на проводе ли робот, ``playing`` -
-    играет ли музыка, ``people`` - кого он знает в лицо (``None`` - не известно)."""
+    играет ли музыка, ``people`` - кого он знает в лицо (``None`` - не известно), ``hears`` - различает ли он звуки (``later_hear``)."""
 
     def __init__(self, path: str = "", clock: Callable[[], float] = time.time, zone: Optional[tzinfo] = None,
                  log: Log = lambda line: None, steady: Callable[[], float] = time.monotonic,
                  tell: Callable[[str], None] = lambda deeds: None, charging: Callable[[], Optional[bool]] = lambda: None,
                  people: Callable[[], Optional[Sequence[str]]] = lambda: None,
-                 playing: Callable[[], Optional[bool]] = lambda: None) -> None:
-        self._log, self._charging, self._people = log, charging, people
+                 playing: Callable[[], Optional[bool]] = lambda: None, hears: Callable[[], bool] = lambda: False) -> None:
+        self._log, self._charging, self._people, self._hears = log, charging, people, hears
         self._own = later_events.OwnState(charging, playing, steady)
         self._time = LocalClock(clock, zone, steady)
         self._lock = threading.RLock()  # тул и часы - в разных потоках узла
@@ -229,6 +229,8 @@ class Later:
         order = self._unnamed.named(order, name, str(args.get("do")), self._time.second())
         if order is None:
             return _refusal(refused)
+        if _of_sound(order) and not self._hears():
+            return _refusal("later_deaf")
         who = who or name
         with self._lock:
             if order.do == LIST:
@@ -471,6 +473,11 @@ def _introduced(heard: str) -> str:
     """Как просящий назвал себя: ответ на «Как тебя зовут?» (он без имени робота) - и сама просьба, если в ней есть «это я, Саша»."""
     reply = classify_reply(heard, wake_words=())
     return reply.name if reply is not None and reply.kind == NAME else ""
+
+
+def _of_sound(order: Order) -> bool:
+    """Ждать просят звука: лая, стука, плача."""
+    return order.meet is not None and later_hear.is_sound(order.meet.who)
 
 
 def _needs_asker(order: Order, who: str) -> str:

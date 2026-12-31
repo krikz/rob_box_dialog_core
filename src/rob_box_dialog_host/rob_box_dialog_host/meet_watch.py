@@ -7,7 +7,8 @@
 
 Одному кадру не верим: чужое лицо на миг похоже на знакомое, вешалка - на человека. Нужны :data:`FACE_FRAMES` кадра с лицом или
 :data:`BODY_FRAMES` с человеком подряд; маркеру Встречи и узнанному голосу верим сразу. Так же - кошка, собака и мяч: «когда увидишь
-кошку, пришли фото» (``rob_box_dialog.later_events``).
+кошку, пришли фото» (``rob_box_dialog.later_events``). Звуку - «когда залает собака, скажи» (``later_hear``) - тоже верим сразу: ухо уже
+проверило его само. Стук короткий, а робот в эту секунду мог говорить: о звуке он скажет ещё :data:`HEARD_S` секунд.
 
 «Когда все уйдут» - десять минут никого не видно и не слышно (``later_events.LEFT_S``), а камера при этом жива: шлёт кадры, в которых людей
 нет. Чистый модуль: события и часы даёт хост.
@@ -21,6 +22,7 @@ from dataclasses import dataclass
 from typing import Callable, Dict, Sequence, Tuple
 
 from rob_box_dialog.later_events import LEFT, LEFT_S, THINGS, is_event
+from rob_box_dialog.later_hear import SOUNDS, is_sound
 from rob_box_dialog.later_meet import ANYONE
 from rob_box_dialog.later_wait import Seen
 from rob_box_dialog.words import name_key
@@ -31,8 +33,8 @@ TOPIC = "/dialog/met"
 FACE_FRAMES, BODY_FRAMES, FRAME_GAP_S = 2, 3, 3.0
 #: Не видно и не слышно дольше - ушёл, следующий раз будет новой встречей, с.
 GONE_S = 30.0
-#: Столько после последнего кадра или фразы человек ещё рядом, с.
-HERE_S = 8.0
+#: Столько после последнего кадра или фразы человек ещё рядом, с; столько же после звука о нём ещё стоит сказать.
+HERE_S, HEARD_S = 8.0, 60.0
 #: Как часто повторять, пока он здесь: владелец мог перезапускаться, а робот - освободиться, с.
 TELL_S = 4.0
 #: Кто-то пришёл, а кто - видно не сразу: столько ждём, не узнаем ли, с.
@@ -55,6 +57,11 @@ class _Visit:
     name: str = ""
     aliases: Tuple[str, ...] = ()
     told: float = -math.inf
+
+
+def _lasts(key: str) -> float:
+    """Сколько секунд после последнего раза это ещё «здесь»."""
+    return HEARD_S if is_sound(key) else HERE_S
 
 
 class MeetWatch:
@@ -89,6 +96,12 @@ class MeetWatch:
             self._note(f"{ANYONE}{seen}", 1, BODY_FRAMES, f"{ANYONE}{seen}")
             self.tick()
 
+    def sound(self, heard: str) -> None:
+        """Звук, который узнало ухо: «bark». Незнакомое имя - не звук из списка."""
+        if heard in SOUNDS:
+            self._note(f"{ANYONE}{heard}", 1, 1, f"{ANYONE}{heard}")
+            self.tick()
+
     def voice(self, name: str) -> None:
         """Узнан по голосу; ``name`` пусто - голос не узнан."""
         if name:
@@ -108,7 +121,7 @@ class MeetWatch:
         if not self._waiting():
             return
         now = self._clock()
-        here = {key: visit for key, visit in self._visits.items() if now - visit.last <= HERE_S}
+        here = {key: visit for key, visit in self._visits.items() if now - visit.last <= _lasts(key)}
         known = any(key != _SOMEBODY and not is_event(key) for key in here)
         if known or now - here.get(_SOMEBODY, _Visit(now, now, 0.0)).since < WHO_S:
             here.pop(_SOMEBODY, None)  # кто это, уже знаем - или вот-вот узнаем
@@ -147,4 +160,5 @@ class MeetWatch:
         self._anyone = self._anyone if is_event(key) else now
 
 
-__all__ = ["BODY_FRAMES", "BODY_SURE", "EYES_S", "FACE_FRAMES", "GONE_S", "HERE_S", "LEFT_TELL_S", "MeetWatch", "TELL_S", "TOPIC", "WHO_S"]
+__all__ = ["BODY_FRAMES", "BODY_SURE", "EYES_S", "FACE_FRAMES", "GONE_S", "HEARD_S", "HERE_S", "LEFT_TELL_S", "MeetWatch", "TELL_S", "TOPIC",
+           "WHO_S"]

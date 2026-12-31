@@ -1,6 +1,6 @@
 """Чего ждёт дело на потом, кроме часа и человека (``later``, ADR-0182): «когда увидишь кошку, пришли фото», «когда отключу провод,
 поезжай в столовую», «когда закончится песня, расскажи анекдот», «когда освободишься, спой», «когда все уйдут, выключи музыку», «когда я скажу
-вечеринка, включи музыку» (``later_spoken``).
+вечеринка, включи музыку» (``later_spoken``), «когда залает собака, скажи» (``later_hear``).
 
 Кошку, собаку и мяч узнаёт детектор камеры - о них, как и о людях, говорит диалог (``rob_box_dialog_host.meet_watch``). Он же говорит,
 что все ушли: столько никого не видно и не слышно (:data:`LEFT_S`). Кто именно ушёл, не понять - отвернулся человек или вышел, - поэтому
@@ -18,7 +18,7 @@ import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_meet, later_spoken, phrases
+from rob_box_dialog import later_hear, later_meet, later_spoken, phrases
 from rob_box_dialog.later_meet import ANYONE, Meeting
 from rob_box_dialog.waypoint_names import same_word
 from rob_box_dialog.when import names_moment
@@ -96,8 +96,8 @@ def is_thing(key: str) -> bool:
 
 
 def of_dialogue(key: str) -> bool:
-    """Замечает диалог: человека, кошку и что все ушли. Остальное видит сам список."""
-    return not is_event(key) or is_thing(key) or key == LEFT
+    """Замечает диалог: человека, кошку, лай и что все ушли. Остальное видит сам список."""
+    return not is_event(key) or is_thing(key) or later_hear.is_sound(key) or key == LEFT
 
 
 def awaited(said: str, heard: str = "", told: bool = False, promise: str = "") -> Optional[Meeting]:
@@ -117,7 +117,7 @@ def awaited(said: str, heard: str = "", told: bool = False, promise: str = "") -
     again, words = later_meet.each_time(f"{said} {heard} {promise}"), clause.words
     if _plain(words[0]) == "как" and _plain(words[1]) != "только":  # «как увидишь кота» - «когда увижу кота»
         words = ["когда", *words[1:]]
-    condition = later_meet.turned(words, again, _TURNED)
+    condition = later_meet.turned(words, again, {**_TURNED, **later_hear.TURNED})
     if clause.key in (PLUGGED, UNPLUGGED):  # «когда поставишь меня на зарядку» - модель и так сказала за робота
         condition = re.sub(r"(?<!\w)тебя(?!\w)", "меня", condition)
     return Meeting(clause.key, condition, again=again)
@@ -149,24 +149,30 @@ def without(text: str) -> str:
 
 
 def _after_sight(text: str) -> str:
-    """«Увижу собаку - полаю», «увижу твою сумку и скажу» - что после: условие тут без «когда»; его нет - пусто."""
+    """«Увижу собаку - полаю», «увижу твою сумку и скажу», «услышу стук - позову» - что после: условие тут без «когда»; его нет - пусто."""
     words = list(re.finditer(r"[\w-]+", text or ""))[:4]
-    if not words or _plain(words[0][0]) not in ("увижу", "замечу", "встречу"):
+    plain_first = _plain(words[0][0]) if words else ""
+    if plain_first not in ("увижу", "замечу", "встречу", "услышу"):
         return ""
-    seen = next((word for word in words[1:] if _things(word[0])), None)
-    return re.sub(r"^(?:[\s,:—–-]+|(?:и|то|сразу)(?!\w))+", "", text[seen.end():]) if seen else ""
+    seen = next((word for word in words[1:] if _things(word[0]) or later_hear.names(word[0])), None)
+    rest = text[seen.end():] if seen else ""
+    if plain_first == "услышу":  # «услышу, что плачет малыш, - напишу»: кто плачет, стоит и после самого звука
+        rest = re.split(r"[,—–]", rest, maxsplit=1)[-1]
+    return re.sub(r"^(?:[\s,:—–-]+|(?:и|то|сразу)(?!\w))+", "", rest)
 
 
 def only_tells(text: str, said: str) -> bool:
     """Просят лишь сообщить о событии ``said``: «скажи», «сообщить, что кошка пришла»."""
     known = [word for word in said.split() if len(word) > 2]
-    return all(word in _AROUND or later_meet.about_coming(word) or _things(word) or any(same_word(word, _plain(one)) for one in known)
-               for word in re.findall(r"[\w-]+", _plain(text)))
+    audible = bool(later_hear.keys([_plain(word) for word in said.split()]))  # «сказать, что стучат» - но не «мяу» на кошку
+    return all(word in _AROUND or later_meet.about_coming(word) or _things(word) or audible and later_hear.names(word)
+               or any(same_word(word, _plain(one)) for one in known) for word in re.findall(r"[\w-]+", _plain(text)))
 
 
 def several(said: str) -> bool:
-    """Ждать просят сразу нескольких: «когда увидишь кошку или собаку»."""
-    return len({thing for word in said.split() for thing in _things(word)}) > 1
+    """Ждать просят сразу нескольких: «когда увидишь кошку или собаку», «когда постучат или позвонят в дверь»."""
+    sounds = later_hear.keys([_plain(word) for word in said.split()])
+    return len(sounds) > 1 or not sounds and len({thing for word in said.split() for thing in _things(word)}) > 1
 
 
 def of_now(speech: str) -> str:
@@ -276,6 +282,8 @@ def _clause(text: str, told: bool = False) -> Optional[_Clause]:
         if not _leads(words, start):
             continue
         end = later_meet.clause_end(words, start + 1)
+        more = later_hear.further(words, start, end)
+        end = later_meet.clause_end(words, more) if more else end
         inside = [word for word in words[start:end] if word[:1].isalnum()]
         key = _key(inside)
         if key or _of_charge(inside):
@@ -313,7 +321,13 @@ def _key(words: Sequence[str]) -> str:
         return ""
     if _has(plain, _WIRE):
         return _wire(plain)
-    return _over(plain) or _seen(words, plain) or (LEFT if _gone(words, plain) else "")
+    return _noticed(words, plain) or (LEFT if _gone(words, plain) else "")
+
+
+def _noticed(words: Sequence[str], plain: Sequence[str]) -> str:
+    """Что услышит, что закончится, что увидит: «залает собака» (``later_hear``), «закончится песня», «увидишь мяч»."""
+    heard = next((f"{ANYONE}{sound}" for sound in later_hear.keys(plain)), "")
+    return heard or _over(plain) or _seen(words, plain)
 
 
 def _gone(words: Sequence[str], plain: Sequence[str]) -> bool:
