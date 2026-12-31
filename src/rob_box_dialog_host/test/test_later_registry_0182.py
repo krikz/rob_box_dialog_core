@@ -23,7 +23,7 @@ class Pair:
     def __init__(self, path=""):
         self.now = EVENING.timestamp()
         self.registry = LaterRegistry(MOSCOW, lambda: self.now)
-        self.book = Later(str(path), lambda: self.now, MOSCOW, steady=lambda: self.now, tell=self.registry.feed)
+        self.book = Later(str(path), lambda: self.now, MOSCOW, steady=lambda: self.now, tell=self.registry.feed, hears=lambda: True)
 
     def titles(self, chat=""):
         return [deed.title for deed in self.registry.planned(chat)]
@@ -60,7 +60,7 @@ def test_the_registry_knows_that_somebody_is_waited_for():
     assert not pair.registry.waiting() and "уже сделано" in pair.titles()[-1]
 
 
-@pytest.mark.parametrize("when, waits", [("когда увидишь кошку", True), ("когда все уйдут", True), ("когда отключу провод", False), ("когда закончится песня", False)])
+@pytest.mark.parametrize("when, waits", [("когда постучат", True), ("когда увидишь кошку", True), ("когда все уйдут", True), ("когда отключу провод", False), ("когда закончится песня", False)])
 def test_the_camera_is_asked_about_the_cat_and_not_about_the_plug(when, waits):
     pair = Pair()
     pair.book.call({"do": "act", "when": when, "what": "полай", "promise": "полаю"})

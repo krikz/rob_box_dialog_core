@@ -3,7 +3,7 @@
 import pytest
 
 from rob_box_dialog.later_events import LEFT, LEFT_S
-from rob_box_dialog_host.meet_watch import BODY_FRAMES, EYES_S, GONE_S, HERE_S, LEFT_TELL_S, TELL_S, WHO_S, MeetWatch
+from rob_box_dialog_host.meet_watch import BODY_FRAMES, EYES_S, GONE_S, HEARD_S, HERE_S, LEFT_TELL_S, TELL_S, WHO_S, MeetWatch
 
 
 class Eyes:
@@ -200,3 +200,36 @@ def test_the_cat_alone_is_nobody():
         eyes.watch.thing("cat", 0.9)
         eyes.watch.nobody()
     assert LEFT in eyes.names()
+
+
+def test_a_sound_is_believed_at_once_and_waits_for_the_busy_robot():
+    """Стук короткий, а робот в эту секунду говорил: скажет, когда договорит, - но не через пять минут."""
+    ears = Eyes(ready=False)
+    ears.now += 300
+    ears.watch.sound("knock")
+    assert ears.told == []
+    ears.ready, ears.now = True, ears.now + HEARD_S - 1
+    ears.watch.tick()
+    assert [(seen.name, seen.away, seen.here) for seen in ears.told] == [("*knock", 300.0, HEARD_S - 1)]
+    late = Eyes(ready=False)
+    late.watch.sound("knock")
+    late.ready, late.now = True, late.now + HEARD_S + 1
+    late.watch.tick()
+    assert late.told == []
+
+
+def test_a_sound_is_nobody():
+    """Собака за дверью - не человек рядом: «когда все уйдут» её лай не сбивает, и «кто-нибудь пришёл» - не о ней."""
+    ears = Eyes()
+    ears.watch.sound("bark")
+    ears.now += LEFT_S
+    ears.watch.sound("bark")
+    ears.watch.nobody()
+    ears.watch.tick()
+    assert set(ears.names()) == {"*bark", LEFT}
+
+
+def test_an_unknown_sound_is_not_told():
+    ears = Eyes()
+    ears.watch.sound("thunder")
+    assert ears.told == []

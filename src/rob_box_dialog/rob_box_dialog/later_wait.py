@@ -11,7 +11,7 @@ import json
 from datetime import datetime
 from typing import Any, List, NamedTuple, Optional, Sequence, Tuple
 
-from rob_box_dialog import later_manner
+from rob_box_dialog import later_hear, later_manner
 from rob_box_dialog.later_deed import ACT, REMIND, Deed
 from rob_box_dialog.later_events import FREE, LEFT, LEFT_S, UNPLUGGED, OwnState, is_event, is_thing
 from rob_box_dialog.later_meet import ANYONE, TELLS, Meeting, is_him
@@ -67,7 +67,7 @@ def waiting(deed: Deed, met: Meeting, since: Optional[float], now: float) -> Dee
 
 
 def _gap(met: Meeting, who: str, asker: str) -> int:
-    if is_event(who) and not is_thing(who):
+    if is_event(who) and not is_thing(who) and not (met.again and later_hear.is_sound(who)):  # собака лает с перерывами: каждый раз - не чаще
         return 0 if who == FREE or is_spoken(who) else CHANGE_S
     if who == ANYONE:
         return NOBODY_S
