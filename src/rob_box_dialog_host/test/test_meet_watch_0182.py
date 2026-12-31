@@ -233,3 +233,17 @@ def test_an_unknown_sound_is_not_told():
     ears = Eyes()
     ears.watch.sound("thunder")
     assert ears.told == []
+
+
+def test_how_long_nobody_is_near():
+    """Знает об этом и тот, кто ничего не ждёт: «разбилось стекло, а рядом никого»."""
+    eyes = Eyes(waiting=False)
+    eyes.now += 100
+    assert eyes.watch.alone() == 0.0, "камера ещё не сказала ни слова"
+    eyes.watch.nobody()
+    assert eyes.watch.alone() == 100.0
+    eyes.watch.heard()
+    eyes.now += 7
+    assert eyes.watch.alone() == 7.0
+    eyes.now += EYES_S
+    assert eyes.watch.alone() == 0.0, "камера замолчала"
