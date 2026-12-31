@@ -19,7 +19,7 @@ from rob_box_llm.chat_api import APITimeoutError
 from rob_box_harness.health import HealthAwareFallbackLLM, HealthCache
 from rob_box_harness.providers.catalog import build_provider
 from rob_box_harness.providers.deepseek import HarnessDeepSeekProvider
-from rob_box_harness.providers.first_chunk import FIRST_CHUNK_TIMEOUT_S, FirstChunkTimeoutError
+from rob_box_harness.providers.first_chunk import FIRST_CHUNK_TIMEOUT_S, FirstChunkTimeoutError, ask_again
 from rob_box_harness.providers.minimax import DEFAULT_FIRST_CHUNK_TIMEOUT_S
 from rob_box_harness.providers.minimax import FirstChunkTimeoutError as MiniMaxFirstChunkTimeoutError
 from rob_box_harness.providers.reasoning import REASONING_COMPLETE_TIMEOUT_S, TURN_REASONING
@@ -134,6 +134,51 @@ def test_an_answer_in_time_is_untouched():
     assert client.chat.completions.calls == 1
 
 
+def test_a_long_answer_is_not_cut():
+    """31.12.2026: сторож ждал весь ответ, а сказка на 766 токенов идёт 8,9 с из его десяти. Теперь он ждёт слова."""
+    provider, client = _deepseek()
+
+    async def tale(**_kwargs: Any) -> AsyncIterator[_Response]:
+        async def pieces() -> AsyncIterator[_Response]:
+            for word in ("Жили", "-были", " дед", " да", " баба."):
+                await asyncio.sleep(GUARD_S / 2)
+                yield _Response([_Choice(delta=_Message(word))])
+            yield _Response([_Choice(delta=_Message(), finish_reason="stop")])
+        return pieces()
+
+    client.chat.completions.create = tale
+    response, took = _timed(provider.complete(_said()))
+    assert isinstance(response, LLMResponse) and response.content == "Жили-были дед да баба."
+    assert took > 2 * GUARD_S
+
+
+def test_the_silent_one_is_asked_once_more():
+    """Робот 29.12.2026 трижды за вечер ждал молчащего все десять секунд. Второй такой же вопрос отвечает раньше."""
+    client = _Client("hang", "Здесь!")
+    provider = HarnessDeepSeekProvider(api_key="sk-test", client=client, first_chunk_timeout_s=lambda: 5.0,
+                                       ask_again=lambda: asyncio.sleep(GUARD_S))
+    response, took = _timed(provider.complete(_said()))
+    assert isinstance(response, LLMResponse) and response.content == "Здесь!"
+    assert client.chat.completions.calls == 2 and took < 2.0
+
+
+def test_a_reasoning_turn_is_not_asked_twice():
+    """Думать дважды - вдвое дороже, а молчать, пока думает, модель вправе."""
+    client = _Client("hang")
+    provider = HarnessDeepSeekProvider(api_key="sk-test", client=client, first_chunk_timeout_s=GUARD_S,
+                                       ask_again=lambda: asyncio.sleep(0))
+
+    async def turn() -> Any:
+        token = TURN_REASONING.set(True)
+        try:
+            return await asyncio.wait_for(provider.complete(_said()), 3 * GUARD_S)
+        finally:
+            TURN_REASONING.reset(token)
+
+    error, _took = _timed(turn())
+    assert isinstance(error, asyncio.TimeoutError) and client.chat.completions.calls == 1
+
+
 def test_a_transient_failure_is_still_retried_visibly():
     """Обрыв соединения — прежний свой повтор (его видно в журнале); повторов SDK у агентских цепочек нет."""
     dropped = APITimeoutError(request=httpx.Request("POST", "https://api.deepseek.com/chat/completions"))
@@ -198,3 +243,4 @@ def test_the_robot_chain_builds_deepseek_with_the_guard_and_no_sdk_retries(monke
     assert isinstance(provider, HarnessDeepSeekProvider)
     assert provider._first_chunk_timeout_s == FIRST_CHUNK_TIMEOUT_S
     assert provider._inner._client.max_retries == 0, "скрытые повторы SDK: 28.12 два «Retrying request» за 42 с"
+    assert provider._ask_again is ask_again and build_provider("minimax")._ask_again is ask_again

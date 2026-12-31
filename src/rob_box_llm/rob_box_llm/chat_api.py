@@ -93,6 +93,16 @@ def _read(raw: Union[str, bytes]) -> Any:
     return json.loads(raw, object_hook=Reply)
 
 
+def _answer(response: httpx.Response) -> Reply:
+    try:
+        reply = _read(response.content)
+    except ValueError:
+        reply = None
+    if not isinstance(reply, Reply):
+        raise APIError(f"the answer is not a JSON object: {response.text[:200]!r}", response.request, body=response.text)
+    return reply
+
+
 def _status_error(response: httpx.Response) -> APIStatusError:
     said = response.text.strip()
     try:
@@ -124,8 +134,19 @@ def _pause(attempt: int, response: Optional[httpx.Response]) -> float:
     return min(RETRY_S * 2 ** min(attempt, 10), RETRY_MOST_S) * (1 - 0.25 * random.random())
 
 
+def _in_one_piece(answer: Reply) -> Reply:
+    """The whole answer as a piece of a stream: ``message`` becomes ``delta``, the calls get their numbers."""
+    choices = []
+    for choice in answer.choices or ():
+        delta = Reply(choice.message or {})
+        delta["tool_calls"] = [Reply(call, index=index) for index, call in enumerate(delta.tool_calls or ())]
+        choices.append(Reply(choice, delta=delta))
+    return Reply(answer, choices=choices)
+
+
 class Stream:
-    """A streamed answer: ``async for chunk in stream``. Left half-way it must be closed - ``close``, ``aclose``."""
+    """A streamed answer: ``async for chunk in stream``. Left half-way it must be closed - ``close``, ``aclose``. A server
+    that does not stream sends the answer whole - it comes as the only chunk; so does an error envelope."""
 
     def __init__(self, response: httpx.Response) -> None:
         self.response = response
@@ -146,6 +167,10 @@ class Stream:
     async def _read(self) -> AsyncIterator[Reply]:
         request, raw = self.response.request, self.response.aiter_bytes()
         try:
+            if "json" in self.response.headers.get("content-type", ""):
+                await self.response.aread()
+                yield _in_one_piece(_answer(self.response))
+                return
             async for data in _events(raw):
                 if data.startswith(b"[DONE]"):
                     await _drained(raw)
@@ -221,7 +246,7 @@ class ChatClient:
             try:
                 response = await self._client.send(request, stream=stream)
                 if response.is_success:
-                    return Stream(response) if stream else self._answer(response)
+                    return Stream(response) if stream else _answer(response)
                 await response.aread()
                 error: APIError = _status_error(response)
             except httpx.TimeoutException as exc:
@@ -234,16 +259,6 @@ class ChatClient:
             attempt += 1
             _log.info("Retrying request to /chat/completions in %.2f seconds: %s", pause, error)
             await asyncio.sleep(pause)
-
-    @staticmethod
-    def _answer(response: httpx.Response) -> Reply:
-        try:
-            reply = _read(response.content)
-        except ValueError:
-            reply = None
-        if not isinstance(reply, Reply):
-            raise APIError(f"the answer is not a JSON object: {response.text[:200]!r}", response.request, body=response.text)
-        return reply
 
     def is_closed(self) -> bool:
         return self._client.is_closed

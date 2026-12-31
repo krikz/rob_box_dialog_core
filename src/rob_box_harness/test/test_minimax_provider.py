@@ -146,6 +146,12 @@ def _stream_chunk(
     )
 
 
+async def _streamed(whole: _ResponseObj) -> AsyncIterator[_ResponseObj]:
+    """The same answer as a stream of one piece: ``complete()`` reads the answer as it comes too (0.7.389)."""
+    pieces = [_ChoiceObj(delta=choice.message, finish_reason=choice.finish_reason) for choice in whole.choices]
+    yield _ResponseObj(pieces, whole.usage, whole.base_resp)
+
+
 class _FakeCompletions:
     def __init__(self) -> None:
         self.next_response: _ResponseObj | None = None
@@ -158,10 +164,10 @@ class _FakeCompletions:
         if self.next_exception is not None:
             exc, self.next_exception = self.next_exception, None
             raise exc
-        if kwargs.get("stream"):
-            return self._stream_iter()
-        resp, self.next_response = self.next_response, None
-        return resp
+        if self.next_response is not None:
+            whole, self.next_response = self.next_response, None
+            return _streamed(whole)
+        return self._stream_iter()
 
     async def _stream_iter(self) -> AsyncIterator[_ResponseObj]:
         for c in self.next_stream:
@@ -441,7 +447,7 @@ async def test_complete_passes_model_and_messages() -> None:
     )
     kwargs = client.chat.completions.calls[0]
     assert kwargs["model"] == DEFAULT_MODEL
-    assert kwargs["stream"] is False
+    assert kwargs["stream"] is True and kwargs["stream_options"] == {"include_usage": True}
     assert kwargs["messages"][0]["role"] == "system"
     assert kwargs["messages"][1]["role"] == "user"
     # Default thinking policy is injected via settings.extra → extra_body.
@@ -605,7 +611,7 @@ async def test_complete_retries_on_rate_limit_error(monkeypatch: pytest.MonkeyPa
             raise _FakeStatusError(
                 status=429, body={"error": {"message": "rate-limited"}}
             )
-        return _ok_response("after two retries")
+        return _streamed(_ok_response("after two retries"))
 
     client.chat.completions.create = drive_create  # type: ignore[assignment]
 
@@ -745,7 +751,7 @@ async def test_complete_does_not_fall_back_before_three_consecutive_429s(
             raise _FakeStatusError(
                 status=429, body={"error": {"message": "rate-limited"}}
             )
-        return _ok_response("after two retries")
+        return _streamed(_ok_response("after two retries"))
 
     client.chat.completions.create = drive_create  # type: ignore[assignment]
 
@@ -774,7 +780,7 @@ async def test_complete_resets_429_counter_on_success(
             raise _FakeStatusError(
                 status=429, body={"error": {"message": "rate-limited"}}
             )
-        return _ok_response("ok")
+        return _streamed(_ok_response("ok"))
 
     client.chat.completions.create = two_429_then_success  # type: ignore[assignment]
 
@@ -862,7 +868,7 @@ async def test_complete_retries_on_timeout(monkeypatch: pytest.MonkeyPatch) -> N
         attempts["n"] += 1
         if attempts["n"] == 1:
             raise APITimeoutError(request=MagicMock())
-        return _ok_response("after timeout")
+        return _streamed(_ok_response("after timeout"))
 
     client.chat.completions.create = drive  # type: ignore[assignment]
 
@@ -886,7 +892,7 @@ async def test_complete_retries_on_connection_error(monkeypatch: pytest.MonkeyPa
         attempts["n"] += 1
         if attempts["n"] == 1:
             raise APIConnectionError(request=MagicMock())
-        return _ok_response("after reconnect")
+        return _streamed(_ok_response("after reconnect"))
 
     client.chat.completions.create = drive  # type: ignore[assignment]
 
@@ -929,7 +935,7 @@ async def test_chat_propagates_retry_semantics(monkeypatch: pytest.MonkeyPatch) 
         attempts["n"] += 1
         if attempts["n"] == 1:
             raise APITimeoutError(request=MagicMock())
-        return _ok_response("after timeout")
+        return _streamed(_ok_response("after timeout"))
 
     client.chat.completions.create = drive  # type: ignore[assignment]
 
@@ -1488,7 +1494,7 @@ async def test_complete_over_mocked_http_transport() -> None:
     assert captured["method"] == "POST"
     assert captured["url"].endswith("/chat/completions")
     assert captured["body"]["model"] == DEFAULT_MODEL
-    assert captured["body"]["stream"] is False
+    assert captured["body"]["stream"] is True
     assert captured["body"]["messages"][0]["role"] == "user"
     assert captured["body"]["messages"][0]["content"] == "hi"
     # No leaked API key in the URL.

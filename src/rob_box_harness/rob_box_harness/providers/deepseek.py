@@ -37,13 +37,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import Any, AsyncIterator, Iterable, Mapping
+from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 
 from rob_box_llm.chat_api import ChatClient
 
 from rob_box_harness.errors import ConfigError
 # Сторож молчания — тот же, что у MiniMax (#2718, #2939; DeepSeek с 0.7.369).
-from rob_box_harness.providers.first_chunk import FirstChunkTimeoutError, await_with_deadline
+from rob_box_harness.providers.first_chunk import FirstChunkTimeoutError, Seconds, await_with_deadline, seconds
 from rob_box_harness.providers.reasoning import REASONING_COMPLETE_TIMEOUT_S, is_reasoning_call
 # Ретрай-политика — одна на харнес (providers/retry.py). Раньше здесь
 # лежала своя копия класса, дословно совпадавшая с копией в minimax.py,
@@ -56,6 +56,7 @@ from rob_box_llm.errors import (
     ContentFilterError,
     ProviderError,
     RateLimitError,
+    SilentProviderError,
     TimeoutError,
 )
 from rob_box_llm.providers.deepseek import HOME, NO_THINKING_BODY
@@ -146,11 +147,15 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
         Optional pre-built ``ChatClient`` client. Useful for tests
         that need to inject a mock transport.
     first_chunk_timeout_s:
-        Сторож молчания (#2718): ``complete()`` ждёт весь ответ, стрим — первый чанк, не дольше этого; дальше
-        :class:`FirstChunkTimeoutError` без своих повторов — health-цепочка зовёт следующий провайдер. Ход с
-        рассуждением ждёт ``complete()`` не меньше ``REASONING_COMPLETE_TIMEOUT_S``. ``None`` — не сторожит (по
+        Сторож молчания (#2718): ни слова дольше этого — :class:`FirstChunkTimeoutError` без своих повторов, и
+        health-цепочка зовёт следующий провайдер. С ним ``complete()`` читает ответ по мере поступления (0.7.389,
+        ``rob_box_llm.pieces``): длинный не обрывается. Ход с рассуждением ждёт слова не меньше
+        ``REASONING_COMPLETE_TIMEOUT_S``. Можно функцией — у кого срок бывает разным. ``None`` — не сторожит (по
         умолчанию; агентские цепочки включают его в ``catalog.build_provider``). Робот 28.12.2026: без сторожа один
         вызов DeepSeek шёл 42 с, человек ждал молча.
+    ask_again:
+        Возвращается, когда молчащего пора спросить ещё раз: ответит тот запрос, что заговорит раньше. Только вместе со
+        сторожем и не в ходе с рассуждением. ``None`` — не переспрашивать.
     sdk_max_retries:
         Скрытые повторы ``ChatClient``: ``None`` — по умолчанию SDK (два), агентские цепочки передают 0 — повторы
         только свои, видимые в журнале (#2939).
@@ -167,7 +172,8 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
         timeout: float = 30.0,
         retry: RetryPolicy | None = None,
         client: ChatClient | None = None,
-        first_chunk_timeout_s: float | None = None,
+        first_chunk_timeout_s: Seconds | None = None,
+        ask_again: Callable[[], Awaitable[Any]] | None = None,
         sdk_max_retries: int | None = None,
     ) -> None:
         resolved_key = api_key or os.environ.get(DEEPSEEK_API_KEY_ENV)
@@ -187,7 +193,8 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
             max_retries=sdk_max_retries,
         )
         self._retry: RetryPolicy = retry or RetryPolicy()
-        self._first_chunk_timeout_s: float | None = first_chunk_timeout_s
+        self._first_chunk_timeout_s: Seconds | None = first_chunk_timeout_s
+        self._ask_again = ask_again
         self._closed: bool = False
 
     # ---- capability introspection ----------------------------------------
@@ -210,17 +217,18 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
         tools: Iterable[Mapping[str, Any]] = (),
         settings: LLMSettings | None = None,
     ) -> LLMResponse:
-        """Run a non-streaming completion with retries; молчит дольше сторожа — :class:`FirstChunkTimeoutError`."""
+        """Whole answer with retries; молчит дольше сторожа — :class:`FirstChunkTimeoutError`."""
         messages = tuple(messages)
         return await self._call_with_retry(
             self._inner.complete, messages, tools=tools, settings=settings,
             deadline_s=self._complete_deadline_s(messages),
+            again=None if is_reasoning_call(messages) else self._ask_again,
         )
 
     def _complete_deadline_s(self, messages: tuple[LLMMessage, ...]) -> float | None:
-        """Срок ``complete()``: сторож молчания, ход с рассуждением — не меньше ``REASONING_COMPLETE_TIMEOUT_S``
-        (как у MiniMax: у ``complete()`` сторож ждёт ВЕСЬ ответ)."""
-        base = self._first_chunk_timeout_s
+        """Сколько ``complete()`` терпит молчание; ход с рассуждением — не меньше ``REASONING_COMPLETE_TIMEOUT_S`` (как
+        у MiniMax)."""
+        base = seconds(self._first_chunk_timeout_s)
         if base is None or not is_reasoning_call(messages):
             return base
         return max(base, REASONING_COMPLETE_TIMEOUT_S)
@@ -233,17 +241,18 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
         try:
             return await await_with_deadline(awaitable, deadline_s)
         except asyncio.TimeoutError as exc:
-            _log.warning(
-                "%s: %s: нет ответа за %.1f с — считаем провайдера молчащим, дальше fallback-цепочка",
-                self.name, op, deadline_s,
-            )
-            _log.info(
-                f"[llm_fallback_metric] provider={self.name} reason=first_chunk_timeout op={op} "
-                f"timeout_s={deadline_s:.0f} action=fallback"
-            )
-            raise FirstChunkTimeoutError(
-                f"{self.name}: {op} first-byte timeout after {deadline_s:.1f}s", provider=self.name,
-            ) from exc
+            raise self._silent(op, deadline_s) from exc
+
+    def _silent(self, op: str, deadline_s: float) -> FirstChunkTimeoutError:
+        """Провайдер молчит — отметить в журнале."""
+        _log.warning(
+            "%s: %s: ни слова за %.1f с — считаем провайдера молчащим, дальше fallback-цепочка", self.name, op, deadline_s,
+        )
+        _log.info(
+            f"[llm_fallback_metric] provider={self.name} reason=first_chunk_timeout op={op} "
+            f"timeout_s={deadline_s:.0f} action=fallback"
+        )
+        return FirstChunkTimeoutError(f"{self.name}: {op} first-byte timeout after {deadline_s:.1f}s", provider=self.name)
 
     async def stream(
         self,
@@ -263,7 +272,7 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
                 )
                 try:
                     first_chunk = await self._within(
-                        inner_stream.__anext__(), self._first_chunk_timeout_s, op="stream.peek",
+                        inner_stream.__anext__(), seconds(self._first_chunk_timeout_s), op="stream.peek",
                     )
                 except BaseException:
                     # До очереди дело не дошло: её finally стрим не закроет (#1280, #2939).
@@ -367,17 +376,17 @@ class HarnessDeepSeekProvider(LLMProvider):  # type: ignore[misc]
         tools: Iterable[Mapping[str, Any]],
         settings: LLMSettings | None,
         deadline_s: float | None = None,
+        again: Callable[[], Awaitable[Any]] | None = None,
     ) -> LLMResponse:
+        guard = {} if deadline_s is None else {"silence_s": deadline_s, "again": again}
         attempts = 0
         last_exc: BaseException | None = None
         while attempts < self._retry.max_attempts:
             attempts += 1
             try:
-                return await self._within(
-                    method(messages, tools=tools, settings=settings), deadline_s, op="complete",
-                )
-            except FirstChunkTimeoutError:
-                raise  # молчащий провайдер за следующие секунды не оживёт — сразу в fallback (#2939)
+                return await method(messages, tools=tools, settings=settings, **guard)
+            except SilentProviderError as exc:  # за следующие секунды не оживёт — сразу в fallback (#2939)
+                raise self._silent("complete", deadline_s) from exc
             except (RateLimitError, TimeoutError) as exc:
                 last_exc = exc
                 if attempts >= self._retry.max_attempts:
@@ -411,7 +420,8 @@ def build_deepseek_provider(
     timeout: float = 30.0,
     retry: RetryPolicy | None = None,
     client: ChatClient | None = None,
-    first_chunk_timeout_s: float | None = None,
+    first_chunk_timeout_s: Seconds | None = None,
+    ask_again: Callable[[], Awaitable[Any]] | None = None,
     sdk_max_retries: int | None = None,
 ) -> HarnessDeepSeekProvider:
     """Build a :class:`HarnessDeepSeekProvider` from explicit kwargs.
@@ -428,6 +438,7 @@ def build_deepseek_provider(
         retry=retry,
         client=client,
         first_chunk_timeout_s=first_chunk_timeout_s,
+        ask_again=ask_again,
         sdk_max_retries=sdk_max_retries,
     )
 

@@ -42,6 +42,10 @@ class TimeoutError(ProviderError):  # noqa: A001 — intentional shadowing
     """Network or read timeout. Safe to retry with the same prompt."""
 
 
+class SilentProviderError(TimeoutError):
+    """The server took the request and says nothing (:mod:`rob_box_llm.pieces`). Ask another provider, not this one."""
+
+
 class ContentFilterError(ProviderError):
     """Provider-side refusal (safety filter / output validation)."""
 
@@ -110,6 +114,7 @@ __all__ = [
     "ProviderError",
     "RateLimitError",
     "TimeoutError",
+    "SilentProviderError",
     "ContentFilterError",
     "AuthError",
     "CapabilityUnavailableError",

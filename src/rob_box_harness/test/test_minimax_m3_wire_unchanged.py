@@ -16,6 +16,9 @@
 по явному списку проверенных моделей, а не по подстроке ``"minimax-m3"`` — так что
 ``MiniMax-M3-chat`` и будущие ``MiniMax-M3.*`` без пробы картинки его больше не
 получают (в репозитории таких имён нет ни в одном конфиге).
+
+Второе намеренное отличие - с 0.7.389: ``complete()`` просит ответ потоком (``stream``, ``stream_options``) и складывает его сам
+(``rob_box_llm.pieces``). Остальные поля - прежние.
 """
 
 from __future__ import annotations
@@ -161,7 +164,10 @@ GOLDEN: dict[str, Any] = json.loads(
    }
   ],
   "model": "MiniMax-M3",
-  "stream": false
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
  },
  "caller_thinking_none": {
   "max_tokens": 4096,
@@ -176,7 +182,10 @@ GOLDEN: dict[str, Any] = json.loads(
    }
   ],
   "model": "MiniMax-M3",
-  "stream": false
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
  },
  "capabilities_for": {
   "MiniMax-M2-vision": true,
@@ -222,7 +231,10 @@ GOLDEN: dict[str, Any] = json.loads(
    }
   ],
   "model": "MiniMax-M3",
-  "stream": false,
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  },
   "temperature": 0.7
  },
  "inner_default_model": "MiniMax-M3",
@@ -239,7 +251,10 @@ GOLDEN: dict[str, Any] = json.loads(
    }
   ],
   "model": "MiniMax-M3",
-  "stream": false,
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  },
   "temperature": 0.7
  },
  "reasoning_stream": {
@@ -279,7 +294,10 @@ GOLDEN: dict[str, Any] = json.loads(
    }
   ],
   "model": "MiniMax-M3",
-  "stream": false,
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  },
   "tool_choice": "required",
   "tools": [
    {
@@ -316,7 +334,10 @@ GOLDEN: dict[str, Any] = json.loads(
    }
   ],
   "model": "MiniMax-M3",
-  "stream": false,
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  },
   "temperature": 0.7
  },
  "voice_complete_default_settings": {
@@ -337,7 +358,10 @@ GOLDEN: dict[str, Any] = json.loads(
    }
   ],
   "model": "MiniMax-M3",
-  "stream": false
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
  },
  "voice_stream_with_tools": {
   "extra_body": {

@@ -54,15 +54,6 @@ COMPOSE_TOOL = {
 # ── двойник клиента SDK ─────────────────────────────────────────────────
 
 
-def _reply(content: str) -> Any:
-    message = SimpleNamespace(content=content, tool_calls=None)
-    return SimpleNamespace(
-        choices=[SimpleNamespace(message=message, finish_reason="stop")],
-        usage=None,
-        base_resp={},
-    )
-
-
 def _event(
     content: str | None = None,
     *,
@@ -88,24 +79,14 @@ def _event(
 
 
 class _Completions:
-    def __init__(
-        self,
-        *,
-        reply: Any = None,
-        events: tuple[tuple[float, Any], ...] = (),
-        complete_delay_s: float = 0.0,
-    ) -> None:
-        self.reply = reply if reply is not None else _reply("ок")
+    def __init__(self, *, events: tuple[tuple[float, Any], ...] = ()) -> None:
         self.events = events
-        self.complete_delay_s = complete_delay_s
         self.calls: list[dict[str, Any]] = []
 
     async def create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
-        if kwargs.get("stream"):
-            return self._stream()
-        await asyncio.sleep(self.complete_delay_s)
-        return self.reply
+        assert kwargs["stream"], "ответ читают по мере поступления и в complete()"
+        return self._stream()
 
     async def _stream(self) -> AsyncIterator[Any]:
         for delay_s, event in self.events:
@@ -233,10 +214,14 @@ def test_request_trace_line_names_thinking_mode(
 # ── first-chunk-гуард #2718 ─────────────────────────────────────────────
 
 
+#: Модель думает молча и заговаривает через 0,3 с.
+SLOW_TO_SPEAK = ((0.3, _event("играю")), (0.0, _event(finish="stop")))
+
+
 def test_complete_with_reasoning_is_not_cut_by_first_chunk_guard(monkeypatch: pytest.MonkeyPatch) -> None:
-    """У ``complete()`` гуард ждёт весь ответ; ход с рассуждением получает свой дедлайн."""
+    """Ход с рассуждением ждёт первого слова дольше обычного: свой дедлайн."""
     monkeypatch.setattr(harness_minimax, "REASONING_COMPLETE_TIMEOUT_S", 2.0)
-    p = _provider(_Completions(reply=_reply("играю"), complete_delay_s=0.3), first_chunk_s=0.1)
+    p = _provider(_Completions(events=SLOW_TO_SPEAK), first_chunk_s=0.1)
 
     response = _run(lambda: p.complete(_user_turn()), reasoning=True)
 
@@ -246,7 +231,7 @@ def test_complete_with_reasoning_is_not_cut_by_first_chunk_guard(monkeypatch: py
 def test_complete_without_reasoning_keeps_the_short_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     """Контроль: обычный ход с тем же медленным ответом рубится как раньше."""
     monkeypatch.setattr(harness_minimax, "REASONING_COMPLETE_TIMEOUT_S", 2.0)
-    p = _provider(_Completions(reply=_reply("играю"), complete_delay_s=0.3), first_chunk_s=0.1)
+    p = _provider(_Completions(events=SLOW_TO_SPEAK), first_chunk_s=0.1)
 
     with pytest.raises(FirstChunkTimeoutError):
         _run(lambda: p.complete(_user_turn()), reasoning=False)

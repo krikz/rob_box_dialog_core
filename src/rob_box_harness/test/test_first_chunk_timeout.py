@@ -91,18 +91,11 @@ def _stream_chunk(content: str = "", finish_reason: str | None = None) -> _Respo
     )
 
 
-def _ok_response(content: str = "hi") -> _ResponseObj:
-    return _ResponseObj(
-        choices=[_ChoiceObj(message=_MessageObj(content=content), finish_reason="stop")],
-        usage=_UsageObj(),
-    )
-
-
 class _FakeCompletions:
     """Fake SDK client whose ``create`` we can hook per-test.
 
-    ``next_response`` — the response for the next ``complete()`` call.
-    ``next_stream`` — list of chunks to yield for the next ``stream()`` call.
+    ``next_stream`` — list of chunks to yield for the next call: ``complete()``
+        reads the answer as it comes too (0.7.389).
     ``next_exception`` — exception to raise on the next call.
     ``create_hook`` — async callable (kwargs) -> response; if set, takes
         precedence over the canned fields. Lets a test inject arbitrary
@@ -110,7 +103,6 @@ class _FakeCompletions:
     """
 
     def __init__(self) -> None:
-        self.next_response: _ResponseObj | None = None
         self.next_stream: list[_ResponseObj] = []
         self.next_exception: BaseException | None = None
         self.create_hook: Any = None
@@ -123,10 +115,7 @@ class _FakeCompletions:
         if self.next_exception is not None:
             exc, self.next_exception = self.next_exception, None
             raise exc
-        if kwargs.get("stream"):
-            return self._stream_iter()
-        resp, self.next_response = self.next_response, None
-        return resp
+        return self._stream_iter()
 
     async def _stream_iter(self) -> AsyncIterator[_ResponseObj]:
         for c in self.next_stream:
@@ -283,7 +272,7 @@ async def test_complete_succeeds_within_first_chunk_timeout() -> None:
     the wrapper does not introduce a 10 s minimum latency.
     """
     p, client = _make_minimax(first_chunk_timeout_s=5.0)
-    client.chat.completions.next_response = _ok_response("hi")
+    client.chat.completions.next_stream = [_stream_chunk("h"), _stream_chunk("i", finish_reason="stop")]
 
     resp = await p.complete([_msg("hi")])
     assert resp.content == "hi"
