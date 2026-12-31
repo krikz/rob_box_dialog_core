@@ -24,6 +24,7 @@ from typing import Any, AsyncIterator, Iterable, Mapping, Optional, Union
 
 import httpx
 
+from rob_box_llm import pieces
 from rob_box_llm.chat_api import APIConnectionError, APIStatusError, APITimeoutError, AuthenticationError, ChatClient
 from rob_box_llm.errors import (
     AuthError,
@@ -31,6 +32,7 @@ from rob_box_llm.errors import (
     ContentFilterError,
     ProviderError,
     RateLimitError,
+    SilentProviderError,
     TimeoutError,
 )
 from rob_box_llm.http_keepalive import lasting_client
@@ -308,6 +310,8 @@ class _OpenAICompatibleProvider(LLMProvider):
     )
     #: Поля ``extra_body`` каждого запроса адаптера (``LLMSettings.extra`` их не перекрывает).
     _ALWAYS_BODY: Mapping[str, Any] = MappingProxyType({})
+    #: Сколько модель вправе молчать посреди ответа, с: не меньше, чем ждут её первого слова.
+    _PAUSE_S: float = 0.0
 
     def __init__(
         self,
@@ -471,7 +475,11 @@ class _OpenAICompatibleProvider(LLMProvider):
         *,
         tools: Iterable[Mapping[str, Any]] = (),
         settings: LLMSettings | None = None,
+        silence_s: float | None = None,
+        again: Optional[pieces.Again] = None,
     ) -> LLMResponse:
+        """The whole answer. With ``silence_s`` it is read as the server writes it (:mod:`rob_box_llm.pieces`): not a word for
+        so long - :class:`SilentProviderError`; ``again`` comes back when it is time to ask once more."""
         # BLK-4: freeze iterables on entry. ``_require_capability_for_messages``
         # iterates ``messages`` (any() over image parts) and ``_build_kwargs``
         # iterates both again. A one-shot generator would be empty on the
@@ -479,16 +487,13 @@ class _OpenAICompatibleProvider(LLMProvider):
         # tuple() is O(n) memory and removes the whole class of bugs.
         messages = tuple(messages)
         tools = tuple(tools)
-        self._require_capability_for_messages(messages, settings, tools, stream=False)
-        kwargs = self._build_kwargs(messages, tools, settings, stream=False)
+        in_pieces = silence_s is not None
+        self._require_capability_for_messages(messages, settings, tools, stream=in_pieces)
+        kwargs = self._build_kwargs(messages, tools, settings, stream=in_pieces)
         _trace_llm_request(
             messages, tools, provider=self.name, stream=False, thinking=_thinking_label(kwargs)
         )
-        try:
-            resp = await self._client.chat.completions.create(**kwargs)
-        except Exception as exc:  # noqa: BLE001 — convert to our domain errors
-            raise _map_exception(exc, provider=self.name) from exc
-        self._post_process_response(resp)
+        resp = await _answer(self, kwargs, silence_s, again)
         if os.environ.get("ROBOT_LLM_VERBOSE", "1") == "1":
             import sys as _sys
             try:
@@ -637,6 +642,25 @@ class _OpenAICompatibleProvider(LLMProvider):
         # a second ``close()`` raises RuntimeError and masks the real exception.
         if not _is_closed(self._client):
             await self._client.close()
+
+
+async def _answer(provider: _OpenAICompatibleProvider, kwargs: Mapping[str, Any], silence_s: float | None,
+                  again: Optional[pieces.Again]) -> Any:
+    """Ответ сервера: целиком или, со сторожем, по мере поступления (:mod:`rob_box_llm.pieces`). Ошибки — наши."""
+    ask, check = provider._client.chat.completions.create, provider._post_process_response
+    try:
+        if silence_s is not None:
+            pause_s = max(silence_s, provider._PAUSE_S)
+            return await pieces.whole(lambda: ask(**kwargs), silence_s, pause_s, again, check, provider.name)
+        resp = await ask(**kwargs)
+        check(resp)
+        return resp
+    except pieces.Silence as exc:
+        raise SilentProviderError(f"{provider.name}: {exc}", provider=provider.name) from exc
+    except ProviderError:  # из check: уже наша
+        raise
+    except Exception as exc:  # noqa: BLE001 — convert to our domain errors
+        raise _map_exception(exc, provider=provider.name) from exc
 
 
 def _is_closed(client: Any) -> bool:

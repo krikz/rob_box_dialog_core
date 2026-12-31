@@ -60,20 +60,6 @@ def _reject_disabled(kwargs: dict[str, Any]) -> None:
         raise _Rejected()
 
 
-def _message(content: str, *, reasoning: str | None = None, tool: tuple[str, str] | None = None) -> Any:
-    calls = None
-    if tool is not None:
-        function = SimpleNamespace(name=tool[0], arguments=tool[1])
-        calls = [SimpleNamespace(id="call_1", function=function)]
-    return SimpleNamespace(content=content, tool_calls=calls, reasoning_content=reasoning)
-
-
-def _reply(message: Any, finish: str = "stop") -> Any:
-    return SimpleNamespace(
-        choices=[SimpleNamespace(message=message, finish_reason=finish)], usage=None, base_resp={}
-    )
-
-
 def _event(content: str | None = None, *, reasoning: str | None = None, tool: tuple[str, str] | None = None,
            finish: str | None = None) -> Any:
     calls = None
@@ -85,17 +71,15 @@ def _event(content: str | None = None, *, reasoning: str | None = None, tool: tu
 
 
 class _Completions:
-    def __init__(self, *, reply: Any = None, events: tuple[tuple[float, Any], ...] = ()) -> None:
-        self.reply = reply if reply is not None else _reply(_message("ок"))
+    def __init__(self, *, events: tuple[tuple[float, Any], ...] = ()) -> None:
         self.events = events
         self.calls: list[dict[str, Any]] = []
 
     async def create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
         _reject_disabled(kwargs)
-        if kwargs.get("stream"):
-            return self._stream()
-        return self.reply
+        assert kwargs["stream"], "ответ читают по мере поступления и в complete()"
+        return self._stream()
 
     async def _stream(self) -> AsyncIterator[Any]:
         for delay_s, event in self.events:
@@ -193,8 +177,9 @@ def test_reasoning_turn_keeps_the_model_default_depth_and_token_headroom(stream:
 
 
 def test_complete_ignores_reasoning_content_and_keeps_the_tool_call() -> None:
-    message = _message("", reasoning="Нужно сменить голос на Алёну.", tool=("set_voice", '{"voice": "alena"}'))
-    provider = _provider(_Completions(reply=_reply(message, finish="tool_calls")))
+    events = (_event(reasoning="Нужно сменить голос на Алёну."), _event(tool=("set_voice", '{"voice": "alena"}')),
+              _event(finish="tool_calls"))
+    provider = _provider(_Completions(events=tuple((0.0, event) for event in events)))
 
     response = _in_turn(lambda: provider.complete(_turn(), tools=[SET_VOICE_TOOL]), reasoning=False)
 
@@ -204,8 +189,8 @@ def test_complete_ignores_reasoning_content_and_keeps_the_tool_call() -> None:
 
 
 def test_complete_answer_text_does_not_carry_the_reasoning() -> None:
-    message = _message("Привет, Шифу!", reasoning="Поздороваюсь коротко.")
-    provider = _provider(_Completions(reply=_reply(message)))
+    events = (_event(reasoning="Поздороваюсь коротко."), _event("Привет, "), _event("Шифу!", finish="stop"))
+    provider = _provider(_Completions(events=tuple((0.0, event) for event in events)))
 
     response = _in_turn(lambda: provider.complete(_turn()), reasoning=False)
 
@@ -242,8 +227,8 @@ def test_stream_that_is_silent_even_in_reasoning_still_falls_back() -> None:
 
 def test_reasoning_only_answer_cut_by_max_tokens_is_an_empty_not_a_leak() -> None:
     """``finish_reason=length`` посреди рассуждения: content пуст — не подсовываем рассуждение как речь."""
-    message = _message("", reasoning="Длинное рассуждение без ответа")
-    provider = _provider(_Completions(reply=_reply(message, finish="length")))
+    events = ((0.0, _event(reasoning="Длинное рассуждение без ответа")), (0.0, _event(finish="length")))
+    provider = _provider(_Completions(events=events))
 
     response: LLMResponse = _in_turn(lambda: provider.complete(_turn()), reasoning=True)
 

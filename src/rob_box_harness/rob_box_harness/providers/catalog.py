@@ -33,6 +33,7 @@ from rob_box_harness.providers.deepseek import (
     NO_THINKING_BODY as DEEPSEEK_NO_THINKING_BODY,
     build_deepseek_provider,
 )
+from rob_box_harness.providers.first_chunk import ask_again
 from rob_box_harness.providers.minimax import (
     DEFAULT_BASE_URL as MINIMAX_DEFAULT_BASE_URL,
     DEFAULT_FIRST_CHUNK_TIMEOUT_S as MINIMAX_FIRST_CHUNK_TIMEOUT_S,
@@ -169,6 +170,7 @@ def build_provider(
             # гуард ни разу не работал в проде: зависший MiniMax стоил
             # 3 × 90 с = 270 с до фолбека на deepseek (ТАРС 19.10, #2939).
             first_chunk_timeout_s=MINIMAX_FIRST_CHUNK_TIMEOUT_S,
+            ask_again=ask_again,
         )
     # Everything else is OpenAI-compatible (deepseek, mimo, qwen) and
     # goes through the same chat-completions client. NB: the timeout is
@@ -182,5 +184,6 @@ def build_provider(
         base_url=resolved_base_url or DEEPSEEK_DEFAULT_BASE_URL,
         model=resolved_model or DEEPSEEK_DEFAULT_MODEL,
         first_chunk_timeout_s=MINIMAX_FIRST_CHUNK_TIMEOUT_S,
+        ask_again=ask_again,
         sdk_max_retries=0,
     )

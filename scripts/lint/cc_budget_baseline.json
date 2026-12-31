@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "created": "2026-11-04",
-  "base_sha": "21f8b0d7caa085e68023aaa24e7ef42b8eba13d6",
+  "created": "2026-12-31",
+  "base_sha": "b29df806284aa4273f8a4fb16515a1d43ceeb7e9",
   "limits": {
     "method": 15,
     "init": 20
@@ -14,7 +14,7 @@
       "HarnessMiniMaxProvider.stream": 21
     },
     "src/rob_box_llm/rob_box_llm/providers/deepseek.py": {
-      "_OpenAICompatibleProvider.complete": 21,
+      "_OpenAICompatibleProvider.complete": 20,
       "_OpenAICompatibleProvider.stream": 21
     },
     "src/rob_box_llm/rob_box_llm/providers/minimax_tts.py": {
@@ -43,7 +43,7 @@
     {
       "path": "src/rob_box_llm/rob_box_llm/providers/deepseek.py",
       "method": "_OpenAICompatibleProvider.complete",
-      "cc": 21,
+      "cc": 20,
       "since": "scope extension 2026-09-29 (architecture audit, G run 36577898577); legacy grandfather"
     },
     {

@@ -15,17 +15,36 @@ retrieved» в логе).
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Awaitable
+from typing import Any, Awaitable, Callable, Optional, Union
 
 from rob_box_llm.errors import TimeoutError as _ProviderTimeoutError
 
-__all__ = ["FIRST_CHUNK_TIMEOUT_S", "FirstChunkTimeoutError", "await_with_deadline"]
+__all__ = ["ASK_AGAIN_S", "FIRST_CHUNK_TIMEOUT_S", "FirstChunkTimeoutError", "Seconds", "ask_again", "await_with_deadline",
+           "seconds"]
 
-#: Сколько агентская цепочка ждёт ответа провайдера, прежде чем счесть его молчащим и уйти в следующий (#2718): для
-#: ``complete()`` это весь ответ, для стрима — первый чанк. Обоснование числа — у
+#: Сколько агентская цепочка ждёт слова от провайдера, прежде чем счесть его молчащим и уйти в следующий (#2718). И
+#: ``complete()`` с 0.7.389 читает ответ по мере поступления (``rob_box_llm.pieces``): раньше срок был на весь ответ, и
+#: сказку длиннее 850 токенов он обрывал. Обоснование числа — у
 #: ``rob_box_harness.providers.minimax.DEFAULT_FIRST_CHUNK_TIMEOUT_S``. С 0.7.369 тот же срок у DeepSeek и других
 #: OpenAI-совместимых провайдеров таблицы (``catalog.build_provider``): 28.12.2026 вызов DeepSeek на роботе шёл 42 с.
 FIRST_CHUNK_TIMEOUT_S: float = 10.0
+
+#: Столько ждём первого слова, прежде чем спросить то же ещё раз, с: отвечает тот запрос, что заговорит раньше (0.7.389).
+#: Обычно слово приходит через 1,4–1,8 с; 29.12.2026 робот трижды за вечер ждал молчащего все десять.
+ASK_AGAIN_S: float = 4.0
+
+#: Срок числом — или функцией, если он бывает разным: у колонки в машине связь то быстрая, то нет.
+Seconds = Union[float, Callable[[], float]]
+
+
+def seconds(limit: Optional[Seconds]) -> Optional[float]:
+    """Срок на сейчас; ``None`` — срока нет."""
+    return limit() if callable(limit) else limit
+
+
+async def ask_again() -> None:
+    """Вернуться, когда пора спросить ещё раз."""
+    await asyncio.sleep(ASK_AGAIN_S)
 
 
 class FirstChunkTimeoutError(_ProviderTimeoutError):

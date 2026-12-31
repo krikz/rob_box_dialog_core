@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from types import SimpleNamespace
 from typing import Any, AsyncIterator
 
 import pytest
@@ -219,21 +220,16 @@ def test_catalog_minimax_has_first_chunk_guard_on(monkeypatch: pytest.MonkeyPatc
     )
 
 
-class _HungComplete:
-    """Upstream, чей ``complete()`` не возвращается (сервер молчит)."""
+class _HungServer:
+    """Сервер взял запрос и молчит."""
 
     def __init__(self) -> None:
         self.calls = 0
+        self.chat = SimpleNamespace(completions=self)
 
-    def capabilities_for(self, model: str | None) -> ProviderCapabilities:
-        return ProviderCapabilities(text=True, streaming_text=True, tools=True, streaming_tools=True)
-
-    async def complete(self, messages: Any, *, tools: Any = (), settings: Any = None) -> Any:
+    async def create(self, **_kwargs: Any) -> Any:
         self.calls += 1
         await asyncio.sleep(3600)
-
-    async def aclose(self) -> None:
-        return None
 
 
 def test_catalog_minimax_complete_gives_up_within_guard(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -243,13 +239,13 @@ def test_catalog_minimax_complete_gives_up_within_guard(monkeypatch: pytest.Monk
     monkeypatch.setenv("MINIMAX_API_KEY", "sk-test")
     monkeypatch.setattr(catalog, "MINIMAX_FIRST_CHUNK_TIMEOUT_S", 0.2)
     provider = catalog.build_provider("minimax")
-    inner = _HungComplete()
-    provider._inner = inner  # type: ignore[assignment]
+    server = _HungServer()
+    provider._inner._client = server  # type: ignore[assignment]
 
     t0 = time.monotonic()
     with pytest.raises(LLMTimeoutError):
         asyncio.run(provider.complete(_msgs()))
     elapsed = time.monotonic() - t0
 
-    assert inner.calls == 1, f"молчащий MiniMax попробован {inner.calls} раз"
+    assert server.calls == 1, f"молчащий MiniMax попробован {server.calls} раз"
     assert elapsed < 1.0, f"сдались через {elapsed:.2f} с, ожидали ~один гуард (0.2 с)"

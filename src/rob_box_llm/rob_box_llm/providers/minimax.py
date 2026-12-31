@@ -333,6 +333,9 @@ class MiniMaxProvider(_OpenAICompatibleProvider):
 
     DEFAULT_BASE_URL = "https://api.minimax.io/v1"
     DEFAULT_MODEL = "MiniMax-M3"
+    #: The first word comes in 1-3 s, then M3 writes a tool call without a sound and sends it all at once: 10.5 and 12.8 s of
+    #: silence for 883 and 1012 tokens (31.12.2026). The longest tale seen is 1407.
+    _PAUSE_S = 30.0
 
     # ``MiniMax-M3`` supports image input, tools and streaming text.
     _CAPABILITIES = ProviderCapabilities(

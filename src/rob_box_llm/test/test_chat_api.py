@@ -193,6 +193,19 @@ def test_server_that_does_not_end_the_body_is_not_waited_for(monkeypatch):
     assert _streamed(wire) == (["раз"], None) and wire.closed
 
 
+def test_server_that_does_not_stream_sends_the_only_chunk():
+    async def heard(body):
+        client, _ = _chat([httpx.Response(200, json=body)])
+        return [chunk async for chunk in await client.chat.completions.create(model="m", messages=[], stream=True)]
+
+    chunk, = asyncio.run(heard(ANSWER))
+    choice = chunk.choices[0]
+    assert choice.delta.content == "Да." and choice.finish_reason == "stop" and chunk.usage.prompt_tokens == 7
+    assert [(call.index, call.function.name) for call in choice.delta.tool_calls] == [(0, "say")]
+    trouble, = asyncio.run(heard({"base_resp": {"status_code": 1008, "status_msg": "insufficient balance"}}))
+    assert trouble.choices == [] and trouble.base_resp["status_code"] == 1008
+
+
 def test_client_is_closed_once():
     client, _ = _chat([])
     assert not client.is_closed()

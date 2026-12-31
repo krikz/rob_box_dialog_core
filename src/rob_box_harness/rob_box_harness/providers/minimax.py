@@ -46,7 +46,7 @@ import asyncio
 import logging
 import os
 from dataclasses import asdict
-from typing import Any, AsyncIterator, Iterable, Mapping
+from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 
 import httpx
 from rob_box_llm.chat_api import ChatClient
@@ -55,7 +55,13 @@ from rob_box_harness.config import LLMConfig
 from rob_box_harness.errors import ConfigError
 from rob_box_harness.health import is_quota_exhausted
 # Сторож молчания и его ошибка — общие с DeepSeek (0.7.369): ``FirstChunkTimeoutError`` отсюда по-прежнему импортируют.
-from rob_box_harness.providers.first_chunk import FIRST_CHUNK_TIMEOUT_S, FirstChunkTimeoutError, await_with_deadline
+from rob_box_harness.providers.first_chunk import (
+    FIRST_CHUNK_TIMEOUT_S,
+    FirstChunkTimeoutError,
+    Seconds,
+    await_with_deadline,
+    seconds,
+)
 from rob_box_harness.providers.reasoning import (
     REASONING_COMPLETE_TIMEOUT_S,
     is_reasoning_call,
@@ -79,6 +85,7 @@ from rob_box_llm.errors import (
     ProviderError,
     QuotaExhaustedError,
     RateLimitError,
+    SilentProviderError,
     TimeoutError,
 )
 from rob_box_llm.providers.minimax import (
@@ -256,12 +263,18 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
         :class:`RetryPolicy` for transient failures. Pass
         ``RetryPolicy(max_attempts=1)`` to disable retries.
     first_chunk_timeout_s:
-        Maximum wait for the FIRST byte of a non-streaming response /
-        the FIRST chunk of a streaming response (issue #2718). When
-        exceeded, the call raises :class:`TimeoutError` immediately
-        so the health-aware fallback chain can switch provider
-        without burning the full ``timeout`` budget. ``None`` (default)
-        uses :data:`DEFAULT_FIRST_CHUNK_TIMEOUT_S` (10 s).
+        How long the provider may say nothing (issue #2718). When
+        exceeded, the call raises :class:`FirstChunkTimeoutError`
+        immediately so the health-aware fallback chain can switch
+        provider without burning the full ``timeout`` budget. With it
+        ``complete()`` reads the answer as it comes (0.7.389,
+        ``rob_box_llm.pieces``). By default
+        :data:`DEFAULT_FIRST_CHUNK_TIMEOUT_S` (10 s); may be a function;
+        ``None`` disables the guard.
+    ask_again:
+        Comes back when it is time to ask a silent provider the same
+        once more: the request that speaks first answers. ``None``
+        (default) - never.
     client:
         Optional pre-built ``ChatClient`` client. Useful for tests
         that need to inject a mock transport.
@@ -281,7 +294,8 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
         base_url: str = DEFAULT_BASE_URL,
         timeout: float = 30.0,
         retry: RetryPolicy | None = None,
-        first_chunk_timeout_s: float | None = DEFAULT_FIRST_CHUNK_TIMEOUT_S,
+        first_chunk_timeout_s: Seconds | None = DEFAULT_FIRST_CHUNK_TIMEOUT_S,
+        ask_again: Callable[[], Awaitable[Any]] | None = None,
         client: ChatClient | None = None,
         thinking: Mapping[str, str] | None = DEFAULT_THINKING_POLICY,
     ) -> None:
@@ -323,7 +337,8 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
         # upstream httpx-таймаут тратится целиком, и пользователь ждёт
         # ~30с × N попыток. Первый-чанк-таймаут даёт быстрый выход в
         # fallback-цепочку БЕЗ полного request-таймаута.
-        self._first_chunk_timeout_s: float | None = first_chunk_timeout_s
+        self._first_chunk_timeout_s: Seconds | None = first_chunk_timeout_s
+        self._ask_again = ask_again
         # Track a close flag so ``aclose`` is idempotent. The inner
         # provider closes its own client; we just memoize here.
         self._closed: bool = False
@@ -412,7 +427,7 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
         settings, reasoning = self._turn_settings(messages, settings)
         return await self._call_with_retry(
             self._inner.complete, messages, tools=tools, settings=settings,
-            deadline_s=self._complete_deadline_s(reasoning),
+            deadline_s=self._complete_deadline_s(reasoning), again=None if reasoning else self._ask_again,
         )
 
     def _turn_settings(
@@ -436,14 +451,12 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
 
     def _complete_deadline_s(self, reasoning: bool) -> float | None:
         """Дедлайн first-chunk-гуарда для ``complete()`` (#2718, #3220)."""
-        base = self._first_chunk_timeout_s
+        base = seconds(self._first_chunk_timeout_s)
         if base is None or not reasoning:
             return base
         return max(base, REASONING_COMPLETE_TIMEOUT_S)
 
-    async def _wrap_first_chunk(
-        self, awaitable: Any, *, op: str, timeout_s: float | None = None
-    ) -> Any:
+    async def _wrap_first_chunk(self, awaitable: Any, *, op: str) -> Any:
         """Race the FIRST byte/chunk against ``first_chunk_timeout_s``.
 
         Issue #2718: ``httpx.Timeout(read=20.0)`` — это таймаут между
@@ -455,10 +468,8 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
 
         ``op`` — метка для лога (``complete`` / ``stream.peek``), чтобы
         можно было отличить «не дождались тела» от «стрим висит».
-        ``timeout_s`` — дедлайн этого вызова (issue #3220: ``complete()``
-        хода с thinking ждёт дольше); ``None`` — ``first_chunk_timeout_s``.
         """
-        deadline_s = timeout_s if timeout_s is not None else self._first_chunk_timeout_s
+        deadline_s = seconds(self._first_chunk_timeout_s)
         if deadline_s is None:
             return await awaitable
         try:
@@ -468,27 +479,26 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
                 awaitable, deadline_s
             )
         except asyncio.TimeoutError as exc:
-            _log.warning(
-                "minimax: %s: no first byte within %.1fs — считаем провайдера "
-                "мёртвым и передаём в fallback-цепочку",
-                op,
-                deadline_s,
-            )
-            # Та же метрика, что в _handle_failure / _note_429:
-            # [llm_fallback_metric] — RcutilsLogger-friendly single-string.
-            _log.info(
-                f"[llm_fallback_metric] provider=minimax "
-                f"reason=first_chunk_timeout op={op} "
-                f"timeout_s={deadline_s:.0f} action=fallback"
-            )
-            # Raise as our domain TimeoutError so the health-aware
-            # fallback chain classifies this as a transient failure
-            # (TTL escalation from issue #2718 then kicks in).
-            raise FirstChunkTimeoutError(
-                f"minimax: {op} first-byte timeout "
-                f"after {deadline_s:.1f}s",
-                provider="minimax",
-            ) from exc
+            raise self._silent(op, deadline_s) from exc
+
+    @staticmethod
+    def _silent(op: str, deadline_s: float) -> FirstChunkTimeoutError:
+        """Our domain TimeoutError: the health-aware fallback chain takes it for a transient failure (TTL escalation from
+        issue #2718 then kicks in)."""
+        _log.warning(
+            "minimax: %s: no first byte within %.1fs — считаем провайдера "
+            "мёртвым и передаём в fallback-цепочку",
+            op,
+            deadline_s,
+        )
+        # Та же метрика, что в _handle_failure / _note_429:
+        # [llm_fallback_metric] — RcutilsLogger-friendly single-string.
+        _log.info(
+            f"[llm_fallback_metric] provider=minimax "
+            f"reason=first_chunk_timeout op={op} "
+            f"timeout_s={deadline_s:.0f} action=fallback"
+        )
+        return FirstChunkTimeoutError(f"minimax: {op} first-byte timeout after {deadline_s:.1f}s", provider="minimax")
 
     async def stream(
         self,
@@ -700,23 +710,22 @@ class HarnessMiniMaxProvider(LLMProvider):  # type: ignore[misc]
         tools: Iterable[Mapping[str, Any]],
         settings: LLMSettings | None,
         deadline_s: float | None = None,
+        again: Callable[[], Awaitable[Any]] | None = None,
     ) -> LLMResponse:
+        guard = {} if deadline_s is None else {"silence_s": deadline_s, "again": again}
         attempts = 0
         last_exc: BaseException | None = None
         while attempts < self._retry.max_attempts:
             attempts += 1
             try:
-                # Issue #2718: race the FIRST byte against
-                # ``first_chunk_timeout_s`` so a hung provider does not
-                # burn the full ``timeout`` budget (default 30 s) on a
-                # single attempt. ``_wrap_first_chunk`` re-raises
-                # ``TimeoutError`` (our domain error) on deadline.
-                response = await self._wrap_first_chunk(
-                    fn(messages, tools=tools, settings=settings), op="complete",
-                    timeout_s=deadline_s,
-                )
+                # Issue #2718: a provider that says nothing for
+                # ``first_chunk_timeout_s`` does not burn the full
+                # ``timeout`` budget (default 30 s) on a single attempt.
+                response = await fn(messages, tools=tools, settings=settings, **guard)
                 self._reset_429_counter()
                 return response
+            except SilentProviderError as exc:  # молчащий за следующие секунды не оживёт (#2939)
+                raise self._silent("complete", deadline_s) from exc
             except (RateLimitError, TimeoutError) as exc:
                 # 🔴 FIX (issue #1082): квота MiniMax (2056 Token Plan /
                 # 1008 insufficient balance) — это ДЛИННОЕ окно (часы), а не
@@ -805,7 +814,8 @@ def build_minimax_provider(
     *,
     env: Mapping[str, str] | None = None,
     retry: RetryPolicy | None = None,
-    first_chunk_timeout_s: float | None = None,
+    first_chunk_timeout_s: Seconds | None = None,
+    ask_again: Callable[[], Awaitable[Any]] | None = None,
     client: ChatClient | None = None,
 ) -> MiniMaxProvider:
     """Build a :class:`MiniMaxProvider` from a :class:`LLMConfig`.
@@ -881,6 +891,7 @@ def build_minimax_provider(
         # со своим дедлайном (reasoner, текст песни: ответ дольше 10 с);
         # агентские цепочки включают гуард явно в ``catalog.build_provider``.
         first_chunk_timeout_s=first_chunk_timeout_s,
+        ask_again=ask_again,
         client=client,
         # 🔴 FIX (live 06.08): вернули DEFAULT_THINKING_POLICY — вчера (b5879b79)
         # thinking={"type":"disabled"} падал TypeError, т.к. шёл в kwargs →
