@@ -263,7 +263,7 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
         'idempotent': False,
         'starts_music': False,
         'execution_type': 'fast',
-        'event_source': 'topic:/perception/poses',
+        'event_source': 'inproc:count_squats',
         'name': 'count_squats',
         'description': 'Посчитать вслух приседания человека, который стоит перед камерой, и '
                        'подсказать, что поправить. Звать на «посчитай приседания», «давай '
