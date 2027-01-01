@@ -915,8 +915,23 @@ def asks_robot_to_act(text: str, wake_words: Optional[Sequence[str]] = None) -> 
     а не по ответу модели; верный текстовый ответ на справку в чат не теряется и «ничего не сделал» к нему не клеится."""
     said = " ".join(name_tokens(text))
     topics = tuple(f"{marker} {form}" for marker in CHAT_TOPIC_MARKERS for form in CHAT_ROBOT_ASK_FORMS)
-    asked = has_form(without_forms(said, topics)[0], CHAT_ROBOT_ASK_FORMS)
+    asked = has_form(without_forms(said, topics)[0], CHAT_ROBOT_ASK_FORMS) or sent_to_robot(said)
     return asked and not asks_reference(text, wake_words)
+
+
+def sent_to_robot(said: str) -> bool:
+    """Назван ли робот местом, где это сделать (``knowledge.CHAT_ON_ROBOT_FORMS``): «на роботе», «а теперь отправь на робота», «написал
+    сюда, а на роботе не сказал»; «расскажи, что стоит на роботе» - о нём самом. ``said`` - слова через пробел, строчные, без «ё»."""
+    form = next((form for form in _kn.CHAT_ON_ROBOT_FORMS if has_form(said, (form,))), "")
+    if not form:
+        return False
+    before, _, after = f" {said} ".partition(f" {form} ")
+    led, words = before.split(), said.split()
+    if any(word == "не" and then.startswith(_kn.CHAT_UNSAID_STEMS) for word, then in zip(words, words[1:])):
+        return True
+    if not set(led).isdisjoint((*QUESTION_LEADS, *CHAT_TOPIC_MARKERS)):
+        return False
+    return set(led) <= set(_kn.CHAT_ON_ROBOT_LEADS) or not set(led).isdisjoint(_kn.CHAT_ON_ROBOT_VERBS)
 
 
 @dataclass(frozen=True)
