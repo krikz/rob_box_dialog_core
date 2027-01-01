@@ -1,7 +1,10 @@
 """Роли выступления и их голоса (ADR-0148 «код решает, LLM говорит»).
 
-Модель называет героев выступления (``perform.cast``: имя и пол) и у каждого сегмента — чья это реплика
-(``perform.role_per_segment``, ``""`` — рассказчик). Голоса ролям даёт этот модуль, а не модель:
+Модель называет героев выступления (``perform.cast``: имя и пол), а чья это реплика, пишет в ней самой: «Лиса:
+Пойдём!» (:func:`lines`); сегмент без имени читает рассказчик (``""``). Отдельный список ролей по сегментам
+(``perform.role_per_segment``) модель писала раньше реплик и сбивалась со счёта: 01.01.2027 на колонке «Смотрите, у меня
+рекорд!» сказал рассказчик, а «склон кататься не умел» — мальчик, и так в трёх сказках из шести. Голоса ролям даёт этот
+модуль, а не модель:
 
 * у роли один голос на всё выступление, разных голосов звучит ровно столько, сколько ролей с репликами, плюс
   рассказчик — голосом робота (``""``). Сколько голосов есть, модель видит в схеме (``knowledge.with_cast``); человек
@@ -19,6 +22,8 @@
 
 from __future__ import annotations
 
+import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -36,8 +41,8 @@ BAD_CAST = "bad_cast"
 
 @dataclass(frozen=True)
 class Role:
-    """Герой выступления: имя (им модель подписывает сегменты в ``role_per_segment``) и пол (``ROLE_GENDERS``;
-    ``""`` — не задан, подойдёт любой голос)."""
+    """Герой выступления: имя (им модель начинает его реплики) и пол (``ROLE_GENDERS``; ``""`` — не задан, подойдёт
+    любой голос)."""
 
     name: str
     gender: str = ""
@@ -59,6 +64,65 @@ def role_key(name: str) -> str:
 def has_roles(kind: str) -> bool:
     """У выступления этого вида бывают роли (сказка, анекдот, басня); песня и рэп — нет."""
     return kind in kn.PERFORM_ROLE_KINDS
+
+
+#: Имя перед репликой: «Лиса: Пойдём!», «Старый волк (сердито): — Стой!». Стоит в начале сегмента, строки или предложения.
+#: Ремарка в скобках, звёздочки вокруг имени и тире прямой речи вслух не нужны и уходят вместе с ним.
+_NAMED = re.compile(
+    r"(?:\A|(?<=\n)|(?<=[.!?…] )|(?<=[.!?…][»\"] ))[\s*«\"—–]*"
+    rf"(?P<name>[^\W\d_][\w' -]{{0,{kn.ROLE_NAME_MAX_CHARS - 1}}}?)"
+    r"[\s*»\"]*(?:\([^()\n]*\)[\s*]*)?:[\s*]*(?:[—–]\s*)?")
+
+
+#: Строка с тире после реплики с именем — уже не её герой: «Мама: Кто это был?⏎— Мой друг снеговик, — сказал Тёма.»
+_DASHED = re.compile(r"\n\s*(?:[—–]|-\s)\s*")
+
+
+def named(name: str, heroes: Sequence[str]) -> Optional[str]:
+    """Кого называют перед репликой: герой из ``heroes`` — именем целиком или его частью, если она подходит ему одному
+    («Мама» — «Мама-медведица»), рассказчик — ``""``. Никого из них — ``None``: «Лиса увидела: домик» говорит рассказчик."""
+    key = role_key(name)
+    if not key:
+        return ""
+    words = set(re.split(r"[\s-]+", key))
+    near = ([hero for hero in heroes if role_key(hero) == key]
+            or [hero for hero in heroes if words <= set(re.split(r"[\s-]+", role_key(hero)))])
+    return near[0] if len({role_key(hero) for hero in near}) == 1 else None
+
+
+def heroes_of(segments: Sequence[str], cast: Sequence[Role]) -> Tuple[str, ...]:
+    """Чьи имена перед репликами — имена: герои ``cast`` и те, кого модель туда не вписала, а говорят они не раз
+    («Продавец: …», «Продавец: …»). Незнакомое слово перед двоеточием однажды — речь рассказчика: «Мораль: …»."""
+    heroes = tuple(role.name for role in cast if role_key(role.name))
+    marks = [mark["name"] for segment in segments for mark in _NAMED.finditer(segment)]
+    strangers = Counter(name for name in marks if name[0].isupper() and " " not in name and named(name, heroes) is None)
+    return heroes + tuple(name for name, times in strangers.items() if times > 1)
+
+
+def lines(segment: str, heroes: Sequence[str]) -> List[Tuple[Optional[str], str]]:
+    """Сегмент по говорящим, без их имён: «Волк: Стой! Лиса: Сам стой!» — ``(Волк, "Стой!")`` и ``(Лиса, "Сам стой!")``.
+    Слова до первого имени и чужая строка с тире — с ``None``: кто их говорит, в тексте не сказано."""
+    marks = [(mark.start(), mark.end(), named(mark["name"], heroes)) for mark in _NAMED.finditer(segment)]
+    marks = [(0, 0, None), *(mark for mark in marks if mark[2] is not None), (len(segment), 0, None)]
+    out: List[Tuple[Optional[str], str]] = []
+    for (_, begun, who), (end, _, _) in zip(marks, marks[1:]):
+        own, *others = _DASHED.split(segment[begun:end], maxsplit=1) if who else (segment[begun:end],)
+        out += [(who, own.strip()), *((None, other.strip()) for other in others)]
+    return [line for line in out if line[1]] or out[-1:]
+
+
+def replies(segments: Sequence[str], cast: Sequence[Role]) -> List[Tuple[int, Optional[str], str]]:
+    """Выступление по репликам: номер сегмента, чья она (:func:`lines`), слова. Имён в тексте нет вовсе — пусто."""
+    heroes = heroes_of(segments, cast)
+    told = [(i, who, words) for i, segment in enumerate(segments) for who, words in lines(segment, heroes)]
+    return told if any(who is not None for _, who, _ in told) else []
+
+
+def whose(told: Sequence[Tuple[int, Optional[str], str]], listed: Sequence[str]) -> Tuple[str, ...]:
+    """Чья каждая реплика :func:`replies`: чьё имя в ней, а без имени — рассказчика. Прислала модель и список ролей
+    (``listed``: по сегментам, не той длины — пуст) — он говорит за реплики без имени, пока не спорит с именами."""
+    trusted = bool(listed) and all(who is None or role_key(who) == role_key(listed[i]) for i, who, _ in told)
+    return tuple(who if who is not None else listed[i] if trusted else "" for i, who, _ in told)
 
 
 def speaking(roles: Sequence[str]) -> List[str]:
@@ -139,8 +203,8 @@ def free_voices(pool: Pool, fixed: Optional[Mapping[str, str]] = None) -> List[s
 
 def problem(kind: str, segments: int, cast: Optional[Sequence[Role]], roles: Optional[Sequence[str]],
             pool: Pool = (), fixed: Optional[Mapping[str, str]] = None) -> Optional[Problem]:
-    """Нарушение структуры ролей выступления вида с ролями (``has_roles``) или ``None``: у сказки нет ``cast``; герои
-    есть, а чья реплика в сегменте — нет; реплика роли не из ``cast``; героев больше ``PERFORM_CAST_MAX``; в правке
+    """Нарушение структуры ролей выступления вида с ролями (``has_roles``) или ``None``: у сказки нет ``cast``;
+    реплика роли не из ``cast``; героев больше ``PERFORM_CAST_MAX``; в правке
     идущего выступления героев, которым ещё нужен голос, больше, чем свободных голосов каталога ролей (``pool``; пуст —
     каталог неизвестен, не сверяется). Голоса его героев (``fixed``, ``Busy.cast``) заняты и из каталога вычитаются, а
     сами эти герои нового голоса не просят: правка выступления с новым героем при маленьком каталоге (Silero: четыре
@@ -155,9 +219,7 @@ def problem(kind: str, segments: int, cast: Optional[Sequence[Role]], roles: Opt
 
 
 def _foreign_role(names: Tuple[str, ...], roles: Optional[Sequence[str]]) -> Optional[Problem]:
-    """Герои есть, а чья реплика в сегменте — нет; реплика роли, которой нет в ``cast``."""
-    if names and roles is None:
-        return BAD_CAST, f"cast {list(names)} без role_per_segment", ()
+    """Реплика роли, которой нет в ``cast``."""
     known = {role_key(name) for name in names} | {""}
     for i, name in enumerate(roles or ()):
         if role_key(name) not in known:
@@ -182,4 +244,5 @@ def _too_many(names: Tuple[str, ...], roles: Sequence[str], pool: Pool,
 
 
 __all__ = ["BAD_CAST", "Pool", "Problem", "Role", "TALE_WITHOUT_CAST", "assign", "free_voices", "has_roles",
-           "narrator_voice", "problem", "role_key", "segment_voices", "speaking", "told_by", "voiced"]
+           "heroes_of", "lines", "named", "narrator_voice", "problem", "replies", "role_key", "segment_voices",
+           "speaking", "told_by", "voiced", "whose"]

@@ -43,7 +43,7 @@ def test_the_model_is_told_how_many_heroes_have_a_voice(provider):
     voices = role_voices_for(provider)
     limit, note = _limits(voices)
     assert limit == min(kn.PERFORM_CAST_MAX, len(voices))
-    assert f"≤ {limit}), role_per_segment" in note
+    assert f"≤ {limit}); {kn.HERO_LINE}" in note
 
 
 def test_chimera_reads_a_tale_for_two_heroes():

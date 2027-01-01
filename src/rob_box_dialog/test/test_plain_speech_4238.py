@@ -37,12 +37,12 @@ def test_rule_names_exactly_the_punctuation_of_the_table():
 
 
 def test_rule_speaks_of_the_fields_and_role_of_the_command_schema():
-    """Правило называет поля команды, которые есть в схеме: речь, сегменты выступления и роль сегмента."""
+    """Правило называет поля команды, которые есть в схеме: речь, сегменты выступления и его героев."""
     props = kn.command_schema("json")["properties"]
     perform = props["perform"]["properties"]
-    assert "speech" in props and "segments" in perform and "role_per_segment" in perform
+    assert "speech" in props and "segments" in perform and "cast" in perform
     text = _rule("plain_speech").text
-    assert all(f"`{name}`" in text for name in ("speech", "perform.segments", "role_per_segment"))
+    assert all(f"`{name}`" in text for name in ("speech", "perform.segments", "cast"))
 
 
 def test_no_pause_tags_in_rules_or_command_fragment():
