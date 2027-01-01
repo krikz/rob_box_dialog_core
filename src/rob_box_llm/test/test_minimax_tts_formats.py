@@ -193,6 +193,26 @@ class TestFormatSynthesis:
         assert out.samples == _MP3_BYTES
 
     @pytest.mark.asyncio
+    async def test_mp3_streams_at_the_bitrate_asked_for(self):
+        """A speaker on a slow link asks for 64 or 32 kbit/s: raw PCM takes 768 kbit/s on the wire and lags behind speech."""
+        pieces, captured = [_MP3_BYTES[:50], _MP3_BYTES[50:]], []
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            captured.append(json.loads(req.content)["audio_setting"])
+            told = [{"data": {"audio": piece.hex(), "status": 1}, "base_resp": {"status_code": 0}} for piece in pieces]
+            return httpx.Response(200, content="".join(f"data: {json.dumps(one)}\n\n" for one in told).encode())
+
+        p = _make_provider(handler=handler)
+        settings = TTSSettings(format=TTSFormat.MP3, sample_rate=24_000, bitrate=32_000)
+        got = [chunk async for chunk in p.stream("hi", settings=settings)]
+
+        assert [(one.samples, one.sample_rate, one.format) for one in got[:-1]] == [
+            (piece, 24_000, TTSFormat.MP3) for piece in pieces
+        ]
+        assert got[-1].finish_reason == "stop"
+        assert captured == [{"sample_rate": 24_000, "bitrate": 32_000, "format": "mp3", "channel": 1}]
+
+    @pytest.mark.asyncio
     async def test_pcm_default_format_returns_raw_bytes(self):
         """Default format=PCM and explicit format=PCM behave identically."""
         pcm = b"\x00\x01\x02\x03" * 50  # 200 bytes, 100 int16 samples

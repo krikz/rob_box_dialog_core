@@ -81,6 +81,9 @@ class TTSSettings:
     # forward the dict verbatim; the provider validates the contents.
     pronunciation_dict: Optional[Mapping[str, Any]] = None
     extra: Mapping[str, Any] = field(default_factory=dict)
+    # Bits per second of a compressed ``format``; raw PCM ignores it. MiniMax takes 32000, 64000, 128000 or 256000 for MP3.
+    # One second of speech on the wire (hex in JSON): PCM 24 kHz - 96 KB, MP3 at 64000 - 16 KB (measured 01.01.2027).
+    bitrate: int = 128000
 
     def __post_init__(self) -> None:
         # ``pronunciation_dict`` is wrapped in a MappingProxyType so callers
