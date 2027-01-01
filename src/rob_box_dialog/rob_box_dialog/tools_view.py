@@ -374,13 +374,14 @@ def find_named(text: str) -> bool:
 
 def patrol_named(text: str) -> bool:
     """Просят ли обойти дом (``knowledge.PATROL_TOOL``): «сделай обход», «обойди комнаты» - или проверить то, что робот на обходе
-    смотрит: «проверь окна», «закрыты ли окна», «не забыл ли я выключить свет», «дома всё в порядке?». «Обойди стол» сюда тоже
-    попадёт: лишний тул в срезе не страшен, а звать ли его, решает модель."""
+    смотрит: «проверь окна», «закрыты ли окна», «не забыл ли я выключить свет», «дома всё в порядке?», «запомни, где что лежит».
+    «Обойди стол» сюда тоже попадёт: лишний тул в срезе не страшен, а звать ли его, решает модель."""
     said = text or ""
     asks = has_word(said, kn.PATROL_CHECK_STEMS) or (
         has_form(said, kn.PATROL_STATE_FORMS) and has_form(said, kn.PATROL_QUESTION_FORMS))
     in_order = has_word(said, kn.PATROL_ORDER_STEMS) and has_word(said, kn.PATROL_PLACE_STEMS)
-    return has_word(said, kn.PATROL_STEMS) or in_order or (asks and has_word(said, kn.PATROL_OBJECT_STEMS))
+    to_note = has_word(said, kn.PATROL_NOTE_STEMS) and has_word(said, kn.PATROL_LIES_STEMS)
+    return has_word(said, kn.PATROL_STEMS) or in_order or to_note or (asks and has_word(said, kn.PATROL_OBJECT_STEMS))
 
 
 def rides(text: str) -> bool:

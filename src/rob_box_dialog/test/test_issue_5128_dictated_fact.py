@@ -138,6 +138,8 @@ def test_keep_in_mind_has_nothing_to_store():
     assert fact_dictation.dictated_fact("запомни, что я сказал") is None
     assert fact_dictation.dictated_fact("запомни это") is None
     assert fact_dictation.dictated_fact("запомни то") is None
+    assert fact_dictation.dictated_fact("запомни, что где лежит") is None, "это обход (rob_box_project#7610)"
+    assert fact_dictation.dictated_fact("запомни, где что лежит") is None
 
 
 def test_remember_the_place_is_a_waypoint_not_a_fact():
