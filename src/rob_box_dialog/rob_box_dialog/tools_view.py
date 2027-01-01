@@ -28,7 +28,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.command import Command, bare_answer
 from rob_box_dialog.session import SessionSnapshot
-from rob_box_dialog import later_events, later_meet, later_pass, phrases, place_ask, status_ask, waypoint_names
+from rob_box_dialog import later_events, later_meet, later_pass, later_unseen, phrases, place_ask, status_ask, waypoint_names
 from rob_box_dialog.when import puts_off
 from rob_box_dialog.words import (asks_robot_to_act, has_form, has_speech_manner, has_word, introduces_self,
                                   name_tokens, names_where_to, silence_noun_asked, without_forms)
@@ -58,7 +58,8 @@ def groups_for(snapshot: SessionSnapshot, text: str, carry: Sequence[str] = (),
 def _only_time(text: str) -> set:
     """Группа дел на потом, если её открыл один срок: «на десять», «в пять» - ответ на вопрос прошлого хода («На сколько
     громкость?»), и его группы остаются."""
-    return set() if has_word(text, kn.LATER_STEMS + kn.LATER_EVENT_STEMS) or later_events.waits(text) else {kn.LATER_GROUP}
+    named = has_word(text, kn.LATER_STEMS + kn.LATER_EVENT_STEMS) or later_events.waits(text) or unseen_awaited(text)
+    return set() if named else {kn.LATER_GROUP}
 
 
 def _faces_for(agent: str, text: str, named: set, carry: Sequence[str] = (),
@@ -379,14 +380,28 @@ def patrol_named(text: str) -> bool:
     said = text or ""
     asks = has_word(said, kn.PATROL_CHECK_STEMS) or (
         has_form(said, kn.PATROL_STATE_FORMS) and has_form(said, kn.PATROL_QUESTION_FORMS))
-    in_order = has_word(said, kn.PATROL_ORDER_STEMS) and has_word(said, kn.PATROL_PLACE_STEMS)
+    in_order = has_word(said, kn.PATROL_ORDER_STEMS) and has_word(said, kn.PATROL_PLACE_STEMS + kn.PATROL_CHECK_STEMS)
+    around = has_form(said, kn.PATROL_FORMS) or has_word(said, kn.PATROL_ROUND_STEMS) and has_word(said, kn.PATROL_PLACE_STEMS)
     to_note = has_word(said, kn.PATROL_NOTE_STEMS) and has_word(said, kn.PATROL_LIES_STEMS)
-    return has_word(said, kn.PATROL_STEMS) or in_order or to_note or (asks and has_word(said, kn.PATROL_OBJECT_STEMS))
+    named = has_word(said, kn.PATROL_STEMS) or in_order or around or to_note
+    return named or (asks and has_word(said, kn.PATROL_OBJECT_STEMS))
 
 
 def sound_sought(text: str) -> bool:
-    """Ищут ли то, что слышно (``knowledge.FIND_SOUND_TOOL``): «найди, где пищит», «поищи, откуда гул»."""
-    return find_named(text) and has_word(text or "", kn.HEAR_SOUND_STEMS + kn.FIND_SOUND_STEMS)
+    """Ищут ли то, что слышно (``knowledge.FIND_SOUND_TOOL``): «найди, где пищит», «поищи, откуда гул» - или едут на звук
+    (:func:`to_a_sound`)."""
+    return to_a_sound(text) or find_named(text) and has_word(text or "", kn.HEAR_SOUND_STEMS + kn.FIND_SOUND_STEMS)
+
+
+def to_a_sound(text: str) -> bool:
+    """Едут ли на звук: «подъедь туда, где пищит», «сходи посмотри, что там гремит», «поезжай на звук»."""
+    return motion_named(text) and has_word(text or "", kn.GO_TO_SOUND_STEMS)
+
+
+def sound_questioned(text: str) -> bool:
+    """«Разберись, что там пищит», «узнай, откуда гул»: ехать не велели, но, может, и придётся - тул в срезе есть, а поездка
+    спросит «Поехать: …?»."""
+    return has_word(text or "", kn.SOUND_QUESTION_STEMS) and has_word(text or "", kn.GO_TO_SOUND_STEMS + kn.HEAR_SOUND_STEMS)
 
 
 def _sought(text: str) -> Tuple[Tuple[str, ...], bool]:
@@ -404,6 +419,13 @@ def rides(text: str) -> bool:
     """Поедет ли робот по этим словам: глагол движения, обход или поиск («найди Машу», «найди, где пищит»; «найди трек» - музыка).
     По ним отложенная просьба ждёт, пока отключат провод зарядки (``later.Later``, ADR-0182)."""
     return motion_named(text) or patrol_named(text) or _sought(text)[1]
+
+
+def unseen_awaited(text: str) -> bool:
+    """Просят ли сообщить о том, чего робот не заметит (``later_unseen``): «когда чайник закипит, скажи». Ехать просят - нет: «съезди на кухню, и
+    если там горит свет, скажи» он проверит сам."""
+    unseen = later_unseen.asked(text)
+    return unseen is not None and not rides(unseen.rest)
 
 
 def trip_amended(text: str) -> bool:
@@ -490,6 +512,7 @@ def _by_rule(text: str) -> set:
         (kn.LATER_GROUP, puts_off),  # «через пять минут поезжай», «в три часа включи», «завтра съезди» (ADR-0182)
         (kn.LATER_GROUP, later_events.waits),  # «когда придёт Маша, передай ей», «расскажи анекдот, когда закончится песня»
         (kn.LATER_GROUP, later_meet.sleeps),  # «когда Маша уснёт» - не умеет, и скажет об этом сам тул
+        (kn.LATER_GROUP, unseen_awaited),  # «когда чайник закипит, скажи» - тоже
         (kn.LATER_GROUP, later_pass.whom),  # «передай Маше, что ужин готов» - при встрече
         (kn.SELF_INTRO_GROUP, introduces_self),  # «здравствуй, я Саша»
         (kn.FACE_ASK_GROUP, face_asked),  # «покажи победу»: «покажи» без «победы» лицо не просит
@@ -600,14 +623,17 @@ def _motion_opened(text: str, moving: bool) -> Tuple[bool, Tuple[str, ...], Tupl
     наблюдения («съезди в санузел — там курят, доложи Петру Сергеевичу») срез полон, и после групп поиск не влез бы.
     «Передай Маше, что ужин готов» без слов о поездке - дело до встречи (``later_pass``, ADR-0182): с поиском в срезе
     модель бралась ехать искать (сухой стенд 28.12.2026). Обход (:func:`patrol_named`) - первым, и без глагола движения. Ищут
-    звук (:func:`sound_sought`) - перед поиском знакомого поиск звука."""
+    звук (:func:`sound_sought`) - перед поиском знакомого поиск звука; едут на звук - перед всеми тулами движения: они занимают срез
+    почти целиком. Может, ехать и не придётся (:func:`sound_questioned`) - поиск звука последним."""
     drive = _drive(text, moving)
     reports = report_named(text) and (drive or not later_pass.whom(text))
     head = (kn.PATROL_TOOL,) if patrol_named(text) else ()
+    head += (kn.FIND_SOUND_TOOL,) if to_a_sound(text) else ()
     head += _driven(drive, follow_named(text), group_named(text), pointed_named(text)) + ((kn.FIND_TOOL,) if reports else ())
     tools, first = _sought(text)
     find = tuple(tool for tool in tools if tool not in head)
-    return (drive, head + find, ()) if first else (drive, head, find)
+    perhaps = (kn.FIND_SOUND_TOOL,) if sound_questioned(text) else ()
+    return (drive, head + find, perhaps) if first else (drive, head, find + perhaps)
 
 
 def asked_trip_tools(text: str, moving: bool = False) -> FrozenSet[str]:

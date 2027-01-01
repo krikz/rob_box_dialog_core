@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import List, Mapping, Sequence, Tuple
 
 #: «Услышишь», «раздастся» - дальше назван сам звук.
@@ -48,7 +49,7 @@ SOUNDS: Mapping[str, Tuple[Tuple[Tuple[str, ...], ...], ...]] = {
     ),
     "meow": ((("мяук", "замяук", "мяуч"),), (_HEAR, ("мяу", "кошк", "кота", "котен"))),
     "knock": ((("постуч", "стуч", "застуч", "стукн"),), (_HEAR, ("стук",))),
-    "doorbell": ((_RINGS, ("двер", "домофон")),),
+    "doorbell": ((_RINGS, ("двер", "домофон")), (_HEAR, ("звонок", "звонк"))),
     "phone": (((*_RINGS, *_HEAR), ("телефон", "смартфон", "мобильн")),),
     "alarm": (
         (("запищ", "пищит", "пищат", "пищать", "пикнет", "запика"),),
@@ -82,6 +83,43 @@ _ENDS = (
     "выключ",
 )
 _NOT_CLAP = ("двер", "крышк", "окно", "форточк")
+#: «Как залает собака, скажи» - «когда»: так говорят о том, что будет. «Покажи, как лает собака» - нет.
+_WILL_SOUND = (
+    "услыш",
+    "залает",
+    "залают",
+    "загавка",
+    "затявка",
+    "замяука",
+    "заплач",
+    "расплач",
+    "зареве",
+    "закрич",
+    "завизж",
+    "завоп",
+    "заорет",
+    "заорут",
+    "постуч",
+    "застуч",
+    "стукн",
+    "позвон",
+    "зазвон",
+    "запищ",
+    "пикне",
+    "запика",
+    "сработа",
+    "загуд",
+    "завоет",
+    "закашля",
+    "захрап",
+    "хлопн",
+    "захлопа",
+    "разобье",
+    "разобью",
+    "разда",
+    "прозвуч",
+)
+_WILL = re.compile(r"\w+(?:[еи]т|[уюая]т|[еи]шь|[еи]те|[ую])(?:ся|сь)?")
 #: Слова условия - словами робота: «услышишь лай» - «услышу лай», «я захраплю» - «захрапишь».
 TURNED: Mapping[str, str] = {
     "услышишь": "услышу",
@@ -111,7 +149,14 @@ def keys(words: Sequence[str]) -> List[str]:
     if _has(words, _ENDS):
         return []
     found = [key for key, ways in SOUNDS.items() if any(all(_has(words, stems) for stems in way) for way in ways)]
+    if not {"phone", "alarm"}.isdisjoint(found):  # «услышишь телефонный звонок», «звонок будильника» - не дверь
+        found = [key for key in found if key != "doorbell"]
     return [key for key in found if key != "clap" or not _has(words, _NOT_CLAP)]
+
+
+def will_sound(words: Sequence[str]) -> bool:
+    """Раздастся ли звук: «как собака залает», «как услышишь звонок» - условие, хоть и без «когда»."""
+    return any(_WILL.fullmatch(word) and _has([word], _WILL_SOUND) for word in map(_plain, words))
 
 
 def names(word: str) -> bool:
@@ -135,4 +180,4 @@ def _plain(word: str) -> str:
     return word.lower().replace("ё", "е")
 
 
-__all__ = ["SOUNDS", "TURNED", "further", "is_sound", "keys", "names"]
+__all__ = ["SOUNDS", "TURNED", "further", "is_sound", "keys", "names", "will_sound"]

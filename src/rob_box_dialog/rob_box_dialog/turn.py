@@ -2033,6 +2033,7 @@ def _content_lines(cmd: Command, agent: str = kn.AGENTS[0], segments: bool = Tru
         said = None
     elif fact_dictation.unkept_claim(cmd.speech, cmd.actions, text=text):
         said = _without_unkept_claim(cmd.speech)
+    said = later_plans.beside_tool(said, results)
     if said and (not loud_actions(cmd) or agent == kn.TEXT_CHANNEL_AGENT):
         lines.append((said, cmd.voice or ""))
     elif said:
