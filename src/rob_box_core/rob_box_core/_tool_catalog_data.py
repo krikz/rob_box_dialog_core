@@ -1013,6 +1013,27 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                          'required': ['target'],
                          'accepts_kwargs': False},
         'skill': ()},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': True,
+        'destructive': False,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'long',
+        'event_source': 'topic:/audio/heard',
+        'name': 'hear_around',
+        'description': 'Прислушаться и сказать, что звучит вокруг робота, с какой '
+                       'стороны и насколько громко: вода, лай, стук, писк, храп, '
+                       'пылесос, гул. Звать на «что ты слышишь?», «откуда звук?», '
+                       '«что там шумит?», «прислушайся», «тихо ли тут?». Слушает '
+                       'секунд десять. Не о музыке, которую играет сам робот '
+                       '(get_music_state), и не о словах людей.',
+        'parameters': {   'type': 'object',
+                          'properties': {},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {'params': [], 'required': [], 'accepts_kwargs': False},
+        'skill': ()},
     {   'llm_visible': True,
         'operator_visible': False,
         'read_only': False,

@@ -915,7 +915,7 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
     **{t: "query" for t in (
         "container_status", "estimate_tts_duration", "faq_search", "get_battery_level", "get_current_pose",
         "get_current_time", "get_music_state", "get_perception_context", "get_robot_status", "get_sound_info",
-        "list_maps", "list_tts_voices", "list_waypoints", "listen_for_response", "lookup_melody", "map_item_photo",
+        "hear_around", "list_maps", "list_tts_voices", "list_waypoints", "listen_for_response", "lookup_melody", "map_item_photo",
         "map_items", "memory_context", "memory_search", "observe", "people_list", "person_photo", "read_logs",
         "read_text", "ros2_node_status", "ros_list", "search_melody",
         "search_web", "show_metrics", "topic_echo", "topic_stats", "vesc_telemetry",
@@ -1983,6 +1983,18 @@ READ_OBJECT_STEMS: Tuple[str, ...] = (
     "номер", "буквы",
 )
 
+#: «Что ты слышишь?», «откуда звук?», «что там шумит?» (группа ``hear``, :data:`HEAR_TOOL`). «Слышишь меня?» - не сюда: это о
+#: микрофоне, группа ``status``.
+HEAR_STEMS: Tuple[str, ...] = ("прислуш",)
+HEAR_FORMS: Tuple[str, ...] = (
+    "что ты слышишь", "что слышишь", "что слышно", "слышишь что-нибудь", "тихо ли тут", "тихо ли там", "тихо ли вокруг",
+)
+HEAR_ASK_STEMS: Tuple[str, ...] = ("откуда", "что это", "что за", "что там", "что тут", "кто там", "где это", "с какой стороны")
+HEAR_SOUND_STEMS: Tuple[str, ...] = (
+    "звук", "шум", "писк", "пищит", "гудит", "гул", "капает", "капан", "стук", "стучит", "жужж", "треск", "трещит", "скрип",
+    "звенит", "звон", "воет", "свист", "тарахт", "шурш",
+)
+
 #: Слова про граф ROS (группа ``ros_graph``, #4516): топики, сервисы, замер частоты и полосы. «сервис» общее слово
 #: (группа ``containers``) и сюда не входит: сервисы ROS открывают только пары «сервисы ros».
 ROS_GRAPH_STEMS: Tuple[str, ...] = (
@@ -2142,6 +2154,8 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
     "observe": ToolGroup(OBSERVE_STEMS, ("observe", "get_perception_context")),
     # надписи перед роботом (rob_box_project#7302): «что тут написано?», «прочитай табличку»
     "read": ToolGroup(READ_STEMS, ("read_text",), forms=READ_FORMS, verbs=READ_VERB_STEMS, objects=READ_OBJECT_STEMS),
+    # что слышно вокруг (rob_box_project#7608): «что ты слышишь?», «откуда этот шум?»
+    "hear": ToolGroup(HEAR_STEMS, ("hear_around",), forms=HEAR_FORMS, verbs=HEAR_ASK_STEMS, objects=HEAR_SOUND_STEMS),
     # статус - после групп оператора (#4286): слово «статус» общее, предмет («контейнеров», «нод») важнее
     "status": ToolGroup(
         ("батар", "заряд", "статус", "видишь", "перед тобой", "слышишь", "как ты", "самочувств", "здоровье", "здоровья", "подожди"),
@@ -5914,13 +5928,21 @@ OBSERVE_PROMISE = "observe.promise"
 READ_TEXT_TOOL = "read_text"
 READ_TEXT_WAIT_S = 40.0
 READ_TEXT_PROMISE = "read_text.promise"
+#: Что слышно вокруг (rob_box_project#7608): робот молча слушает четыре секунды после своих же слов «Сейчас прислушаюсь.» -
+#: до ответа секунд десять. Итог - данные модели хода: ``sounds``, ``side``, ``loudness``.
+HEAR_TOOL = "hear_around"
+HEAR_WAIT_S = 24.0
+HEAR_PROMISE = "hear_around.promise"
 #: Обещание кода перед долгим взглядом: тул → ключ фразы (``turn.promise_look``).
-LOOK_PROMISES: Mapping[str, str] = MappingProxyType({OBSERVE_TOOL: OBSERVE_PROMISE, READ_TEXT_TOOL: READ_TEXT_PROMISE})
+LOOK_PROMISES: Mapping[str, str] = MappingProxyType({
+    OBSERVE_TOOL: OBSERVE_PROMISE, READ_TEXT_TOOL: READ_TEXT_PROMISE, HEAR_TOOL: HEAR_PROMISE,
+})
 PHRASE_KEYS = PHRASE_KEYS + tuple(LOOK_PROMISES.values())
 #: Долгие тулы чтения: сколько исполнитель ждёт итог, с (``execute.wait_s``), вместо срока класса ``query``.
 LONG_QUERY_TOOLS: Mapping[str, float] = MappingProxyType({
     OBSERVE_TOOL: OBSERVE_SECONDS_MAX + OBSERVE_RESULT_SLACK_S,
     READ_TEXT_TOOL: READ_TEXT_WAIT_S,
+    HEAR_TOOL: HEAR_WAIT_S,
 })
 #: Тулы зрения, что ход остановки видит всегда: кто в кадре (лица с именем, если узнаны). По словам поручения срез
 #: их не открывает, а «глянь, там ли …» без них не исполнить.
