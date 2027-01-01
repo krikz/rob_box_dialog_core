@@ -363,7 +363,7 @@ def _build_payload(
     # the default documented in MiniMax's T2A v2 reference.
     audio_setting: dict[str, Any] = {
         "sample_rate": sample_rate,
-        "bitrate": 128000,
+        "bitrate": settings.bitrate,
         "format": (
             fmt.value if fmt != TTSFormat.OGG else "mp3"
         ),  # OGG unsupported, fall back
