@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import urlencode
 
 #: Адрес → разобранный JSON; не вышло — исключение.
@@ -23,6 +23,8 @@ DAYS = 7
 HOURS = (3, 9, 15, 21)
 #: Столько жителей — уже город: других написаний не ищем. «В Париже» — это Париж, а не латвийская деревня Парижа.
 A_CITY = 100_000
+#: Сколько мест искать в словаре, пока не найдётся: запрос пишет модель, и место в нём — не всё, что осталось.
+TRIES = 4
 
 _WORD = re.compile(r"[a-zа-яё]+(?:-[a-zа-яё]+)*", re.IGNORECASE)
 #: «Погода на Новый год» — а Новый Уренгой остаётся городом.
@@ -44,11 +46,15 @@ _ASIDE = (
     "день", "дни", "днем", "утр", "вечер", "ночь", "ночи", "сутки", "понедельник", "вторник", "сред", "четверг",
     "пятниц", "суббот", "год", "точн", "подробн", "почасов", "ближайш", "гисметео", "gismeteo", "яндекс", "weather",
     "forecast", "today", "tomorrow", "росси", "улиц", "какая", "какой", "какие", "будет", "ожида", "сводк", "данн",
-    "брать", "взять", "нужен")
-#: ...и целиком: «в мае» — время, а в Майкопе — место; так же Апрелевка, Воскресенск, Городец, Солнечногорск.
+    "брать", "взять", "нужен", "ночн", "дневн", "суточн", "минимальн", "максимальн", "текущ", "актуальн", "метео",
+    "поселок", "поселк", "горнолыжн")
+#: ...и целиком: «в мае» — время, а в Майкопе — место; так же Апрелевка, Воскресенск, Городец, Солнечногорск, Курортное.
 _ASIDE_WHOLE = re.compile(
-    r"(?:январ|феврал|апрел|июн|июл|сентябр|октябр|ноябр|декабр)[ьяею]|(?:март|август|город)[аеу]?|ма[йяею]|"
+    r"(?:январ|феврал|апрел|июн|июл|сентябр|октябр|ноябр|декабр)[ьяею]|(?:март|август|город|курорт)[аеу]?|ма[йяею]|"
     r"воскресень[еяю]|солнечн(?:о|ая|ый|ое|ые|ую|ой)")
+#: «Ставропольский край Кисловодск»: города в словаре зовутся без края и области.
+_REGION = re.compile(r"(?:республик\w* [\w-]+|[\w-]+(?:ая|ой|ую|ий|ый|ого|ом) (?:автономн\w+ )?(?:област|кра[йяею]|округ|район)\w*)",
+                     re.IGNORECASE)
 _SMALL: FrozenSet[str] = frozenset("в во на для и о об по с со у к до от ли за из не как что там the in for".split())
 
 #: Коды погоды ВМО словами.
@@ -79,13 +85,19 @@ _ADJECTIVE_ENDS: Tuple[Tuple[str, str], ...] = (
     ("ком", "кий"), ("гом", "гий"), ("ом", "ый"), ("ней", "няя"), ("ой", "ая"), ("ких", "кие"), ("ых", "ые"), ("их", "ие"))
 #: Чьи области узнаются и без страны.
 _NEAR = ("Россия", "Украина")
+#: Не нашлась «Новая Ляля» — деревню «Новая» не искать.
+_DESCRIBES = re.compile(r"(?:[оыи]й|[оеыи]е|[ая]я|[оеыи]м|[ыи]х|[ую]ю)$", re.IGNORECASE)
 #: Как место зовут — и как оно записано в словаре: разговорное, одноимённое с деревней, без русского имени в словаре.
 _KNOWN_AS: Mapping[str, str] = {
     "питер": "Санкт-Петербург", "петербург": "Санкт-Петербург", "спб": "Санкт-Петербург", "мск": "Москва",
     "екб": "Екатеринбург", "ростов": "Ростов-на-Дону", "нижнем": "Нижний Новгород", "челны": "Набережные Челны",
     "комсомольск": "Комсомольск-на-Амуре", "орле": "Орёл", "крым": "Симферополь", "подмосковье": "Москва",
     "мурманск": "Murmansk", "ставрополь": "Stavropol’", "алма-ата": "Алматы", "анталья": "Анталия",
-    "шарм-эш-шейх": "Шарм-эль-Шейх", "шарм-аль-шейх": "Шарм-эль-Шейх", "гоа": "Панаджи", "бали": "Денпасар"}
+    "шарм-эш-шейх": "Шарм-эль-Шейх", "шарм-аль-шейх": "Шарм-эль-Шейх", "гоа": "Панаджи", "бали": "Денпасар",
+    # куда ездят кататься: самого курорта в словаре нет, а посёлок рядом — есть
+    "роза хутор": "Эсто-Садок", "чегет": "Терскол", "азау": "Терскол", "игора": "Сосново", "сорочаны": "Яхрома"}
+#: Одноимённых много, а спрашивают об этом: горы над Сочи, а не посёлок на Вятке, хоть он и больше.
+_FAMED: Mapping[str, str] = {"красная поляна": "Краснодарский край"}
 
 
 def asked(query: str) -> Optional[str]:
@@ -96,13 +108,48 @@ def asked(query: str) -> Optional[str]:
         any(word.startswith(_SUN) for word in plain) and any(word.startswith(_SUN_NEAR) for word in plain))
     if not about or any(word.startswith(_NOT_ABOUT) for word in plain):
         return None
-    return " ".join(word for word, key in zip(words, plain)
-                    if key not in _SMALL and not key.startswith(_ASIDE) and not _ASIDE_WHOLE.fullmatch(key))
+    return " ".join(word for word, key in zip(words, plain) if not _aside(key))
+
+
+def _aside(key: str) -> bool:
+    return key in _SMALL or key.startswith(_ASIDE) or bool(_ASIDE_WHOLE.fullmatch(key))
+
+
+def _runs(words: Sequence[str]) -> List[Tuple[int, List[str]]]:
+    """Слова места, что стоят подряд: «Нижний Новгород», — и где они начались. Место пишут с большой буквы (а ею и запрос
+    начинается) и после «в»: такие — раньше."""
+    runs: List[Tuple[int, List[str]]] = []
+    for at, word in enumerate(words):
+        if _aside(_plain(word)):
+            continue
+        if not at or _aside(_plain(words[at - 1])):
+            runs.append((at, []))
+        runs[-1][1].append(word)
+    return sorted(runs, key=lambda run: (not any(word[0].isupper() for word in run[1][run[0] == 0:]),
+                                         not run[0] or _plain(words[run[0] - 1]) not in ("в", "во", "на")))
+
+
+def _names(query: str) -> List[Tuple[str, Tuple[str, ...]]]:
+    """Как в запросе могли назвать место — и что стояло рядом, если это лишь часть; вероятнее — раньше. Пишет запрос модель, и
+    рядом с местом бывает что угодно: 1.01.2027 на «погода в Архызе 2 января 2027 мороз ночная температура» искали город
+    «Архызе ночная», и колонка ответила «поиск вернул пусто»."""
+    whole = asked(query)
+    if not whole:
+        return []
+    names: Dict[str, Tuple[str, ...]] = {}
+    for _at, said in _runs(_WORD.findall(_REGION.sub(" ", _HOLIDAY.sub(" ", query)))):
+        proper = [word for word in said if word[0].isupper()] or said
+        names.setdefault(" ".join(said), ())
+        for part in (" ".join(proper), proper[0], proper[-1]):
+            if not _DESCRIBES.search(part):
+                names.setdefault(part, tuple(word for word in proper if word not in part.split()))
+    return list((names or {whole: ()}).items())[:TRIES]
 
 
 def rows(query: str, fetch: Fetch, home: str) -> List[Dict[str, str]]:
     """Прогноз строкой выдачи поиска: сейчас, сегодня и завтра по часам и неделя. Места такого нет — пусто."""
-    found = _place(asked(query) or home, fetch)
+    names = _names(query) or [(home, ())]
+    found = next(filter(None, (_place(name, fetch, beside) for name, beside in names)), None)
     if found is None:
         return []
     data = fetch(FORECAST_URL + urlencode({
@@ -116,20 +163,30 @@ def rows(query: str, fetch: Fetch, home: str) -> List[Dict[str, str]]:
     return [{"title": f"Прогноз погоды: {where}", "body": _told(data), "url": "https://open-meteo.com/"}]
 
 
-def _place(name: str, fetch: Fetch) -> Optional[Mapping[str, Any]]:
+def _place(name: str, fetch: Fetch, beside: Sequence[str] = ()) -> Optional[Mapping[str, Any]]:
     """Самое людное место с этим именем: Москва — та, что в России, а не в Айдахо. Свой городок ближе чужого города:
-    Луга — под Петербургом, хотя в Сенегале больше."""
+    Луга — под Петербургом, хотя в Сенегале больше. ``name`` — часть названного: ``beside`` рядом — страна или край этого
+    места («Тбилиси Грузия»), или имя такое одно («Романтик Архыз»); иначе «Розы Хутор» нашли бы посёлком под Челябинском."""
     found: List[Mapping[str, Any]] = []
     for spelled in _spellings(name):
         answer = fetch(PLACES_URL + urlencode({"name": spelled, "count": 10, "language": "ru"}))
         found += [row for row in answer.get("results") or () if _plain(row.get("name")) == _plain(spelled)]
         if any(_people(row) >= A_CITY for row in found):
             break
+    if beside:
+        found = [row for row in found if _lies_in(row, beside)] or (found if len(found) == 1 else [])
     return max(found, key=_people, default=None)
 
 
+def _lies_in(row: Mapping[str, Any], names: Sequence[str]) -> bool:
+    """В той ли стране или области место. Сверяем начало слова: «Грузии» — Грузия, «Черкесия» — и с одной «с»."""
+    where = _WORD.findall(_plain(f"{row.get('country')} {row.get('admin1')}"))
+    return any(word.startswith(_plain(name)[:4]) for name in names for word in where)
+
+
 def _people(row: Mapping[str, Any]) -> int:
-    return (row.get("population") or 1) * (10 if row.get("country") == "Россия" else 1)
+    famed = _FAMED.get(_plain(row.get("name")), "?") == row.get("admin1")
+    return (row.get("population") or 1) * (10 if row.get("country") == "Россия" else 1) * (10 if famed else 1)
 
 
 def _spellings(name: str) -> List[str]:
