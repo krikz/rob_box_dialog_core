@@ -40,6 +40,13 @@ def test_trip_to_a_point_keeps_its_phrase_with_the_point(tool, reason, said):
     assert phrase_from_result(result).text == said
 
 
+@pytest.mark.parametrize("tool", [tool for tool in kn.MOTION_TOOLS if tool != kn.FACE_GROUP_TOOL])
+def test_asked_from_the_chat_on_the_cable_it_says_why_it_stays(tool):
+    """Просят издалека, а робот на проводе зарядки (rob_box_project#7608): «Не могу поехать.» не говорило, что с этим делать."""
+    said = phrase_from_result(_result(tool, "on_cable")).text
+    assert said == "Не поеду: я на проводе зарядки и потяну его за собой. Отключите провод и попросите ещё раз."
+
+
 def test_lock_reasons_of_the_class_have_no_slots():
     """Фраза класса звучит у любого тула движения без точки: слотов в ней быть не может."""
     for reason in ("lock_held", "lock_unknown"):
