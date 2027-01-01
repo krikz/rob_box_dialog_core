@@ -117,9 +117,9 @@ def quote(text: str, limit: int) -> str:
 
 
 def turns_in_place(call: "ToolCall") -> bool:
-    """Шаг поворачивает робота на месте: разворот к людям рядом (``knowledge.FACE_GROUP_TOOL``) или ``move_direction``
-    налево/направо (``knowledge.TURN_DIRECTIONS``); вперёд и назад - езда."""
-    if call.tool == kn.FACE_GROUP_TOOL:
+    """Шаг поворачивает робота на месте: разворот к людям рядом (``knowledge.FACE_GROUP_TOOL``), взгляд, куда показали
+    (``LOOK_POINTED_TOOL``), или ``move_direction`` налево/направо (``TURN_DIRECTIONS``); вперёд и назад - езда."""
+    if call.tool in (kn.FACE_GROUP_TOOL, kn.LOOK_POINTED_TOOL):
         return True
     return call.tool == kn.MOVE_DIRECTION_TOOL and call.args.get("direction") in kn.TURN_DIRECTIONS
 
