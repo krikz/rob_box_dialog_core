@@ -256,6 +256,33 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                           'additionalProperties': False},
         'signature': {'params': [], 'required': [], 'accepts_kwargs': False},
         'skill': ('mapping',)},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': False,
+        'destructive': False,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'fast',
+        'event_source': 'topic:/perception/poses',
+        'name': 'count_squats',
+        'description': 'Посчитать вслух приседания человека, который стоит перед камерой, и '
+                       'подсказать, что поправить. Звать на «посчитай приседания», «давай '
+                       'приседать», «потренируй меня», «сколько раз я присяду». Отвечает '
+                       'сразу, считает сам и сам кончит, когда человек перестанет. goal - '
+                       'сколько раз человек собрался присесть, если сказал. Других '
+                       'упражнений не знает.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'goal': {   'type': 'integer',
+                                                        'description': 'До скольких '
+                                                                       'считать; не '
+                                                                       'сказали - 0.',
+                                                        'default': 0,
+                                                        'minimum': 0,
+                                                        'maximum': 200}},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {'params': ['goal'], 'required': [], 'accepts_kwargs': False},
+        'skill': ()},
     {   'llm_visible': True,
         'operator_visible': False,
         'read_only': False,

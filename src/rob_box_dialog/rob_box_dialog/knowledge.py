@@ -853,6 +853,9 @@ FIND_SOUND_ARG = "sound"
 CAMERA_PHOTO_TOOL = "camera_photo"
 #: Аргументы, что самого действия не меняют: с ними и без них вызов тот же (``turn._same_call``). ``people`` - просить ли улыбнуться.
 MANNER_ARGS: Mapping[str, Tuple[str, ...]] = MappingProxyType({CAMERA_PHOTO_TOOL: ("people",)})
+#: Тренер: «посчитай приседания» (rob_box_project#7602). Тул отвечает сразу - как встать перед камерой, а считает и подсказывает вслух
+#: сам, пока человек приседает; модель в это время не зовут, и ход давно кончен. «Хватит» его останавливает: он слышит отмену речи.
+SQUATS_TOOL = "count_squats"
 #: Взгляд робота рядом с перечнем предметов (``tools_view.item_slice``): «где диван?» - и память карты, и кадр сейчас.
 MAP_ITEM_LOOK_TOOL = "get_perception_context"
 LATE_SPOKEN_TOOLS: Tuple[str, ...] = ("navigate_to_waypoint", "navigate_to_coordinates", *FOLLOW_TOOLS, FIND_TOOL,
@@ -925,7 +928,7 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
         "search_web", "show_metrics", "topic_echo", "topic_stats", "vesc_telemetry",
     )},
     **{t: "action.local" for t in (
-        "add_music_material", "camera_photo", "clear_waypoints", "delete_map", "delete_waypoint", "find_similar", "later",
+        "add_music_material", "camera_photo", "clear_waypoints", "count_squats", "delete_map", "delete_waypoint", "find_similar", "later",
         "memory_forget", "memory_save",
         "merge_people", "name_person", "personality_task", "power_off", "rename_map_item", "topic_publish",
         "play_animation", "save_waypoint", "set_music_volume", "set_pitch", "set_speed", "set_tts_provider", "set_voice",
@@ -2006,6 +2009,14 @@ HEAR_SOUND_STEMS: Tuple[str, ...] = (
     "звенит", "звон", "воет", "свист", "тарахт", "шурш",
 )
 
+#: «Посчитай приседания», «потренируй меня», «сделаем зарядку» (группа ``squats``, :data:`SQUATS_TOOL`, rob_box_project#7602). Сама по
+#: себе «зарядка» - провод и станция: зовут её только словами о деле.
+SQUATS_STEMS: Tuple[str, ...] = ("присед", "присяд", "потренир", "трениров", "тренер", "упражнен", "разминк", "разомн")
+SQUATS_FORMS: Tuple[str, ...] = (
+    "делать зарядку", "сделать зарядку", "сделаем зарядку", "делаем зарядку", "проведи зарядку", "проведём зарядку", "проведем зарядку",
+    "утреннюю зарядку", "утренняя зарядка",
+)
+
 #: Слова про граф ROS (группа ``ros_graph``, #4516): топики, сервисы, замер частоты и полосы. «сервис» общее слово
 #: (группа ``containers``) и сюда не входит: сервисы ROS открывают только пары «сервисы ros».
 ROS_GRAPH_STEMS: Tuple[str, ...] = (
@@ -2167,6 +2178,8 @@ TOOL_GROUPS: Mapping[str, ToolGroup] = MappingProxyType({
     "read": ToolGroup(READ_STEMS, ("read_text",), forms=READ_FORMS, verbs=READ_VERB_STEMS, objects=READ_OBJECT_STEMS),
     # что слышно вокруг (rob_box_project#7608): «что ты слышишь?», «откуда этот шум?»
     HEAR_GROUP: ToolGroup(HEAR_STEMS, ("hear_around",), forms=HEAR_FORMS, verbs=HEAR_ASK_STEMS, objects=HEAR_SOUND_STEMS),
+    # тренер (rob_box_project#7602): «посчитай приседания»
+    "squats": ToolGroup(SQUATS_STEMS, ("count_squats",), forms=SQUATS_FORMS),
     # статус - после групп оператора (#4286): слово «статус» общее, предмет («контейнеров», «нод») важнее
     "status": ToolGroup(
         ("батар", "заряд", "статус", "видишь", "перед тобой", "слышишь", "как ты", "самочувств", "здоровье", "здоровья", "подожди"),
@@ -2975,6 +2988,8 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     FIND_TOOL: FIND_TOOL_PHRASES,
     # живой снимок не ушёл, потому что слать некому: словами тула
     CAMERA_PHOTO_TOOL: MappingProxyType({"rejected": MAP_ITEM_SAID}),
+    # тренер: «Считаю. Встань передо мной…» - словами тула
+    SQUATS_TOOL: MappingProxyType({"done": MAP_ITEM_SAID, "rejected": MAP_ITEM_SAID}),
     # предмет карты (rob_box_project#4369): поездка к нему, его кличка и отказ снимка - готовой фразой тула
     MAP_ITEM_TRIP_TOOL: MAP_ITEM_TRIP_PHRASES,
     MAP_ITEM_NAME_TOOL: MAP_ITEM_NAME_PHRASES,
@@ -5831,6 +5846,7 @@ CHAIN_TOOL_NOUNS: Mapping[str, str] = MappingProxyType({
     # у поиска дублей лица аргумент - только код лица (CHAIN_LABEL_CODE_SUFFIX)
     "find_similar": "поиск дублей",
     CAMERA_PHOTO_TOOL: "снимок",
+    SQUATS_TOOL: "приседания",
     LATER_TOOL: "дело на потом",
 })
 #: Статус шага вереницы, который не начинался (стоп, срок, несостоявшаяся поездка). Только внутри вереницы: исполнитель
