@@ -3977,6 +3977,14 @@ def stop_place(chain: "action_chain.Chain", k: int) -> str:
     return ""
 
 
+def shown_place(outcome: "action_chain.StepOutcome") -> str:
+    """Место, которое знает только тул: на что человек показал рукой (``knowledge.SHOWN_PLACE_FIELD`` данных исхода). Другой шаг или
+    показали на пустой пол - ``""``."""
+    if outcome.step.call.tool not in (kn.POINTED_TOOL, kn.LOOK_POINTED_TOOL) or outcome.result is None:
+        return ""
+    return str(outcome.result.data.get(kn.SHOWN_PLACE_FIELD) or "")
+
+
 def goal_turn_at(chain: "action_chain.Chain") -> int:
     """Где вереница спросит «куда ещё» (:func:`more_goal`): перед последним шагом, когда это дорога обратно (поездка
     без реплики и поручения), - иначе после последнего шага (``len(chain.steps)``)."""
@@ -4412,7 +4420,7 @@ async def chain_step(engine: "TurnEngine", chain_run: ChainRun, chain: action_ch
     cut = _halted(engine, chain_run)
     arrived = outcome.status == "done" and not cut
     chain_run.quiet |= outcome.preempted
-    place = stop_place(chain, k)
+    place = shown_place(outcome) or stop_place(chain, k)
     chain_run.notes = stop_notes.opened(place if arrived else "", chain_run.done)
     said = await say_at_stop(engine, chain_run, step) if arrived else ()
     told = await brief_at_stop(engine, chain_run, step, place) if arrived else ()
@@ -4659,8 +4667,11 @@ async def note_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action_cha
 
 def stop_note(step: "action_chain.Step", place: Optional[str] = None) -> str:
     """Реплика хода остановки - пометка кода (``knowledge.STOP_NOTE``): куда приехал (``place``, :func:`stop_place`; не
-    дано - имя точки из вызова) и что модель себе поручила. Слов человека в таком ходе нет."""
+    дано - имя точки из вызова) и что модель себе поручила. Слов человека в таком ходе нет. Повернулся посмотреть, куда
+    показали, - своя (``knowledge.LOOK_NOTE``): никуда он не приехал."""
     place = action_chain.step_label(step.call) if place is None else place
+    if step.call.tool == kn.LOOK_POINTED_TOOL:
+        return kn.LOOK_NOTE.format(place=place or kn.SHOWN_PLACE_UNNAMED, brief=step.call.then)
     return kn.STOP_NOTE.format(place=place or kn.STOP_PLACE_UNNAMED, brief=step.call.then)
 
 

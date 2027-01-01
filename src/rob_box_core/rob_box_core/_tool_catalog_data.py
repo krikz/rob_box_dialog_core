@@ -1441,6 +1441,28 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                           'additionalProperties': False},
         'signature': {'params': ['map_name'], 'required': [], 'accepts_kwargs': False},
         'skill': ('mapping',)},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': False,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'long',
+        'event_source': 'action:/navigate_to_pose',
+        'name': 'look_where_pointed',
+        'description': 'Посмотреть туда, куда человек показывает рукой: повернуться на месте '
+                       'и сказать, что там. Звать на «посмотри туда», «что это вон там?», '
+                       '«повернись туда», «сфотографируй вон то», «прочитай, что вон там '
+                       'написано». Сам посмотрит на руку, повернётся и назовёт предмет, если '
+                       'знает его. Снять, прочитать или рассказать, что там видно, - '
+                       'поручением then: робот уже смотрит туда. Ехать туда - '
+                       'go_where_pointed.',
+        'parameters': {   'type': 'object',
+                          'properties': {},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {'params': [], 'required': [], 'accepts_kwargs': False},
+        'skill': ()},
     {   'llm_visible': True,
         'operator_visible': False,
         'read_only': True,

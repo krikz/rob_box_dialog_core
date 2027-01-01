@@ -850,6 +850,10 @@ FIND_SOUND_ARG = "sound"
 #: Поехать туда, куда человек показывает рукой: «поезжай туда», «встань вон там» (rob_box_project#7602). Тул сам смотрит на руку,
 #: говорит, на что показали, и едет; не показывают - просит показать. Итог - его словами (``summary``).
 POINTED_TOOL = "go_where_pointed"
+#: Посмотреть туда, куда показывают: «глянь вон туда», «что это вон там?», «сфотографируй вон то» (rob_box_project#7602). Тем же
+#: взглядом на руку, но не ехать, а повернуться на месте; назовёт предмет, который там знает. Снять, прочитать, рассказать, что там
+#: видно, - поручением (:data:`STOP_BRIEF_FIELD`): ход с ним - когда робот уже смотрит туда.
+LOOK_POINTED_TOOL = "look_where_pointed"
 #: Живой снимок с камеры - в чат: «пришли фото», «покажи, что видишь», «когда кто-нибудь придёт, пришли фото» (ADR-0182). Тул
 #: называет камеру, кадр берёт и отправляет бот - как по команде /photo. Без него на «пришли фото» модель 8 раз из 8 перечисляла
 #: знакомые лица, а «через час пришли фото с камеры» бралась сделать - и через час отвечала «не могу» (сухой стенд 28.12.2026).
@@ -944,7 +948,8 @@ TOOL_CLASSES: Mapping[str, str] = MappingProxyType({
     # долгие операции навигационного стека (Nav2/картирование): тот же дедлайн 120 с и непрерываемость
     **{t: "action.motion" for t in (
         "approach_person", "continue_mapping", "face_group", "find_person", "find_sound", "finish_mapping", "follow_object",
-        "follow_person", "go_to_map_item", "go_where_pointed", "load_map", "move_direction", "navigate_to_coordinates",
+        "follow_person", "go_to_map_item", "go_where_pointed", "load_map", "look_where_pointed", "move_direction",
+        "navigate_to_coordinates",
         "navigate_to_waypoint", "optimize_map", "patrol", "start_mapping", "stop_navigation",
     )},
     "register_speaker": "action.identity",
@@ -1354,6 +1359,13 @@ STAND_FORMS, STAND_PLACES = ("встань", "встаньте", "стань"), 
 POINTED_NOT_AFTER: Tuple[Tuple[str, ...], ...] = (
     ("где",), ("откуда",), ("же",), ("и", "обратно"), ("и", "назад"), ("и", "сюда"), ("обратно",), ("сюда",),
 )
+#: А не едут - смотрят (:data:`LOOK_POINTED_TOOL`, ``tools_view.look_pointed_named``): «глянь туда», «сфотографируй вон то», «прочитай,
+#: что вон там». Вопрос без глагола - только с «вон»: «что вон там?», а «что там?» спрашивают и о погоде. «Вон из комнаты» - не там.
+LOOK_POINTED_STEMS: Tuple[str, ...] = ("смотр", "посмотр", "глян", "взгля", "погляд", "гляд", "сфот", "сними", "снимок", "снять",
+                                       "прочт", "прочит", "видишь", "видно")
+LOOK_POINTED_QUESTIONS: Tuple[str, ...] = ("что", "чего", "кто", "какой", "какая", "какое", "какие", "чей", "чья", "чье", "чьи",
+                                           "написано")
+LOOK_POINTED_AWAY: Tuple[str, ...] = ("из", "отсюда", "с", "от")
 #: ...и к звуку едут: «подъедь туда, где пищит», «сходи посмотри, что там гремит», «поезжай на звук». Здесь только слова, которые ни с чем
 #: не спутать: рядом с глаголом движения «гул» цеплял бы «поехали гулять», а «выл» - «вылезай».
 GO_TO_SOUND_STEMS: Tuple[str, ...] = (
@@ -1474,7 +1486,7 @@ FACE_GROUP_TOOL = "face_group"
 #: Слова экскурсии и встречи гостей: с глаголом движения срез ставит разворот к людям рядом (:data:`FACE_GROUP_TOOL`).
 TOUR_STEMS: Tuple[str, ...] = ("гост", "экскурс", "групп", "гид")
 #: Повороты на месте: шаг вереницы без своего места - его место у поездки перед ним (``turn.stop_place``).
-TURN_IN_PLACE_TOOLS: Tuple[str, ...] = (MOVE_DIRECTION_TOOL, FACE_GROUP_TOOL)
+TURN_IN_PLACE_TOOLS: Tuple[str, ...] = (MOVE_DIRECTION_TOOL, FACE_GROUP_TOOL, LOOK_POINTED_TOOL)
 #: Направления ``move_direction``, что поворачивают робота на месте (вперёд/назад - езда): такой шаг рядом с поездками -
 #: часть приезда, фраза плана его не называет (``action_chain.turns_in_place``).
 TURN_DIRECTIONS: Tuple[str, ...] = ("налево", "направо")
@@ -1485,7 +1497,7 @@ TURN_DIRECTIONS: Tuple[str, ...] = ("налево", "направо")
 #: к предмету карты (:data:`MAP_ITEM_TRIP_TOOL`, rob_box_project#4369) - тоже.
 MOTION_TOOLS: Tuple[str, ...] = (MOVE_DIRECTION_TOOL, "navigate_to_waypoint", "navigate_to_coordinates", APPROACH_TOOL,
                                  *FOLLOW_TOOLS, FIND_TOOL, MAP_ITEM_TRIP_TOOL, FACE_GROUP_TOOL, PATROL_TOOL, FIND_SOUND_TOOL,
-                                 POINTED_TOOL)
+                                 POINTED_TOOL, LOOK_POINTED_TOOL)
 #: Поездка к цели, которой человек не просил глаголом движения (стенд HIL 17.12.2026 18:25Z: «из санузла сигаретами
 #: тянет — разберись и доложи начальнику» - план модели «загляну в санузел, потом доложу» был верный, а тулов езды в
 #: срезе не было; слово владельца в ТГ 18:51Z: «думаю да, но лучше в таком случае он переспросит и ждёт
@@ -2925,6 +2937,8 @@ FIND_SOUND_PHRASES: Mapping[str, Any] = MappingProxyType({
 POINTED_PHRASES: Mapping[str, Any] = MappingProxyType({
     "done": MAP_ITEM_SAID, "rejected": MAP_ITEM_SAID, "pending": "go_there.started",
 })
+#: ...и взгляд за рукой: «Там диван.», «Не повернулся: тесно, в развороте препятствие.»
+LOOK_POINTED_PHRASES: Mapping[str, Any] = MappingProxyType({"done": MAP_ITEM_SAID, "rejected": MAP_ITEM_SAID})
 #: Исходы поездки, которую кончил стоп (rob_box_project#5524): поздний итог поездки или слежения после стопа того же
 #: агента не звучит (``execute.Executor``) - о стопе сказал стоп. Отменённая поездка - :data:`NAV_CANCELED`,
 #: слежение - :data:`FOLLOW_STOPPED` (успех: «стой» и есть его конец).
@@ -3062,6 +3076,7 @@ TOOL_PHRASES: Mapping[str, Mapping[str, Any]] = MappingProxyType({
     FIND_SOUND_TOOL: FIND_SOUND_PHRASES,
     # «поезжай туда»: «Смотрю, куда показываешь.», дальше - словами тула
     POINTED_TOOL: POINTED_PHRASES,
+    LOOK_POINTED_TOOL: LOOK_POINTED_PHRASES,
     # стоп (#3789): «Останавливаюсь.» / «Я и так стою.» по виду отмены, а не «Приехал.» класса
     STOP_TOOL: STOP_TOOL_PHRASES,
     # поворот на месте (rob_box_project#6137): «Повернулся.» по данным исхода (``kind=turn``, тул #6138), а не
@@ -4731,12 +4746,14 @@ PROGRESS_PHRASES: Mapping[str, str] = MappingProxyType({"llm": PROGRESS_LLM_PHRA
 #: класса движения (стенд HIL 19.12.2026 11:09:35Z: экскурсия, ход по приезде в аудиторию 101, разворот 170° - 7 с).
 SEARCH_TOOL = "search_web"
 PROGRESS_TOOL_PHRASES: Mapping[str, str] = MappingProxyType({FACE_GROUP_TOOL: "face_group.progress",
+                                                               LOOK_POINTED_TOOL: "look_there.progress",
                                                                SEARCH_TOOL: "search.progress"})
 #: Тул ушёл и столько секунд не отвечает - его фраза ожидания звучит сразу, а не через ``PROGRESS_AFTER_S``. На «кто
 #: чемпион мира по шахматам» робот молчал шесть с половиной секунд: искал в интернете и читал найденное (28.12.2026).
 #: Колонка в такой паузе говорит «сейчас поищу», и Шифу велел роботу так же. Ответ из-под руки (прогноз дома, курс)
-#: приходит раньше срока: фразы нет.
-PROGRESS_TOOL_AFTER_S: Mapping[str, float] = MappingProxyType({SEARCH_TOOL: 0.4})
+#: приходит раньше срока: фразы нет. Взгляд за рукой (:data:`LOOK_POINTED_TOOL`) - так же: человек стоит с вытянутой рукой и должен
+#: сразу услышать, что на неё смотрят.
+PROGRESS_TOOL_AFTER_S: Mapping[str, float] = MappingProxyType({SEARCH_TOOL: 0.4, LOOK_POINTED_TOOL: 0.4})
 #: Тулы, чей звук идёт мимо очереди речи и без приглушения (клип Химеры играет нода звука): промежуточная фраза рядом
 #: с ним ложится поверх звука (rob_box_project#5572, живой ход 12.12 14:15Z: ответ модели пришёл через 0,9 с после
 #: фразы, она ещё синтезировалась и прозвучала уже поверх клипа битбокса). Перед таким действием ход снимает
@@ -5769,6 +5786,7 @@ CHAIN_VERBS: Mapping[str, ChainVerb] = MappingProxyType({
     FIND_SOUND_TOOL: _chain_verb("find_sound"),
     # «поезжай туда и подожди»: куда, известно, только когда тул увидел руку
     POINTED_TOOL: _chain_verb("go_there"),
+    LOOK_POINTED_TOOL: _chain_verb("look_there"),
     "request_music": _chain_verb("music"),
     # озвучка на точках маршрута из чата (rob_box_project#3868): «Скажу вслух: Купите слона!», а не «Делаю: …»
     ALOUD_TOOL: _chain_verb("aloud"),
@@ -5777,7 +5795,7 @@ CHAIN_VERBS: Mapping[str, ChainVerb] = MappingProxyType({
     LATER_TOOL: ChainVerb("chain.plan.later", CHAIN_VERB_DEFAULT.did, CHAIN_VERB_DEFAULT.missed),
 })
 #: ...а эти тулы говорят о сделанном сами, полем ``summary``: на когда поставлено дело, что нашёл обход, где пищит.
-CHAIN_OWN_WORDS: Tuple[str, ...] = (LATER_TOOL, PATROL_TOOL, FIND_SOUND_TOOL, POINTED_TOOL)
+CHAIN_OWN_WORDS: Tuple[str, ...] = (LATER_TOOL, PATROL_TOOL, FIND_SOUND_TOOL, POINTED_TOOL, LOOK_POINTED_TOOL)
 #: Итог вереницы (§7): начало фразы по исходу, дальше - сделанные и не сделанные шаги фразами :data:`CHAIN_VERBS`.
 CHAIN_DONE_PHRASE = "chain.done"
 CHAIN_STOPPED_PHRASE = "chain.stopped"
@@ -5926,6 +5944,7 @@ CHAIN_TOOL_NOUNS: Mapping[str, str] = MappingProxyType({
     PATROL_TOOL: "комнаты",
     FIND_SOUND_TOOL: "звук",
     POINTED_TOOL: "куда показали",
+    LOOK_POINTED_TOOL: "куда показали",
     # факт длиннее CHAIN_LABEL_MAX_CHARS - «факт», а не «настройка»: стенд 18.12.2026 07:28:21Z - «Не запомнил:
     # настройка. Не подъехал: Пётр Сергеевич. Голос знакомый, но не уверен чей — запоминать не буду.»
     MEMORY_SAVE_TOOL: "факт",
@@ -6022,6 +6041,10 @@ SPEECH_FREE_SOURCES: Tuple[str, ...] = (STOP_SOURCE, REQUEST_SOURCE)
 STOP_NOTE = "[приехал: {place}. Поручение себе по приезде: {brief}]"
 #: Чем назвать место в :data:`STOP_NOTE`, когда у поездки нет имени точки (поездка по координатам).
 STOP_PLACE_UNNAMED = "точка маршрута"
+#: Место, которое назвал сам тул: на что показали рукой (:data:`POINTED_TOOL`, :data:`LOOK_POINTED_TOOL`) - поле его данных. И пометка
+#: хода, когда робот никуда не ехал, а повернулся посмотреть.
+SHOWN_PLACE_FIELD, SHOWN_PLACE_UNNAMED = "target", "место без имени"
+LOOK_NOTE = "[смотришь туда, куда показал человек: {place}. Поручение себе: {brief}]"
 #: Виды слов о сделанном (:data:`DONE_CLAIMS`), что в ходе остановки правда и без тула в команде: робот только что
 #: приехал («Приехал на кафедру, Фёдора Ивановича нет.») - его привезла вереница, а не этот ход.
 STOP_TRUE_CLAIMS: Tuple[str, ...] = ("motion",)

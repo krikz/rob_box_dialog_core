@@ -282,11 +282,15 @@ def motion_named(text: str) -> bool:
     поворот - только просьбой (:func:`infinitive_asked`, :func:`turn_asked`, rob_box_project#6742): «готов проехать
     метр» и «развернулся» - рассказ о роботе, а не команда. «Встань вон там» - тоже поездка (``knowledge.STAND_FORMS``)."""
     said = text or ""
+    return _ride_named(said) or turn_asked(said) and not has_word(said, kn.MOTION_EYES_STEMS)
+
+
+def _ride_named(said: str) -> bool:
+    """Названа ли езда: движение без поворота на месте."""
     if has_word(said, kn.MOTION_VERB_STEMS) or has_form(said, _MOTION_FINITE_FORMS) or motion_led(said):
         return True
-    if infinitive_asked(said) or escort_asked(said) or has_form(said, kn.STAND_FORMS) and has_form(said, kn.STAND_PLACES):
-        return True
-    return turn_asked(said) and not has_word(said, kn.MOTION_EYES_STEMS)
+    return infinitive_asked(said) or escort_asked(said) or (
+        has_form(said, kn.STAND_FORMS) and has_form(said, kn.STAND_PLACES))
 
 
 def escort_asked(text: str) -> bool:
@@ -463,9 +467,11 @@ def motion_led(text: str) -> bool:
 def motion_refusal(tool: str, text: str) -> Optional[str]:
     """Честная фраза отказа, если тул движения вызван в ходе, где человек движение не называл; иначе ``None``.
 
-    Страховка исполнителя поверх среза: что бы ни написала LLM, база без глагола движения не поедет. Пустая реплика
-    (вызов не по голосу человека) отказа не даёт — судить не по чему."""
+    Страховка исполнителя поверх среза: что бы ни написала LLM, база без глагола движения не поедет. Повернуться посмотреть, куда
+    показали («что вон там?»), - можно. Пустая реплика (вызов не по голосу человека) отказа не даёт — судить не по чему."""
     if tool not in kn.MOTION_TOOLS or not (text or "").strip() or motion_named(text):
+        return None
+    if tool == kn.LOOK_POINTED_TOOL and look_pointed_named(text):
         return None
     return phrases.text("motion.rejected.not_asked")
 
@@ -564,13 +570,32 @@ def _ordered(names: set) -> Tuple[str, ...]:
 def pointed_named(text: str) -> bool:
     """Просят ли ехать, а место показывают рукой (``knowledge.POINTED_TOOL``, rob_box_project#7602): глагол движения и «туда», «вон там»,
     «в ту сторону», «куда показываю». «Туда, где пахнет», «туда же» и «туда и обратно» - о месте из разговора. «Туда» бывает о нём и без
-    этих слов - «…съезди туда»: лишний тул в срезе не страшен, а звать ли его, решает модель."""
-    if not motion_named(text):
-        return False
+    этих слов - «…съезди туда»: лишний тул в срезе не страшен, а звать ли его, решает модель. «Повернись туда» - не поездка
+    (:func:`look_pointed_named`)."""
+    return _ride_named(text or "") and (_shown(text) or has_word(text, kn.POINTED_STEMS))
+
+
+def look_pointed_named(text: str) -> bool:
+    """Просят ли посмотреть туда, куда показывают рукой (``knowledge.LOOK_POINTED_TOOL``, rob_box_project#7602): слова взгляда, снимка,
+    чтения или поворота - и «туда», «вон там», «в ту сторону», «куда показываю»; «что вон там?» - и без глагола. Ехать просят - посмотрит
+    там (:func:`pointed_named`). «Что я показываю?» - о вещи в руке."""
     words = name_tokens(text or "")
-    there = any(word == kn.POINTED_THERE and not _told_after(words[at + 1:]) for at, word in enumerate(words))
-    aside = any(tuple(words[at:at + 2]) == kn.POINTED_SIDE for at in range(len(words)))
-    return there or aside or kn.POINTED_LOOK in words or has_word(text, kn.POINTED_STEMS)
+    if _ride_named(text or "") or not (_shown(text) or "куда" in words and has_word(text, kn.POINTED_STEMS)):
+        return False
+    asks = kn.POINTED_LOOK in words and has_form(text, kn.LOOK_POINTED_QUESTIONS)
+    return asks or turn_asked(text) or has_word(text, kn.LOOK_POINTED_STEMS)
+
+
+def _shown(text: str) -> bool:
+    """Место показывают: «туда», «вон», «в ту сторону» - и за ними не сказано, что за место."""
+    words = name_tokens(text or "")
+    for at, word in enumerate(words):
+        rest = words[at + 1:]
+        if word == kn.POINTED_THERE and not _told_after(rest) or tuple(words[at:at + 2]) == kn.POINTED_SIDE:
+            return True
+        if word == kn.POINTED_LOOK and rest and rest[0] not in kn.LOOK_POINTED_AWAY:
+            return True
+    return False
 
 
 def _told_after(rest: Sequence[str]) -> bool:
@@ -624,11 +649,13 @@ def _motion_opened(text: str, moving: bool) -> Tuple[bool, Tuple[str, ...], Tupl
     «Передай Маше, что ужин готов» без слов о поездке - дело до встречи (``later_pass``, ADR-0182): с поиском в срезе
     модель бралась ехать искать (сухой стенд 28.12.2026). Обход (:func:`patrol_named`) - первым, и без глагола движения. Ищут
     звук (:func:`sound_sought`) - перед поиском знакомого поиск звука; едут на звук - перед всеми тулами движения: они занимают срез
-    почти целиком. Может, ехать и не придётся (:func:`sound_questioned`) - поиск звука последним."""
+    почти целиком. Смотрят, куда показали (:func:`look_pointed_named`), - тоже перед ними. Может, ехать и не придётся
+    (:func:`sound_questioned`) - поиск звука последним."""
     drive = _drive(text, moving)
     reports = report_named(text) and (drive or not later_pass.whom(text))
     head = (kn.PATROL_TOOL,) if patrol_named(text) else ()
     head += (kn.FIND_SOUND_TOOL,) if to_a_sound(text) else ()
+    head += (kn.LOOK_POINTED_TOOL,) if look_pointed_named(text) else ()
     head += _driven(drive, follow_named(text), group_named(text), pointed_named(text)) + ((kn.FIND_TOOL,) if reports else ())
     tools, first = _sought(text)
     find = tuple(tool for tool in tools if tool not in head)
@@ -643,7 +670,8 @@ def asked_trip_tools(text: str, moving: bool = False) -> FrozenSet[str]:
     «Поехать: …?» (``turn.unasked_by_words``, rob_box_project#6159)."""
     if _drive(text, moving):
         return frozenset(kn.MOTION_TOOLS)
-    return frozenset(_sought(text)[0] + ((kn.PATROL_TOOL,) if patrol_named(text) else ()))
+    patrol, look = ((kn.PATROL_TOOL,) if patrol_named(text) else ()), ((kn.LOOK_POINTED_TOOL,) if look_pointed_named(text) else ())
+    return frozenset(_sought(text)[0] + patrol + look)
 
 
 def _handoff(agent: str) -> Tuple[str, ...]:
@@ -854,7 +882,7 @@ def _yielded(rest: List[str], room: int) -> List[str]:
 __all__ = ["asked_groups", "asked_trip_tools",
            "available_tools", "camera_asked", "camera_only", "catalogs_asked", "command_groups", "face_asked", "find_named", "follow_named",
            "group_named", "groups_for", "item_slice",
-           "library_asked", "map_item_tools", "motion_led", "motion_named", "motion_refusal", "music_asked",
+           "library_asked", "look_pointed_named", "map_item_tools", "motion_led", "motion_named", "motion_refusal", "music_asked",
            "needs_words", "patrol_named", "pointed_named", "report_named", "requested_groups",
            "robot_asked", "show_asked", "silence_asked", "silent_asked", "sound_sought", "speech_asked", "stop_slice", "trip_amended",
            "voice_asked",
