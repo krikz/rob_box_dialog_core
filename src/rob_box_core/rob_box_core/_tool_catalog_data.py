@@ -1090,6 +1090,27 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
         'skill': ()},
     {   'llm_visible': False,
         'operator_visible': False,
+        'read_only': False,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'long',
+        'event_source': 'action:/navigate_to_pose',
+        'name': 'go_where_pointed',
+        'description': 'Поехать туда, куда человек показывает рукой. Звать, когда место не '
+                       'назвали, а показали: «поезжай туда», «езжай вон туда», «подъедь '
+                       'вон к тому», «встань там, где показываю». Сам посмотрит на руку, '
+                       'поймёт, на что показали - предмет, точка или место на полу, - '
+                       'скажет и поедет. Место названо словом или понятно из разговора - '
+                       'navigate_to_waypoint, go_to_map_item.',
+        'parameters': {   'type': 'object',
+                          'properties': {},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {'params': [], 'required': [], 'accepts_kwargs': False},
+        'skill': ()},
+    {   'llm_visible': False,
+        'operator_visible': False,
         'read_only': True,
         'destructive': False,
         'idempotent': False,

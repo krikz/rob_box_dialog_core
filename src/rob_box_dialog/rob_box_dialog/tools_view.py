@@ -279,11 +279,11 @@ def motion_named(text: str) -> bool:
     и голые направления движение не открывают; «повернись глазами» — взгляд, а не поворот базы. «Едет в точку зал»
     первым словом реплики - тоже команда: так распознаватель отдаёт «едь» (:func:`motion_led`). Неопределённая форма и
     поворот - только просьбой (:func:`infinitive_asked`, :func:`turn_asked`, rob_box_project#6742): «готов проехать
-    метр» и «развернулся» - рассказ о роботе, а не команда."""
+    метр» и «развернулся» - рассказ о роботе, а не команда. «Встань вон там» - тоже поездка (``knowledge.STAND_FORMS``)."""
     said = text or ""
     if has_word(said, kn.MOTION_VERB_STEMS) or has_form(said, _MOTION_FINITE_FORMS) or motion_led(said):
         return True
-    if infinitive_asked(said) or escort_asked(said):
+    if infinitive_asked(said) or escort_asked(said) or has_form(said, kn.STAND_FORMS) and has_form(said, kn.STAND_PLACES):
         return True
     return turn_asked(said) and not has_word(said, kn.MOTION_EYES_STEMS)
 
@@ -538,19 +538,36 @@ def _ordered(names: set) -> Tuple[str, ...]:
     return tuple(name for name in kn.TOOL_GROUPS if name in names)
 
 
-def _driven(drive: bool, follow: bool = False, tour: bool = False) -> Tuple[str, ...]:
+def pointed_named(text: str) -> bool:
+    """Просят ли ехать, а место показывают рукой (``knowledge.POINTED_TOOL``, rob_box_project#7602): глагол движения и «туда», «вон там»,
+    «в ту сторону», «куда показываю». «Туда, где пахнет», «туда же» и «туда и обратно» - о месте из разговора. «Туда» бывает о нём и без
+    этих слов - «…съезди туда»: лишний тул в срезе не страшен, а звать ли его, решает модель."""
+    if not motion_named(text):
+        return False
+    words = name_tokens(text or "")
+    there = any(word == kn.POINTED_THERE and not _told_after(words[at + 1:]) for at, word in enumerate(words))
+    aside = any(tuple(words[at:at + 2]) == kn.POINTED_SIDE for at in range(len(words)))
+    return there or aside or kn.POINTED_LOOK in words or has_word(text, kn.POINTED_STEMS)
+
+
+def _told_after(rest: Sequence[str]) -> bool:
+    return any(tuple(rest[:len(told)]) == told for told in kn.POINTED_NOT_AFTER)
+
+
+def _driven(drive: bool, follow: bool = False, tour: bool = False, pointed: bool = False) -> Tuple[str, ...]:
     """Тулы движения группы навигации в её порядке, когда человек назвал движение глаголом (:func:`motion_named`);
     иначе ``()``. Слежение (``knowledge.FOLLOW_TOOLS``) - только когда человек просил ехать следом (``follow``,
     :func:`follow_named`); иначе слежение за человеком остаётся в хвосте своей группы. Слежения за предметом в группе
     нет (группа - не больше шести тулов, rob_box_project#6074): оно встаёт за тулами группы только по просьбе ехать
     следом («езжай за мячом»); так же разворот к людям рядом (``knowledge.FACE_GROUP_TOOL``, rob_box_project#6270) -
-    по словам экскурсии (``tour``, :func:`group_named`). Место этих тулов в срезе - перед группами
-    (:func:`available_tools`)."""
+    по словам экскурсии (``tour``, :func:`group_named`). Поездка за рукой (``pointed``, :func:`pointed_named`) - первой, и только
+    когда место показывают. Место этих тулов в срезе - перед группами (:func:`available_tools`)."""
     if not drive:
         return ()
     group = tuple(t for t in kn.TOOL_GROUPS[kn.MOTION_GROUP].tools
                   if t in kn.MOTION_TOOLS and (follow or t not in kn.FOLLOW_TOOLS))
-    return group + ((kn.FOLLOW_OBJECT_TOOL,) if follow else ()) + ((kn.FACE_GROUP_TOOL,) if tour else ())
+    shown = (kn.POINTED_TOOL,) if pointed else ()
+    return shown + group + ((kn.FOLLOW_OBJECT_TOOL,) if follow else ()) + ((kn.FACE_GROUP_TOOL,) if tour else ())
 
 
 def group_named(text: str) -> bool:
@@ -587,7 +604,7 @@ def _motion_opened(text: str, moving: bool) -> Tuple[bool, Tuple[str, ...], Tupl
     drive = _drive(text, moving)
     reports = report_named(text) and (drive or not later_pass.whom(text))
     head = (kn.PATROL_TOOL,) if patrol_named(text) else ()
-    head += _driven(drive, follow_named(text), group_named(text)) + ((kn.FIND_TOOL,) if reports else ())
+    head += _driven(drive, follow_named(text), group_named(text), pointed_named(text)) + ((kn.FIND_TOOL,) if reports else ())
     tools, first = _sought(text)
     find = tuple(tool for tool in tools if tool not in head)
     return (drive, head + find, ()) if first else (drive, head, find)
@@ -812,7 +829,7 @@ __all__ = ["asked_groups", "asked_trip_tools",
            "available_tools", "camera_asked", "camera_only", "catalogs_asked", "command_groups", "face_asked", "find_named", "follow_named",
            "group_named", "groups_for", "item_slice",
            "library_asked", "map_item_tools", "motion_led", "motion_named", "motion_refusal", "music_asked",
-           "needs_words", "patrol_named", "report_named", "requested_groups",
+           "needs_words", "patrol_named", "pointed_named", "report_named", "requested_groups",
            "robot_asked", "show_asked", "silence_asked", "silent_asked", "sound_sought", "speech_asked", "stop_slice", "trip_amended",
            "voice_asked",
            "view_asked", "voice_named", "widen_for"]

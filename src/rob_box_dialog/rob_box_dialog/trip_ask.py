@@ -79,7 +79,7 @@ _TARGET_ARGS: Mapping[str, str] = MappingProxyType({
 #: Цель не названа - слова кода по тулу; у остальных - ``TRIP_ASK_PLACE``.
 _UNNAMED: Mapping[str, str] = MappingProxyType({
     kn.APPROACH_TOOL: kn.TRIP_ASK_PERSON, kn.FIND_TOOL: kn.TRIP_ASK_PERSON, kn.PATROL_TOOL: kn.TRIP_ASK_PATROL,
-    kn.FIND_SOUND_TOOL: kn.TRIP_ASK_SOUND})
+    kn.FIND_SOUND_TOOL: kn.TRIP_ASK_SOUND, kn.POINTED_TOOL: kn.TRIP_ASK_POINTED})
 
 
 @dataclass(frozen=True)

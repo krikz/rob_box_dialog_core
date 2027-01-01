@@ -127,10 +127,10 @@ def test_words_along_the_way_claim_nothing():
 
 
 def test_every_trip_that_can_last_has_words_for_the_way():
-    """Кроме обхода: о нём просят и на ночь - по комнатам робот ездит молча."""
+    """Кроме обхода: о нём просят и на ночь - по комнатам робот ездит молча. И кроме поездки за рукой: куда едет, знает только тул."""
     long_trips = [tool for tool in kn.CHAIN_VERBS if tool in kn.LATE_SPOKEN_TOOLS]
     assert long_trips and [tool for tool in long_trips if not kn.CHAIN_VERBS[tool].still] == [
-        kn.PATROL_TOOL, kn.FIND_SOUND_TOOL]
+        kn.PATROL_TOOL, kn.FIND_SOUND_TOOL, kn.POINTED_TOOL]
 
 
 def test_pause_faces_are_scenes_of_the_face():
