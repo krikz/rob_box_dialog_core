@@ -160,7 +160,8 @@ from rob_box_dialog.window_reset import WindowGuard, reset_if_idle, reset_window
 from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks_recall, asks_to_listen, has_form,
                                   has_word, music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
 from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, camera_asked, camera_only, catalogs_asked,
-                                       find_named, item_slice, library_asked, map_item_tools, music_asked,
+                                       find_named, item_slice, library_asked, look_errand, look_pointed_named,
+                                       map_item_tools, music_asked,
                                        needs_words, photo_asked, report_named, robot_asked, show_asked, speech_asked, stop_slice,
                                        tour_asked, view_asked, voice_asked, voice_named)
 from rob_box_dialog.turn_log import (PERFORM_STARTED, SPEECH_OVER, SPEECH_SOUNDING, SPEECH_WAITING, TOOL, USER,
@@ -2376,6 +2377,7 @@ def considered(engine: "TurnEngine", turn: "_Turn", cmd: Command, last: bool) ->
     fresh = their_photos(engine, log, turn, fresh)  # «пришли их» без id (#4505)
     fresh = relayed_answer(turn, fresh)  # «ключи у вахтёра» - тому, кто просил спросить, а не в память (ADR-0182)
     fresh = shown_to_chat(turn, snapshot.agent, fresh)  # «покажи, что видишь» - снимком
+    fresh = looked_for_something(turn, fresh, own_tools(snapshot))  # «сфотографируй вон то»: повернулся - и снял
     fresh = shot_in_silence(turn, snapshot.agent, fresh)  # «улыбнитесь, три, два, один» говорит тул
     fresh = corrected_ambulance(log, turn, fresh)  # сирена/мигалка: ambulance → police_lights (#4694)
     own = own_tools(snapshot)  # звук и сцену, которых у продукта нет, код не заказывает
@@ -2516,6 +2518,22 @@ def shown_to_chat(turn: "_Turn", agent: str, cmd: Command) -> Command:
         return replace(cmd, actions=(shot, *cmd.actions))
     forgotten = called.isdisjoint(kn.PHOTO_TOOLS) and photo_at_the_end(turn.text, cmd)
     return replace(cmd, actions=(*cmd.actions, shot)) if forgotten else cmd
+
+
+def looked_for_something(turn: "_Turn", cmd: Command, own: Collection[str]) -> Command:
+    """«Сфотографируй вон то» - это повернуться и снять, а модель делала одно из двух: пять раз из шести поворачивалась, говорила «Там
+    диван.» и снимка не делала, ещё раз сняла то, что прямо (живая проба 01.01.2027). Повернуться и поручение на месте - по словам
+    человека (``tools_view.look_errand``). Два дела в команде - модель распорядилась сама. ``own`` - тулы продукта."""
+    text = asked_by_person(turn)
+    errand = look_errand(text) if look_pointed_named(text) and kn.LOOK_POINTED_TOOL in own else ""
+    if not errand or len(cmd.actions) != 1 or cmd.ask or cmd.perform:
+        return cmd
+    [call] = cmd.actions
+    looks = call.tool == kn.LOOK_POINTED_TOOL
+    if looks and call.then or not looks and call.tool not in kn.LOOK_ERRAND_TOOLS or any(
+            done.tool == kn.LOOK_POINTED_TOOL for done in turn.acted):
+        return cmd
+    return replace(cmd, actions=(ToolCall(kn.LOOK_POINTED_TOOL, call.args if looks else {}, then=errand),))
 
 
 def photo_at_the_end(text: str, cmd: Command) -> bool:
@@ -4716,11 +4734,24 @@ async def brief_at_stop(engine: "TurnEngine", chain_run: ChainRun, step: "action
 
 
 async def stop_turn(engine: "TurnEngine", turn: _Turn, step: "action_chain.Step", place: Optional[str] = None) -> None:
-    """Работа хода остановки под его сроком: сначала записи робота об этом месте (:func:`recall_place`), потом
-    модель (:func:`understand`)."""
+    """Работа хода остановки под его сроком: сначала записи робота об этом месте (:func:`recall_place`) и взгляд туда, куда
+    показали (:func:`look_there`), потом модель (:func:`understand`)."""
     snap = replace(engine.session.snapshot, epoch=turn.epoch)
     await recall_place(engine, turn, step, snap, place)
+    await look_there(engine, turn, step, snap)
     await understand(engine, turn, snap)
+
+
+async def look_there(engine: "TurnEngine", turn: _Turn, step: "action_chain.Step", snap: SessionSnapshot) -> None:
+    """Повернулся, куда показали, - и смотрит кодом, до модели, как на «кого ты видишь?» (:mod:`look_ask`): два раза из пяти она сказала
+    «больше ничего не вижу», не взглянув (живая проба 01.01.2027). Поручено снять - снимку это не нужно."""
+    import asyncio  # noqa: PLC0415 — asyncio тянет socket: импорт пакета чистый (test_purity)
+
+    sees = look_ask.TOOL in tools_for(agent_spec(snap.agent), snap.owners)
+    if not sees or step.call.tool != kn.LOOK_POINTED_TOOL or has_word(step.call.then or "", kn.LOOK_PHOTO_STEMS):
+        return
+    await asyncio.sleep(kn.LOOK_SETTLE_S)
+    await engine._execute(turn, (ToolCall(look_ask.TOOL),), snap)
 
 
 async def talk_at_stop(engine: "TurnEngine", chain_run: ChainRun, words: Sequence[str]) -> int:

@@ -586,6 +586,16 @@ def look_pointed_named(text: str) -> bool:
     return asks or turn_asked(text) or has_word(text, kn.LOOK_POINTED_STEMS)
 
 
+def look_errand(text: str) -> str:
+    """Что сделать, повернувшись туда, куда показали (``knowledge.LOOK_ERRAND_PHOTO`` и соседи). «Посмотри туда», «повернись туда» -
+    только повернуться: пусто."""
+    if has_word(text, kn.LOOK_PHOTO_STEMS):
+        return kn.LOOK_ERRAND_PHOTO
+    if has_word(text, (*kn.READ_STEMS, *kn.READ_VERB_STEMS)):
+        return kn.LOOK_ERRAND_READ
+    return kn.LOOK_ERRAND_TELL if has_form(text, kn.LOOK_POINTED_QUESTIONS) or has_word(text, ("видишь", "видно")) else ""
+
+
 def _shown(text: str) -> bool:
     """Место показывают: «туда», «вон», «в ту сторону» - и за ними не сказано, что за место."""
     words = name_tokens(text or "")

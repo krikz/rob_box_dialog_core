@@ -19,8 +19,10 @@ from rob_box_dialog.deadline import TurnDeadline
 from rob_box_dialog.owners import OWNERS, owner_of
 from rob_box_dialog.respond import ActionResult
 from rob_box_dialog.session import Session
-from rob_box_dialog.tools_view import asked_trip_tools, look_pointed_named, motion_named, motion_refusal, pointed_named
-from rob_box_dialog.turn import Answer, _Turn, offered_tools, outcome_phrase, settle, shown_place, stop_note
+from rob_box_dialog.tools_view import (asked_trip_tools, look_errand, look_pointed_named, motion_named, motion_refusal,
+                                       pointed_named)
+from rob_box_dialog.turn import (Answer, _Turn, looked_for_something, offered_tools, outcome_phrase, settle, shown_place,
+                                 stop_note)
 from rob_box_dialog.words import done_claims
 from stop_stand import Ports, engine_for, trip  # noqa: E402 - стенд рядом
 
@@ -142,11 +144,18 @@ def test_words_of_a_step():
 
 def test_look_and_do_runs_as_a_chain(visible, monkeypatch):
     """«Сфотографируй вон то»: повернулся - и ход с поручением, в котором видно, на что показали."""
-    for name in ("STOP_SPEECH_POLL_S", "STOP_REPLY_WINDOW_S", "STOP_REPLY_WINDOW_AFTER_WORDS_S", "STOP_REPLY_STT_LAG_S"):
-        monkeypatch.setattr(kn, name, 0.0)
     cmd = parse({"actions": [{"tool": LOOK, "args": {}, kn.STOP_BRIEF_FIELD: "скажи, что там"}]})
     checked = validate(cmd, [LOOK, "navigate_to_waypoint"])
     assert isinstance(checked, Command) and ac.runs_as_chain(checked.actions), checked
+    ports = looked(monkeypatch, "Робот, что это вон там?", cmd, parse({"speech": "Там диван, а на нём кот."}))
+    assert ("say", "Там диван, а на нём кот.") in ports.log, ports.log
+
+
+def looked(monkeypatch, text, *answers):
+    """Просьба и рука: что робот сделал и сказал по порядку, пока модель отвечала ``answers``."""
+    for name in ("STOP_SPEECH_POLL_S", "STOP_REPLY_WINDOW_S", "STOP_REPLY_WINDOW_AFTER_WORDS_S", "STOP_REPLY_STT_LAG_S",
+                 "LOOK_SETTLE_S"):
+        monkeypatch.setattr(kn, name, 0.0)
 
     class Seeing(Ports):
         async def execute(self, actions, snapshot, turn_id):
@@ -155,16 +164,79 @@ def test_look_and_do_runs_as_a_chain(visible, monkeypatch):
             return [replace(one, data={**one.data, **shown}) if one.tool == LOOK else one for one in results]
 
     async def main():
-        ports = Seeing([Answer(cmd, "stub"), Answer(parse({"speech": "Там диван, а на нём кот."}), "stub")])
+        ports = Seeing([Answer(answer, "stub") for answer in answers])
         engine = engine_for(ports)
-        await engine.run(Addressed("Робот, что это вон там?", VOICE))
+        await engine.run(Addressed(text, VOICE))
         await settle(engine)
         return ports
 
-    ports = asyncio.run(main())
-    asked = [text for kind, text in ports.log if kind == "ask"] if hasattr(ports, "log") else []
-    said = [text for kind, text in ports.log if kind == "say"]
-    assert "Там диван, а на нём кот." in said, (asked, said)
+    return asyncio.run(main())
+
+
+@pytest.mark.parametrize("text, errand, sees", [
+    ("Робот, что это вон там?", kn.LOOK_ERRAND_TELL, True), ("Робот, прочитай, что вон там написано", kn.LOOK_ERRAND_READ, True),
+    ("Робот, сфотографируй вон то", kn.LOOK_ERRAND_PHOTO, False)])
+def test_the_forgotten_errand_is_given_by_the_code(visible, monkeypatch, text, errand, sees):
+    """Модель позвала один взгляд. Код помнит, зачем, и рассказ - по тому, что видно сейчас: на пробе модель два раза из пяти сказала
+    «больше ничего не вижу», не взглянув. Снимку этот взгляд не нужен."""
+    ports = looked(monkeypatch, text, parse({"actions": [{"tool": LOOK, "args": {}}]}), parse({"speech": "Вот."}))
+    done = [row for row in ports.log if row[0] in ("go", "look")]
+    assert done == [("go", LOOK), *[("look", "get_perception_context")] * sees], ports.log
+    asked = [words for kind, words in ports.log if kind == "ask"]
+    assert errand in asked[1] and "диван" in asked[1] and ("say", "Вот.") in ports.log
+
+
+def test_just_look_there(visible, monkeypatch):
+    """«Посмотри вон туда»: повернулся, назвал, что там знает, - и всё."""
+    ports = looked(monkeypatch, "Робот, посмотри вон туда", parse({"actions": [{"tool": LOOK, "args": {}}]}))
+    assert [row for row in ports.log if row[0] != "ask"] == [("go", LOOK), ("say", "Там диван.")], ports.log
+
+
+@pytest.mark.parametrize("text, errand", [
+    ("Робот, сфотографируй вон то", kn.LOOK_ERRAND_PHOTO), ("сфоткай-ка вон ту штуку", kn.LOOK_ERRAND_PHOTO),
+    ("сними на камеру вон того кота", kn.LOOK_ERRAND_PHOTO), ("прочитай, что вон там написано", kn.LOOK_ERRAND_READ),
+    ("что написано вон на той табличке?", kn.LOOK_ERRAND_READ), ("что это вон там такое?", kn.LOOK_ERRAND_TELL),
+    ("посмотри туда, что там", kn.LOOK_ERRAND_TELL), ("видишь вон ту коробку?", kn.LOOK_ERRAND_TELL),
+    ("Робот, посмотри туда", ""), ("повернись туда", ""), ("посмотри в ту сторону", ""),
+])
+def test_what_to_do_there_is_in_the_words_of_the_person(text, errand):
+    """Живая проба 01.01.2027, «сфотографируй вон то»: пять раз из шести модель звала один взгляд, и снимка не было."""
+    turn = _Turn("t1", 0, text, VOICE, TurnDeadline(60.0))
+    assert look_errand(text) == errand
+    command = Command(actions=(ToolCall(LOOK, {}),))
+    assert looked_for_something(turn, command, (LOOK,)).actions == (ToolCall(LOOK, {}, then=errand or None),)
+    assert looked_for_something(turn, command, ("navigate_to_waypoint",)) is command, "у продукта такого тула нет"
+
+
+@pytest.mark.parametrize("tool", [kn.CAMERA_PHOTO_TOOL, "read_text", "get_perception_context"])
+def test_first_turn_there_then_do_it(tool):
+    """Ещё раз из шести модель сняла то, что прямо перед роботом, а не то, на что показали."""
+    turn = _Turn("t1", 0, "Робот, сфотографируй вон то", VOICE, TurnDeadline(60.0))
+    command = Command(actions=(ToolCall(tool, {"people": False}),), speech="Снимаю.")
+    assert looked_for_something(turn, command, (LOOK,)).actions == (ToolCall(LOOK, {}, then=kn.LOOK_ERRAND_PHOTO),)
+    turn.acted = (ToolCall(LOOK, {}),)
+    assert looked_for_something(turn, command, (LOOK,)) is command, "уже повернулся"
+
+
+@pytest.mark.parametrize("text, command", [
+    ("сфотографируй вон то", Command(actions=(ToolCall(LOOK, {}, then="сфотографируй кота"),))),
+    ("сфотографируй вон то", Command(actions=(ToolCall(LOOK, {}), ToolCall(kn.CAMERA_PHOTO_TOOL, {})))),
+    ("сфотографируй вон то", Command(actions=(ToolCall(THERE, {}),))),
+    ("сфотографируй вон то", Command(speech="Не вижу.")),
+    ("сфотографируй меня", Command(actions=(ToolCall(kn.CAMERA_PHOTO_TOOL, {}),))),
+    ("прочитай табличку", Command(actions=(ToolCall("read_text", {}),))),
+], ids=["поручено", "снимает сама", "поездка", "без дела", "человека", "то, что прямо"])
+def test_the_model_that_has_decided_is_left_alone(text, command):
+    turn = _Turn("t1", 0, f"Робот, {text}", VOICE, TurnDeadline(60.0))
+    assert looked_for_something(turn, command, (LOOK,)) is command
+
+
+def test_a_note_of_the_code_is_not_a_request():
+    """Ход с поручением: его слова - не просьба человека, второго взгляда с тем же поручением нет."""
+    turn = _Turn("t1", 0, "[смотришь туда, куда показал человек: диван. Поручение себе: сфотографируй]", kn.STOP_SOURCE,
+                 TurnDeadline(60.0))
+    command = Command(actions=(ToolCall(kn.CAMERA_PHOTO_TOOL, {}),))
+    assert looked_for_something(turn, command, (LOOK,)) is command
 
 
 def test_a_look_beside_a_trip_is_not_a_place():
