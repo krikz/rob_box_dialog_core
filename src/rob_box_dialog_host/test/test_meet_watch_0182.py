@@ -3,7 +3,18 @@
 import pytest
 
 from rob_box_dialog.later_events import LEFT, LEFT_S
-from rob_box_dialog_host.meet_watch import BODY_FRAMES, EYES_S, GONE_S, HEARD_S, HERE_S, LEFT_TELL_S, TELL_S, WHO_S, MeetWatch
+from rob_box_dialog_host.meet_watch import (
+    BODY_FRAMES,
+    EYES_S,
+    GONE_S,
+    HEARD_S,
+    HERE_S,
+    LEFT_TELL_S,
+    LOWERED_S,
+    TELL_S,
+    WHO_S,
+    MeetWatch,
+)
 
 
 class Eyes:
@@ -233,6 +244,34 @@ def test_an_unknown_sound_is_not_told():
     ears = Eyes()
     ears.watch.sound("thunder")
     assert ears.told == []
+
+
+def test_a_raised_hand_is_told_at_once_with_its_place():
+    eyes = Eyes()
+    eyes.now += 300
+    eyes.watch.sign("hand_up", -0.4)
+    assert [(seen.name, seen.away, seen.here, seen.place) for seen in eyes.told] == [("*hand_up", 300.0, 0.0, -0.4)]
+    eyes.watch.sign("thumb_up")
+    assert len(eyes.told) == 1, "такого знака нет"
+
+
+def test_the_hand_lowered_and_raised_again_is_a_new_sign():
+    eyes = Eyes()
+    for _ in range(10):
+        eyes.watch.sign("hand_up", 0.1)
+        eyes.now += 0.2
+    assert {seen.away for seen in eyes.told} == {0.0}, "всё та же рука"
+    eyes.now += LOWERED_S + 5
+    eyes.watch.sign("hand_up", 0.7)
+    assert eyes.told[-1].away == pytest.approx(LOWERED_S + 5.2) and eyes.told[-1].place == 0.7
+
+
+def test_a_hand_raised_to_the_busy_robot_waits_a_little():
+    eyes = Eyes(ready=False)
+    eyes.watch.sign("hand_up")
+    eyes.ready, eyes.now = True, eyes.now + HERE_S - 1
+    eyes.watch.tick()
+    assert eyes.names() == ["*hand_up"]
 
 
 def test_how_long_nobody_is_near():

@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional, Sequence, Tuple
 
-from rob_box_dialog import later_events, later_meet, later_spoken, phrases
+from rob_box_dialog import later_events, later_meet, later_sign, later_spoken, phrases
 from rob_box_dialog.later_ask import WAKE_UP, Order
 from rob_box_dialog.later_deed import ACT, REMIND, TIMER, Deed
 from rob_box_dialog.tools_view import rides
@@ -79,6 +79,8 @@ def promise_to_wait(deed: Deed, waited: str, known: bool) -> str:
         return f"{told}{name} {phrases.text('later.word.enough')}"
     if deed.meet in (later_events.UNPLUGGED, later_events.LEFT):
         told = f"{told} {phrases.text('later.happened.slowly' if deed.meet == later_events.UNPLUGGED else 'later.happened.alone')}"
+    if later_sign.is_sign(deed.meet):
+        told = f"{told} {phrases.text('later.happened.far')}"
     if deed.manner:
         told = f"{told} {phrases.text('later.manner.kept')}"
     elif deed.each:

@@ -192,6 +192,16 @@ def test_every_time_but_not_for_every_bark():
     assert len(robot.hears("bark", away=AGAIN_S)) == 1
 
 
+def test_the_same_bark_told_again_is_not_the_next_one():
+    """О лае диалог говорит ещё минуту, раз в четыре секунды, а сообщение идёт не мгновенно: это не второй лай."""
+    robot = Robot()
+    robot.ask("каждый раз, когда залает собака")
+    robot.now += 1000.02
+    assert len(robot.hears("bark", away=1000.0, here=0.0)) == 1
+    robot.now += 4.18
+    assert robot.hears("bark", away=1000.0, here=4.1) == ()
+
+
 def test_a_robot_without_an_ear_says_so():
     robot = Robot(hears=False)
     assert robot.ask("когда залает собака") == "Звуков я сейчас не различаю, только речь. Скажи мне сам — сделаю."

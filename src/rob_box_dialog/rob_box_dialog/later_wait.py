@@ -24,6 +24,9 @@ WAIT_S = 7 * DAY
 BACK_S, NOBODY_S, AGAIN_S = 2 * MINUTE, MINUTE, 10 * MINUTE
 #: ...а провод и музыка (``later_events.OwnState``) просто переменились: до просьбы было наоборот.
 CHANGE_S = 1
+#: Пока человек рядом, о нём говорят раз за разом, а часы у диалога и у списка разные: началась встреча не позже чем через столько
+#: после прошлого раза - это она и есть, с.
+SAME_S = 1.0
 #: Поездка подошла, а робот на зарядке: столько он ждёт, пока отключат провод.
 HELD_S = 15 * MINUTE
 #: Сколько после вопроса слова человека ещё ответ на него.
@@ -33,13 +36,14 @@ ANSWER_S = 3 * MINUTE
 class Seen(NamedTuple):
     """Кто перед роботом: ``name`` - имя (не узнан - пусто) или ключ события (``later_events``), ``aliases`` - клички, ``away`` - сколько
     секунд его не было до этого (не видел ни разу - сколько робот смотрит), ``here`` - сколько он уже здесь. Кличку ему самому не говорят (ADR-0164). ``said`` - что он ответил,
-    когда робот спросил его по чужой просьбе."""
+    когда робот спросил его по чужой просьбе. ``place`` - где он в кадре, от -1 слева до 1 справа: чья рука поднята; не знаем - ``None``."""
 
     name: str = ""
     aliases: Tuple[str, ...] = ()
     away: float = 0.0
     here: float = 0.0
     said: str = ""
+    place: Optional[float] = None
 
     def wire(self) -> str:
         """Одной строкой JSON - от диалога владельцу списка."""
@@ -50,9 +54,10 @@ def seen_of(line: Any) -> Optional[Seen]:
     """Из :meth:`Seen.wire`; не разобралось - ``None``."""
     try:
         data = json.loads(line)
+        place = data.get("place")
         return Seen(str(data["name"]), tuple(str(alias) for alias in data["aliases"]), float(data["away"]), float(data["here"]),
-                    str(data.get("said") or ""))
-    except (TypeError, ValueError, KeyError):
+                    str(data.get("said") or ""), None if place is None else float(place))
+    except (AttributeError, TypeError, ValueError, KeyError):
         return None
 
 
@@ -84,7 +89,7 @@ def is_time(deed: Deed, seen: Seen, now: float) -> bool:
         return seen.away >= later_manner.REARM_S and now - seen.here > deed.last and now - deed.last >= later_manner.REARM_S
     if deed.meet == LEFT:  # ``here`` - сколько никого нет; в чате просят, когда рядом уже пусто, - срок всё равно с просьбы
         return min(seen.here, now - deed.asked) >= LEFT_S and now - seen.here > deed.last
-    return not deed.gap or seen.away >= deed.gap and now - seen.here >= max(deed.asked, deed.last)
+    return not deed.gap or seen.away >= deed.gap and now - seen.here >= (deed.last + SAME_S if deed.last else deed.asked)
 
 
 def _is_who(deed: Deed, seen: Seen) -> bool:
