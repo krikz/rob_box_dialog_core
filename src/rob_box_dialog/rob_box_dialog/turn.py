@@ -238,7 +238,7 @@ def trip_view(trips: Sequence[Any], left: Optional[float] = None) -> Optional[Ma
     слова вызова последнего (прежнюю цель он вытеснил, rob_box_project#5632): точка или координаты. Слежение за
     человеком (rob_box_project#6036) - за кем: имя вызова или ``knowledge.FOLLOW_ANYONE``; за предметом
     (rob_box_project#6074) - слово предмета из вызова. Поиск знакомого (rob_box_project#6151) - кого ищет: имя
-    вызова. Поездка к предмету карты (rob_box_project#4369) - предмет словом вызова: «диван», «Барсик». Не едет -
+    вызова; поиск звука - что: «писк». Поездка к предмету карты (rob_box_project#4369) - предмет словом вызова: «диван», «Барсик». Не едет -
     ``None``. ``left`` - остаток пути (:func:`trip_left`): у поездки к месту он идёт полем ``meters_left``, на
     глаз."""
     if not trips:
@@ -249,6 +249,8 @@ def trip_view(trips: Sequence[Any], left: Optional[float] = None) -> Optional[Ma
     if tool == kn.FIND_TOOL:
         return {"driving": True, "searching": _followed(trips[-1].args)}
     args = trips[-1].args
+    if tool == kn.FIND_SOUND_TOOL:
+        return {"driving": True, "searching": str(args.get(kn.FIND_SOUND_ARG) or kn.CHAIN_TOOL_NOUNS[tool])}
     place = args.get(kn.MAP_ITEM_ARG if tool == kn.MAP_ITEM_TRIP_TOOL else kn.NAV_WAYPOINT_ARG)
     far = {} if left is None else {"meters_left": action_chain.rough_meters(left)}
     if isinstance(place, str) and place.strip():

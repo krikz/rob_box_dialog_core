@@ -78,7 +78,8 @@ _TARGET_ARGS: Mapping[str, str] = MappingProxyType({
     "navigate_to_waypoint": kn.WAYPOINT_ARG, kn.MAP_ITEM_TRIP_TOOL: kn.MAP_ITEM_ARG, kn.PATROL_TOOL: kn.PATROL_ARG})
 #: Цель не названа - слова кода по тулу; у остальных - ``TRIP_ASK_PLACE``.
 _UNNAMED: Mapping[str, str] = MappingProxyType({
-    kn.APPROACH_TOOL: kn.TRIP_ASK_PERSON, kn.FIND_TOOL: kn.TRIP_ASK_PERSON, kn.PATROL_TOOL: kn.TRIP_ASK_PATROL})
+    kn.APPROACH_TOOL: kn.TRIP_ASK_PERSON, kn.FIND_TOOL: kn.TRIP_ASK_PERSON, kn.PATROL_TOOL: kn.TRIP_ASK_PATROL,
+    kn.FIND_SOUND_TOOL: kn.TRIP_ASK_SOUND})
 
 
 @dataclass(frozen=True)
