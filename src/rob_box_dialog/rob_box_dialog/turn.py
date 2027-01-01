@@ -106,6 +106,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import memory
 from rob_box_dialog import pickup_parties
 from rob_box_dialog import siren_ask
+from rob_box_dialog import slang
 from rob_box_dialog import speech_show
 from rob_box_dialog.place_words import listed_places, named_places
 from rob_box_dialog.route_words import (only_waiting, says_it_skips, says_it_stays, says_it_waits, told_not_to_go,
@@ -5830,6 +5831,7 @@ class TurnEngine:
         words = f"{user_text(turn, self._voices())}{places_note(self, turn)}{route_note(self, turn)}{confirm_note(self, turn)}"
         words += later_manner.note(self._ports, turn_speaker(snap, turn), turn.phrase_faces, turn.source)
         words += ded_moroz.note(turn.text, history, snap.agent)
+        words += slang.note(turn.text, history, snap.agent, turn.wake_words)
         words += in_detail.note(turn.text, history, snap.agent, turn.source, turn.wake_words)
         messages.append({"role": "user", "content": f"{context}\n\n{words}"})
         return messages

@@ -66,6 +66,14 @@ def test_json_in_the_text_is_the_command_itself():
     assert asked == 1 and command.speech == "Сто два."
 
 
+@pytest.mark.parametrize("content", [
+    "<command>\n<speech>Скибиди-дубиди-ду!</speech>\n</command>", "<speech>Скибиди-дубиди-ду!</speech>"])
+def test_a_command_printed_in_tags_is_its_words(content):
+    """Колонка, 01.01.2027: модель напечатала команду тегами, и теги ушли бы в динамик."""
+    command, _log, asked = _ask(content)
+    assert asked == 1 and command.speech == "Скибиди-дубиди-ду!"
+
+
 def test_words_next_to_a_tool_give_way_to_it():
     """Слова рядом с вызовом — «сейчас поищу»: действие важнее, а о нём скажет код."""
     command, _log, asked = _ask(_calls("search_web", {"query": "почему снег скрипит"}, content="Сейчас узнаю."))
@@ -80,7 +88,7 @@ def test_a_promise_in_plain_words_is_still_judged():
 
 
 @pytest.mark.parametrize("content", [
-    '{"speech": "Сто', "", "   ", '<invoke name="memory_save"><parameter name="fact">любит чай</parameter></invoke>'])
+    '{"speech": "Сто', "", "   ", "<command><speech>Сто дв", '<invoke name="memory_save"><parameter name="fact">любит чай</parameter></invoke>'])
 def test_a_scrap_is_not_speech(content):
     command, _log, asked = _ask(content, _calls(kn.COMMAND_TOOL, {"speech": "Слушаю."}))
     assert asked == 2 and command.speech == "Слушаю."
