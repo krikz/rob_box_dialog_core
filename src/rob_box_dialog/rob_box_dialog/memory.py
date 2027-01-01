@@ -29,6 +29,7 @@ ADR-0130 этапа 3 это ``Acquaintance.id``, смена - в адаптер
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple
 
@@ -160,6 +161,15 @@ def profiled_person(speaker: Any) -> Optional[str]:
     return person if person and getattr(speaker, "name_state", None) == NAME_CONFIRMED else None
 
 
+def reminded(snapshot: Any, text: str) -> Any:
+    """Снимок этого хода. После «новая сессия, забудь этот разговор» факты о собеседнике в него сами не идут
+    (``SessionSnapshot.speaker_memory_visible``), но спросил о них он сам («а что я не ем, ты помнишь?») - идут. Марафон
+    01.01.2027, n1008: факт был, а робот ответил «мне не видно, напомни» - тул памяти модель не позвала."""
+    if snapshot.speaker_memory_visible or not asks_own_memory(text):
+        return snapshot
+    return replace(snapshot, speaker_memory_visible=True)
+
+
 def speaker_memory_block(profile: Optional[Mapping[str, Any]], facts: Iterable[Any]) -> Optional[Dict[str, Any]]:
     """Раздел снимка ``speaker_memory``: ``{dialog_count, facts}`` (ключ без данных пропущен), нечего - ``None``.
     Факты - тексты, свежие первыми: не больше ``SPEAKER_FACTS_MAX`` по ``SPEAKER_FACT_MAX_CHARS`` знаков."""
@@ -173,5 +183,5 @@ def speaker_memory_block(profile: Optional[Mapping[str, Any]], facts: Iterable[A
 
 
 __all__ = ["bind_person", "foreign_result", "has_evidence", "memory_owner", "name_fact", "name_facts", "name_outcome",
-           "profiled_person", "refused_read", "speaker_changed", "speaker_memory_block", "unbound_reason",
+           "profiled_person", "refused_read", "reminded", "speaker_changed", "speaker_memory_block", "unbound_reason",
            "voiced_refusals"]

@@ -186,6 +186,7 @@ def _turn(text, ports, agent="personality", owners=OWNERS):
 @pytest.mark.parametrize("text", [
     "робот который сейчас час",
     "ну вот мы сидели и решили спросить робокс робокс сколько сейчас времени",  # живая фраза 26.12.2026 13:20 UTC
+    "робот который час я спрашиваю робот",  # марафон 1.01.2027, n507: имя в конце повторили - время сказала модель
 ])
 def test_the_time_is_told_without_the_model(text):
     ports = Ports()

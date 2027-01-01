@@ -93,8 +93,8 @@ def test_a_question_in_the_speech_keeps_the_words_too():
 
 
 def test_without_a_question_the_next_turn_has_only_its_own_words():
-    ports = Ports([Answer(parse({"speech": "Понял."}), "stub"), Answer(parse({"speech": "Семь утра."}), "stub")])
-    run_turns(ports, HEARD, "Роббокс, который час?")
+    ports = Ports([Answer(parse({"speech": "Понял."}), "stub"), Answer(parse({"speech": "Две."}), "stub")])
+    run_turns(ports, HEARD, "Роббокс, сколько лун у Марса?")
     assert FIND not in ports.asked[1][1]
 
 

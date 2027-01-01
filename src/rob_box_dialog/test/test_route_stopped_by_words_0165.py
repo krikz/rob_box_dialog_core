@@ -193,18 +193,18 @@ def test_model_knows_where_the_robot_goes_by_itself(quick):
     """«А дальше ты куда?» - из пометки кода; после «стоп» её нет: маршрут кончился. Ходу по приезде она не нужна."""
     async def main():
         ports = Road([route("кабинет 101", "кабинет 102", "холл", brief=BRIEF), words(PITCH), words("В сто второй."),
-                      words("Час дня.")])
+                      words("Две.")])
         engine = await at_the_stop(ports)
         await engine.run(Addressed("Робот, а дальше ты куда?", VOICE))
         await engine.run(Addressed("Робот, стоп", VOICE))
-        await engine.run(Addressed("Робот, который час?", VOICE))
+        await engine.run(Addressed("Робот, сколько лун у Марса?", VOICE))
         await asyncio.wait_for(settle(engine), 2.0)
         return [messages[-1]["content"].splitlines()[-1] for messages, _ in ports.asked]
 
     _, arrival, ahead, after = asyncio.run(main())
     assert ahead == "Робот, а дальше ты куда? " + kn.ROUTE_AHEAD_NOTE.format(
         here=kn.ROUTE_HERE_NOTE.format(place="кабинет 101"), places="кабинет 102, холл", amend=kn.ROUTE_AMEND_NOTE)
-    assert after == "Робот, который час?" and arrival == kn.STOP_NOTE.format(place="кабинет 101", brief=BRIEF)
+    assert after == "Робот, сколько лун у Марса?" and arrival == kn.STOP_NOTE.format(place="кабинет 101", brief=BRIEF)
 
 
 # --- «поезжай лучше в холл» -----------------------------------------------------------------------------------------

@@ -20,10 +20,10 @@ from rob_box_dialog.session import Session
 from rob_box_dialog.turn import Answer, TurnEngine
 from rob_box_dialog.turn_log import TurnLog
 
-#: Сценарий марафона после #4077: n808 идёт сразу после n803, где последний ответ робота - «семью восемь».
-N803 = "Робот, стоп, лучше скажи, сколько будет семью восемь."
+#: Сценарий марафона после #4077: n808 идёт сразу после n803 - последнего ответа модели (пример теперь считает код).
+N803 = "Робот, стоп, лучше скажи, сколько лун у Марса."
 N808 = "Робот, повтори последнее ещё раз, я не расслышал."
-FIFTY_SIX = "Семью восемь — пятьдесят шесть."
+TWO_MOONS = "У Марса две луны."
 NOTHING = phrases.text(kn.REPEAT_NOTHING_PHRASE)
 
 
@@ -116,12 +116,12 @@ def test_repeat_is_not_heard_in_silence_and_only_the_personality_has_it():
 
 def test_n808_repeats_the_last_spoken_answer_without_llm():
     """n803 → «пятьдесят шесть» прозвучало; n808 → код говорит его дословно, LLM не зовётся."""
-    ports = Ports([Answer(Command(speech=FIFTY_SIX), "deepseek")])
+    ports = Ports([Answer(Command(speech=TWO_MOONS), "deepseek")])
     engine = _engine(ports)
     _turn(engine, N803)
     agg = _turn(engine, N808)
     assert len(ports.asked) == 1, "второй ход - 0 вызовов LLM"
-    assert ports.said == [FIFTY_SIX, FIFTY_SIX], "повтор дословный"
+    assert ports.said == [TWO_MOONS, TWO_MOONS], "повтор дословный"
     assert (agg.stage, agg.llm_calls) == ("done", 0)
 
 
@@ -157,13 +157,13 @@ def test_code_marks_in_the_window_are_not_repeated():
     """Ход ответил только действием: в окне метка кода «[ответ действием: …]» - это не слова робота. Повтор берёт
     последнюю реплику, которая прозвучала."""
     sad = ToolCall("play_animation", {"animation": "sad"})
-    ports = Ports([Answer(Command(speech=FIFTY_SIX), "deepseek"), Answer(Command(actions=(sad,)), "deepseek")])
+    ports = Ports([Answer(Command(speech=TWO_MOONS), "deepseek"), Answer(Command(actions=(sad,)), "deepseek")])
     engine = _engine(ports)
     _turn(engine, N803)
     _turn(engine, "Робот, покажи молча, как тебе грустно")
     assert any("[ответ действием:" in str(e.content) for e in engine.log.window())
     _turn(engine, "повтори")
-    assert ports.said == [FIFTY_SIX, FIFTY_SIX]
+    assert ports.said == [TWO_MOONS, TWO_MOONS]
 
 
 def test_nothing_spoken_yet_is_an_honest_code_phrase():
@@ -174,7 +174,7 @@ def test_nothing_spoken_yet_is_an_honest_code_phrase():
 
 
 def test_new_session_forgets_what_to_repeat():
-    ports = Ports([Answer(Command(speech=FIFTY_SIX), "deepseek")])
+    ports = Ports([Answer(Command(speech=TWO_MOONS), "deepseek")])
     engine = _engine(ports)
     _turn(engine, N803)
     engine.log.reset()
@@ -186,7 +186,7 @@ def test_repeat_during_a_performance_does_not_edit_or_stop_it():
     """n808 на деле: идёт выступление - «повтори…» не уходит модели, и сегменты никто не правит (было: ``edit_pending``
     заменил сегменты 3–11); выступление не останавливается, а повтор - последняя прозвучавшая реплика хода."""
     poem = Performance("poem", ("Шаг — один, шаг — два.", "Шаг — три, разгоняюсь."))
-    ports = Ports([Answer(Command(speech=FIFTY_SIX), "deepseek"), Answer(Command(perform=poem), "deepseek")],
+    ports = Ports([Answer(Command(speech=TWO_MOONS), "deepseek"), Answer(Command(perform=poem), "deepseek")],
                   perform={"status": "started"})
     engine = _engine(ports)
     _turn(engine, N803)
@@ -196,7 +196,7 @@ def test_repeat_during_a_performance_does_not_edit_or_stop_it():
     _turn(engine, N808)
     assert len(ports.asked) == 2, "повтор - без LLM"
     assert ports.performed == [("poem", False)] and ports.stopped == stopped, "выступление не правится и не гасится"
-    assert ports.said[-1] == FIFTY_SIX and engine.log.performing()
+    assert ports.said[-1] == TWO_MOONS and engine.log.performing()
 
 
 def test_text_channel_agent_has_no_repeat_command():
@@ -253,14 +253,14 @@ def test_n808_repeat_does_not_repeat_the_waiting_filler(monkeypatch):
     """28.10 07:00: «повтори» сказал «Сейчас, соображаю. Семь на восемь — пятьдесят шесть.» - вместе с заглушкой,
     которую робот сказал, пока думала модель. Повтор - только ответ."""
     monkeypatch.setattr(kn, "PROGRESS_AFTER_S", 0.03)
-    ports = SlowPorts([Answer(Command(speech=FIFTY_SIX), "deepseek")])
+    ports = SlowPorts([Answer(Command(speech=TWO_MOONS), "deepseek")])
     engine = _engine(ports)
     _turn(engine, N803)
     assert len(ports.said) == 2 and ports.said[0] in phrases.catalog()[kn.PROGRESS_LLM_PHRASE]
-    assert ports.said[1] == FIFTY_SIX
+    assert ports.said[1] == TWO_MOONS
     assert any(e.filler and e.voiced for e in engine.log.window()), "заглушка в окне модели осталась (человек её слышал)"
     _turn(engine, N808)
-    assert ports.said[-1] == FIFTY_SIX, "повтор - ответ без заглушки"
+    assert ports.said[-1] == TWO_MOONS, "повтор - ответ без заглушки"
     assert len(ports.asked) == 1, "и 0 вызовов LLM на повтор"
 
 
@@ -269,15 +269,15 @@ def test_last_spoken_skips_a_filler_and_an_unanswered_turn_is_not_the_last_spoke
     log.begin("t1", 0, "сколько будет семью восемь")
     log.said("t1", "s1", "Сейчас, соображаю.", filler=True)
     log.spoken("s1", 100)
-    log.said("t1", "s2", FIFTY_SIX)
+    log.said("t1", "s2", TWO_MOONS)
     log.spoken("s2", 100)
-    assert log.last_spoken() == FIFTY_SIX
+    assert log.last_spoken() == TWO_MOONS
     log.begin("t2", 0, "а умножить на девять")
     log.said("t2", "s3", "Дай подумать.", filler=True)
     log.spoken("s3", 100)
-    assert log.last_spoken() == FIFTY_SIX, "ход, сказавший одну заглушку, не «говорил»: повтор идёт к прошлому ответу"
+    assert log.last_spoken() == TWO_MOONS, "ход, сказавший одну заглушку, не «говорил»: повтор идёт к прошлому ответу"
     log.said("t2", "s4", "Дай подумать.", delivered=True, filler=True)  # текстовый канал: та же заглушка
-    assert log.last_spoken() == FIFTY_SIX
+    assert log.last_spoken() == TWO_MOONS
 
 
 def test_filler_flag_survives_a_superseded_phrase_and_a_reset():

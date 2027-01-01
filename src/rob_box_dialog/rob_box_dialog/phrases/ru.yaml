@@ -263,6 +263,11 @@ clock.tomorrow: ["Завтра {weekday}, {date}."]
 clock.after_tomorrow: ["Послезавтра {weekday}, {date}."]
 clock.yesterday: ["Вчера {was} {weekday}, {date}."]
 clock.before_yesterday: ["Позавчера {was} {weekday}, {date}."]
+# «Сколько будет семью восемь?» — считает код (``sum_ask``): пример с одним действием повторяет, чтобы было слышно, что понял.
+sum.is: ["{told} — {value}."]
+sum.total: ["Получается {value}."]
+sum.written: ["{told} {sign} {value}"]
+sum.by_zero: ["На ноль делить нельзя."]
 trip_ask.question: ["Поехать: {targets}? Скажи «да» — поеду."]
 trip_ask.declined: ["Хорошо, не еду."]
 # Маршрут по просьбе из чата Telegram (больше одной поездки, #3868): точки по порядку, под вопросом - кнопки.

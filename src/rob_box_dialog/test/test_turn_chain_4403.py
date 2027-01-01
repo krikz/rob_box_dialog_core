@@ -121,14 +121,14 @@ def test_turn_closes_after_the_plan_and_a_new_reply_gets_its_own_answer():
 
     async def main():
         gate = asyncio.Event()
-        ports = Ports([answer(deletes()), Answer(Command(speech="Двенадцать часов."), "stub")], gate=gate)
+        ports = Ports([answer(deletes()), Answer(Command(speech="У Марса две луны."), "stub")], gate=gate)
         engine = engine_for(ports)
         await engine.run(Addressed("Робот, удали четыре точки", VOICE))
         for _ in range(5):  # задача вереницы стартует на следующих тактах цикла
             await asyncio.sleep(0)
         assert engine.chains and ports.batches == [["хил-вход"]]  # вереница идёт, ход уже закрыт
-        await engine.run(Addressed("Робот, сколько времени?", VOICE))
-        assert "Двенадцать часов." in ports.said
+        await engine.run(Addressed("Робот, сколько лун у Марса?", VOICE))
+        assert "У Марса две луны." in ports.said
         gate.set()
         await settle(engine)
         return ports
