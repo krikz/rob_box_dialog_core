@@ -735,9 +735,11 @@ def _sign_tools(text: str, words: Sequence[str], moving: bool) -> Tuple[str, ...
 
 
 def _carried_tools(text: str, words: Sequence[str]) -> Tuple[str, ...]:
-    """Перечень карты о вещи, которую носят (rob_box_project#7610): «где мой рюкзак?», «куда я дел отвёртку?»."""
+    """Перечень карты о вещи, которую носят (rob_box_project#7610): «где мой рюкзак?», «куда я дел отвёртку?», «покажи мою куртку»."""
     mine = any(word == "где" and after in kn.POSSESSIVE_WORDS for word, after in zip(words, words[1:]))
-    if mine or (has_word(text, kn.CARRIED_WHERE_STEMS) and any(map(_carried_word, words))):
+    shown = has_word(text, kn.CAMERA_SHOW_STEMS) and not set(words).isdisjoint(kn.POSSESSIVE_WORDS)
+    asked = shown or has_word(text, kn.CARRIED_WHERE_STEMS + kn.MAP_ITEM_SHOW_STEMS)
+    if mine or (asked and any(map(_carried_word, words))):
         return (kn.MAP_ITEMS_TOOL,)
     return ()
 
