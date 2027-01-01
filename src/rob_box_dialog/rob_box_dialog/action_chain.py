@@ -97,7 +97,7 @@ def step_label(call: "ToolCall") -> str:
     only = kn.CHAIN_LABEL_ARG.get(call.tool)
     for name, value in ((only, call.args.get(only)),) if only else call.args.items():
         text = value.strip() if isinstance(value, str) else ""
-        if text and _wordy(name, props.get(name, {})) and len(text) <= kn.CHAIN_LABEL_MAX_CHARS:
+        if text and (only or _wordy(name, props.get(name, {}))) and len(text) <= kn.CHAIN_LABEL_MAX_CHARS:
             return text
     return ""
 
@@ -369,10 +369,12 @@ def _head(outcomes: Sequence[StepOutcome], stopped: bool, timed_out: bool) -> Op
     return kn.CHAIN_DONE_PHRASE if all(o.status in (_DONE, _PENDING) for o in outcomes) else None
 
 
-def _skipped_phrase(outcomes: Sequence[StepOutcome], stopped: bool) -> str:
+def _skipped_phrase(outcomes: Sequence[StepOutcome], skipped: Sequence[Step], stopped: bool) -> str:
     """Остаток после несостоявшейся поездки - «Дальше не еду», иначе (стоп, срок) - «Не стал». Стоп погасил и поездку,
-    и остаток - «Не стал»: остаток отменил человек, а не провал поездки (ADR-0165 §12 HIL п. 3)."""
-    if stopped:
+    и остаток - «Не стал»: остаток отменил человек, а не провал поездки (ADR-0165 §12 HIL п. 3). Ехать в остатке некуда -
+    тоже «Не стал»: «Дальше не еду: снимок.» слышал тот, кто просил найти, где пищит, и прислать фото."""
+    rides_on = any(step.call.tool in kn.CHAIN_TRIP_TOOLS for step in skipped)
+    if stopped or not rides_on:
         return kn.CHAIN_SKIPPED_PHRASE
     return kn.CHAIN_MOTION_FAILED_PHRASE if any(map(stops_rest, outcomes)) else kn.CHAIN_SKIPPED_PHRASE
 
@@ -392,32 +394,38 @@ def _told(outcomes: Sequence[StepOutcome], stopped: bool, chain_steps: Sequence[
     """Что итог говорит о шагах: сделанные (кроме сказавших свою реплику остановки, ``StepOutcome.said``), не
     сделанные и причины их владельцев (кроме шага, что шёл при стопе: ``StepOutcome.cut``), не начатые. Сделанный и не
     начатый поворот на месте у поездок - часть приезда (:func:`_named`); не сделанный поворот итог называет. Последними -
-    дела на потом и доклад обхода (:func:`_own_words`).
+    дела на потом и доклад обхода (:func:`_own_words`); не вышло, и тул сказал почему - его слова раньше остатка.
     ``chain_steps`` - шаги всей вереницы, когда ``outcomes`` - только часть её (:func:`step_news`)."""
     steps = chain_steps or [o.step for o in outcomes]
-    own, rest = _own_words(outcomes)
+    said, rest = _own_words(outcomes)
+    why, own = _why_first(said)
     done = _named([o.step for o in rest if o.status == _DONE and not o.said], steps)
     skipped = _named([o.step for o in rest if o.status == kn.CHAIN_STEP_SKIPPED], steps)
     missed = [o for o in rest if o.status not in (_DONE, _PENDING, kn.CHAIN_STEP_SKIPPED)]
     told = _grouped(done, "did")
     told += _grouped([o.step for o in missed], "missed")
-    told += list(dict.fromkeys(_reason(o) for o in missed if o.note and not o.cut))
+    told += list(dict.fromkeys(_reason(o) for o in missed if o.note and not o.cut)) + why
     if skipped:
         items = ", ".join(dict.fromkeys(map(_item, skipped)))
-        told.append(phrases.text(_skipped_phrase(outcomes, stopped), items=items))
+        told.append(phrases.text(_skipped_phrase(outcomes, skipped, stopped), items=items))
     return told + own
 
 
-def _own_words(outcomes: Sequence[StepOutcome]) -> Tuple[List[str], List[StepOutcome]]:
+def _why_first(said: Sequence[Tuple[bool, str]]) -> Tuple[List[str], List[str]]:
+    """Слова тулов (:func:`_own_words`): почему дорога сорвалась - и остальные."""
+    return [text for lost, text in said if lost], [text for lost, text in said if not lost]
+
+
+def _own_words(outcomes: Sequence[StepOutcome]) -> Tuple[List[Tuple[bool, str]], List[StepOutcome]]:
     """Слова тулов, что говорят о себе сами (``knowledge.CHAIN_OWN_WORDS``), и остальные исходы: «Через десять минут вернусь на
     точку старта.», а не «Сделал: через десять минут»; «Кухня: открыто окно.», а не «Обошёл: комнаты.». До дела на потом не
-    дошло - «На потом не поставил: …»."""
+    дошло - «На потом не поставил: …». У слов - сорвалась ли на этом шаге дорога: тогда они - причина (:func:`stops_rest`)."""
     own = {id(o): str(getattr(o.result, "data", {}).get("summary") or "") for o in outcomes
            if o.step.call.tool in kn.CHAIN_OWN_WORDS and not o.cut}
     skipped = [o for o in outcomes if o.step.call.tool == kn.LATER_TOOL and o.status == kn.CHAIN_STEP_SKIPPED]
-    said = [text for text in own.values() if text]
+    said = [(stops_rest(o), own[id(o)]) for o in outcomes if own.get(id(o))]
     if skipped:
-        said.append(phrases.text(kn.CHAIN_LATER_SKIPPED_PHRASE, items=", ".join(_item(o.step) for o in skipped)))
+        said.append((False, phrases.text(kn.CHAIN_LATER_SKIPPED_PHRASE, items=", ".join(_item(o.step) for o in skipped))))
     return said, [o for o in outcomes if not own.get(id(o)) and o not in skipped]
 
 

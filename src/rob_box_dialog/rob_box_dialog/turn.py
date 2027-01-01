@@ -161,7 +161,7 @@ from rob_box_dialog.words import (asks_own_memory_condition, asks_question, asks
                                   has_word, music_stop_claimed, name_tokens, same_stop_rest, strip_wake_word)
 from rob_box_dialog.tools_view import (abilities_asked, asked_trip_tools, available_tools, camera_asked, camera_only, catalogs_asked,
                                        find_named, item_slice, library_asked, map_item_tools, music_asked,
-                                       needs_words, report_named, robot_asked, show_asked, speech_asked, stop_slice,
+                                       needs_words, photo_asked, report_named, robot_asked, show_asked, speech_asked, stop_slice,
                                        tour_asked, view_asked, voice_asked, voice_named)
 from rob_box_dialog.turn_log import (PERFORM_STARTED, SPEECH_OVER, SPEECH_SOUNDING, SPEECH_WAITING, TOOL, USER,
                                      TurnAggregate, TurnLog, clip_sounding, note_started, pending_fillers,
@@ -2505,12 +2505,23 @@ def relayed_answer(turn: "_Turn", cmd: Command) -> Command:
 
 def shown_to_chat(turn: "_Turn", agent: str, cmd: Command) -> Command:
     """«Покажи, что видишь» в чате - снимком: модель смотрит камерой и пересказывает, а показать забывает - 3 ответа из 8 (сухой
-    стенд 28.12.2026). Пересказ остаётся, снимок добавляет код."""
+    стенд 28.12.2026). Пересказ остаётся, снимок добавляет код. «Найди, где пищит, и пришли фото» - снимок в конце дороги: о нём
+    модель забыла раз из девяти (живая проба 01.01.2027)."""
     called = {call.tool for call in (*cmd.actions, *turn.acted)}
-    looks = any(call.tool == kn.MAP_ITEM_LOOK_TOOL for call in cmd.actions)
-    if agent != kn.TEXT_CHANNEL_AGENT or not looks or kn.CAMERA_PHOTO_TOOL in called or not view_asked(turn.text):
+    if agent != kn.TEXT_CHANNEL_AGENT or kn.CAMERA_PHOTO_TOOL in called:
         return cmd
-    return replace(cmd, actions=(ToolCall(kn.CAMERA_PHOTO_TOOL, {}), *cmd.actions))
+    shot = ToolCall(kn.CAMERA_PHOTO_TOOL, {})
+    if any(call.tool == kn.MAP_ITEM_LOOK_TOOL for call in cmd.actions) and view_asked(turn.text):
+        return replace(cmd, actions=(shot, *cmd.actions))
+    forgotten = called.isdisjoint(kn.PHOTO_TOOLS) and photo_at_the_end(turn.text, cmd)
+    return replace(cmd, actions=(*cmd.actions, shot)) if forgotten else cmd
+
+
+def photo_at_the_end(text: str, cmd: Command) -> bool:
+    """Поехать команда решила, а снять, о чём просили, - нет. Обход шлёт снимки сам, поручение на остановке и дело на потом снимут тогда,
+    когда до них дойдёт."""
+    rides = any(call.tool in kn.CHAIN_TRIP_TOOLS and call.tool != kn.PATROL_TOOL for call in cmd.actions)
+    return rides and photo_asked(text) and not postponed(cmd) and not any(call.then for call in cmd.actions)
 
 
 def shot_in_silence(turn: "_Turn", agent: str, cmd: Command) -> Command:

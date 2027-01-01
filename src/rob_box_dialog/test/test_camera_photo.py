@@ -188,6 +188,17 @@ def test_go_there_first_and_then_shoot():
     assert [text["id"] for kind, text in sent if kind == PHOTO_KIND] == ["front"]
 
 
+@pytest.mark.parametrize("text, shot", [
+    ("съезди в столовую и пришли фото", True), ("съезди в столовую и сфоткай, что там", True), ("съезди в столовую", False),
+    ("съезди в столовую, фото не надо", False), ("съезди в столовую к камере", False),
+])
+def test_a_photo_the_model_forgot_is_taken_at_the_end_of_the_way(text, shot):
+    """«Найди, где пищит, и пришли фото»: поехать модель не забывает, а снять - раз из девяти (живая проба 01.01.2027)."""
+    ports = CameraPorts([calls((TRIP, {"waypoint": "столовая"}))])
+    sent = chat(ports, text)
+    assert ports.called == [TRIP] + [PHOTO] * shot and [kind for kind, _ in sent].count(PHOTO_KIND) == shot
+
+
 @pytest.mark.parametrize("text, photos", [("покажи, что видишь", 1), ("что ты видишь?", 0), ("кто перед тобой?", 0)])
 def test_show_me_what_you_see_is_a_photo(text, photos):
     """Модель посмотрела и пересказала, а просили показать: снимок добавляет код - один раз."""

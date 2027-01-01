@@ -277,7 +277,8 @@ def test_cut_step_reason_is_not_spoken_and_the_rest_is_not_started():
 def test_failed_trip_without_a_stop_keeps_its_reason_and_motion_failed_phrase():
     trip, save = trips_and_save()
     outcomes = [_outcome(trip, "rejected", "Впереди препятствие."), _outcome(save, kn.CHAIN_STEP_SKIPPED)]
-    assert ac.summary(outcomes) == "Не доехал: склад. Впереди препятствие. Дальше не еду: диван."
+    assert ac.summary(outcomes) == "Не доехал: склад. Впереди препятствие. Не стал: диван.", "запомнить место - не поездка"
+    assert ac.summary([outcomes[0], _outcome(trip, kn.CHAIN_STEP_SKIPPED)]).endswith("Дальше не еду: склад.")
 
 
 def test_only_stop_all_stops_a_chain():
