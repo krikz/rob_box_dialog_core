@@ -384,10 +384,26 @@ def patrol_named(text: str) -> bool:
     return has_word(said, kn.PATROL_STEMS) or in_order or to_note or (asks and has_word(said, kn.PATROL_OBJECT_STEMS))
 
 
+def sound_sought(text: str) -> bool:
+    """Ищут ли то, что слышно (``knowledge.FIND_SOUND_TOOL``): «найди, где пищит», «поищи, откуда гул»."""
+    return find_named(text) and has_word(text or "", kn.HEAR_SOUND_STEMS + kn.FIND_SOUND_STEMS)
+
+
+def _sought(text: str) -> Tuple[Tuple[str, ...], bool]:
+    """Чем искать, если просили найти, и первым ли: «найди трек», «найди похожих» назвали другую группу - поиск за ней. «Найди, где
+    воет сирена» - первым, хоть звуки и названы: спросили, где. Со звуком и поиск знакомого: «найди Максима, он там стучит»."""
+    if not find_named(text):
+        return (), False
+    others = _named(text, "stems") - {kn.HEAR_GROUP}
+    if sound_sought(text):
+        return (kn.FIND_SOUND_TOOL, kn.FIND_TOOL), not others or has_form(text, kn.FIND_SOUND_FORMS)
+    return (kn.FIND_TOOL,), not others
+
+
 def rides(text: str) -> bool:
-    """Поедет ли робот по этим словам: глагол движения, обход или поиск человека («найди Машу»; «найди трек» - музыка). По ним
-    отложенная просьба ждёт, пока отключат провод зарядки (``later.Later``, ADR-0182)."""
-    return motion_named(text) or patrol_named(text) or (find_named(text) and not _named(text, "stems"))
+    """Поедет ли робот по этим словам: глагол движения, обход или поиск («найди Машу», «найди, где пищит»; «найди трек» - музыка).
+    По ним отложенная просьба ждёт, пока отключат провод зарядки (``later.Later``, ADR-0182)."""
+    return motion_named(text) or patrol_named(text) or _sought(text)[1]
 
 
 def trip_amended(text: str) -> bool:
@@ -561,25 +577,25 @@ def _motion_opened(text: str, moving: bool) -> Tuple[bool, Tuple[str, ...], Tupl
     доложить или передать (:func:`report_named`) ставит поиск перед группами всегда: с глаголом движения и словами
     наблюдения («съезди в санузел — там курят, доложи Петру Сергеевичу») срез полон, и после групп поиск не влез бы.
     «Передай Маше, что ужин готов» без слов о поездке - дело до встречи (``later_pass``, ADR-0182): с поиском в срезе
-    модель бралась ехать искать (сухой стенд 28.12.2026). Обход (:func:`patrol_named`) - первым, и без глагола движения."""
+    модель бралась ехать искать (сухой стенд 28.12.2026). Обход (:func:`patrol_named`) - первым, и без глагола движения. Ищут
+    звук (:func:`sound_sought`) - перед поиском знакомого поиск звука."""
     drive = _drive(text, moving)
     reports = report_named(text) and (drive or not later_pass.whom(text))
     head = (kn.PATROL_TOOL,) if patrol_named(text) else ()
     head += _driven(drive, follow_named(text), group_named(text)) + ((kn.FIND_TOOL,) if reports else ())
-    find = (kn.FIND_TOOL,) if find_named(text) and kn.FIND_TOOL not in head else ()
-    if find and _named(text, "stems"):
-        return drive, head, find
-    return drive, head + find, ()
+    tools, first = _sought(text)
+    find = tuple(tool for tool in tools if tool not in head)
+    return (drive, head + find, ()) if first else (drive, head, find)
 
 
 def asked_trip_tools(text: str, moving: bool = False) -> FrozenSet[str]:
     """Тулы поездки, которые открыли сами слова человека: глагол движения или поправка идущей поездки - все тулы
-    движения; просьба найти человека (:func:`find_named`) - поиск знакомого, об обходе (:func:`patrol_named`) - обход. Слова доклада
+    движения; просьба найти (:func:`find_named`) - поиск знакомого или звука, об обходе (:func:`patrol_named`) - обход. Слова доклада
     (:func:`report_named`) ставят поиск в срез, но ехать не просят. Поездка другим тулом в таком ходе - предложение
     «Поехать: …?» (``turn.unasked_by_words``, rob_box_project#6159)."""
     if _drive(text, moving):
         return frozenset(kn.MOTION_TOOLS)
-    return frozenset(tool for tool, named in ((kn.FIND_TOOL, find_named), (kn.PATROL_TOOL, patrol_named)) if named(text))
+    return frozenset(_sought(text)[0] + ((kn.PATROL_TOOL,) if patrol_named(text) else ()))
 
 
 def _handoff(agent: str) -> Tuple[str, ...]:
@@ -790,5 +806,6 @@ __all__ = ["asked_groups", "asked_trip_tools",
            "group_named", "groups_for", "item_slice",
            "library_asked", "map_item_tools", "motion_led", "motion_named", "motion_refusal", "music_asked",
            "needs_words", "patrol_named", "report_named", "requested_groups",
-           "robot_asked", "show_asked", "silence_asked", "silent_asked", "speech_asked", "stop_slice", "trip_amended", "voice_asked",
+           "robot_asked", "show_asked", "silence_asked", "silent_asked", "sound_sought", "speech_asked", "stop_slice", "trip_amended",
+           "voice_asked",
            "view_asked", "voice_named", "widen_for"]

@@ -646,6 +646,54 @@ TOOL_CATALOG_DATA: tuple[dict[str, Any], ...] = (   {   'llm_visible': True,
                           'additionalProperties': False},
         'signature': {'params': ['id'], 'required': ['id'], 'accepts_kwargs': False},
         'skill': ()},
+    {   'llm_visible': False,
+        'operator_visible': False,
+        'read_only': False,
+        'destructive': True,
+        'idempotent': False,
+        'starts_music': False,
+        'execution_type': 'long',
+        'event_source': 'action:/navigate_to_pose',
+        'name': 'find_sound',
+        'description': 'Найти, где источник звука - пищит, капает, гудит, стучит, - и '
+                       'подъехать к нему. Звать на «найди, где пищит», «поищи, где '
+                       'капает», «что-то гудит - съезди найди». Робот прислушивается, '
+                       'сам отъезжает в несколько мест, прислушивается ещё, подъезжает '
+                       'и говорит, где нашёл. Идёт минуты, всё это время молчит. Просто '
+                       'сказать, откуда звук, никуда не уезжая, - hear_around; найти '
+                       'человека - find_person.',
+        'parameters': {   'type': 'object',
+                          'properties': {   'sound': {   'type': 'string',
+                                                         'description': 'Что ищем: '
+                                                                        'пищит - «писк», '
+                                                                        'капает или '
+                                                                        'течёт - «вода», '
+                                                                        'гудит - «гул». '
+                                                                        'Не сказали или '
+                                                                        'нет в списке - '
+                                                                        'не заполняй.',
+                                                         'enum': [   'писк',
+                                                                     'вода',
+                                                                     'стук',
+                                                                     'гул',
+                                                                     'звонок',
+                                                                     'телефон',
+                                                                     'сирена',
+                                                                     'лай',
+                                                                     'кошка',
+                                                                     'плач',
+                                                                     'крик',
+                                                                     'кашель',
+                                                                     'храп',
+                                                                     'пылесос',
+                                                                     'стекло',
+                                                                     'хлопки',
+                                                                     'салют'],
+                                                         'default': ''}},
+                          'required': [],
+                          'additionalProperties': False},
+        'signature': {'params': ['sound'], 'required': [], 'accepts_kwargs': False},
+        'skill': ()},
     {   'llm_visible': True,
         'operator_visible': False,
         'read_only': False,

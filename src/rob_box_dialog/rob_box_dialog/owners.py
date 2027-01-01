@@ -78,6 +78,7 @@ TOOL_OWNERS: Mapping[str, Tuple[str, ...]] = MappingProxyType(
             "approach_person",
             "face_group",
             "find_person",
+            "find_sound",
             "follow_object",
             "follow_person",
             "go_to_map_item",
