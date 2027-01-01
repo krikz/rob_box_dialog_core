@@ -8,7 +8,8 @@
 Одному кадру не верим: чужое лицо на миг похоже на знакомое, вешалка - на человека. Нужны :data:`FACE_FRAMES` кадра с лицом или
 :data:`BODY_FRAMES` с человеком подряд; маркеру Встречи и узнанному голосу верим сразу. Так же - кошка, собака и мяч: «когда увидишь
 кошку, пришли фото» (``rob_box_dialog.later_events``). Звуку - «когда залает собака, скажи» (``later_hear``) - тоже верим сразу: ухо уже
-проверило его само. Стук короткий, а робот в эту секунду мог говорить: о звуке он скажет ещё :data:`HEARD_S` секунд.
+проверило его само. Стук короткий, а робот в эту секунду мог говорить: о звуке он скажет ещё :data:`HEARD_S` секунд. Поднятой руке
+(``later_sign``) верим сразу: секунду её держали уже до этого. Опустил и поднял снова - новый знак.
 
 «Когда все уйдут» - десять минут никого не видно и не слышно (``later_events.LEFT_S``), а камера при этом жива: шлёт кадры, в которых людей
 нет. Чистый модуль: события и часы даёт хост.
@@ -19,11 +20,12 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass
-from typing import Callable, Dict, Sequence, Tuple
+from typing import Callable, Dict, Optional, Sequence, Tuple
 
 from rob_box_dialog.later_events import LEFT, LEFT_S, THINGS, is_event
 from rob_box_dialog.later_hear import SOUNDS, is_sound
 from rob_box_dialog.later_meet import ANYONE
+from rob_box_dialog.later_sign import SIGNS, is_sign
 from rob_box_dialog.later_wait import Seen
 from rob_box_dialog.words import name_key
 
@@ -31,8 +33,8 @@ from rob_box_dialog.words import name_key
 TOPIC = "/dialog/met"
 #: Кадров, чтобы поверить лицу и чтобы поверить, что это человек; подряд - не реже, чем раз в столько секунд.
 FACE_FRAMES, BODY_FRAMES, FRAME_GAP_S = 2, 3, 3.0
-#: Не видно и не слышно дольше - ушёл, следующий раз будет новой встречей, с.
-GONE_S = 30.0
+#: Не видно и не слышно дольше - ушёл, следующий раз будет новой встречей; руку опустили - следующий знак будет новым, с.
+GONE_S, LOWERED_S = 30.0, 2.0
 #: Столько после последнего кадра или фразы человек ещё рядом, с; столько же после звука о нём ещё стоит сказать.
 HERE_S, HEARD_S = 8.0, 60.0
 #: Как часто повторять, пока он здесь: владелец мог перезапускаться, а робот - освободиться, с.
@@ -57,6 +59,12 @@ class _Visit:
     name: str = ""
     aliases: Tuple[str, ...] = ()
     told: float = -math.inf
+    place: Optional[float] = None
+
+
+def _gone(key: str) -> float:
+    """Через сколько секунд тишины это уже новая встреча."""
+    return LOWERED_S if is_sign(key) else GONE_S
 
 
 def _lasts(key: str) -> float:
@@ -102,6 +110,14 @@ class MeetWatch:
             self._note(f"{ANYONE}{heard}", 1, 1, f"{ANYONE}{heard}")
             self.tick()
 
+    def sign(self, shown: str, place: Optional[float] = None) -> None:
+        """Знак рукой: «hand_up»; ``place`` - где этот человек в кадре (:class:`~rob_box_dialog.later_wait.Seen`)."""
+        if shown in SIGNS:
+            key = f"{ANYONE}{shown}"
+            self._note(key, 1, 1, key)
+            self._visits[key].place = place
+            self.tick()
+
     def voice(self, name: str) -> None:
         """Узнан по голосу; ``name`` пусто - голос не узнан."""
         if name:
@@ -130,7 +146,7 @@ class MeetWatch:
             return
         for visit in due:
             visit.told = now
-            self.tell(Seen(visit.name, visit.aliases, round(visit.away, 1), round(now - visit.since, 1)))
+            self.tell(Seen(visit.name, visit.aliases, round(visit.away, 1), round(now - visit.since, 1), place=visit.place))
         if alone:
             self._left_told = now
             self.tell(Seen(LEFT, here=alone))
@@ -149,7 +165,7 @@ class MeetWatch:
         """Кадр или фраза: человек всё ещё здесь - или пришёл, если кадров хватает."""
         now = self._clock()
         visit = self._visits.get(key)
-        if visit is not None and now - visit.last <= GONE_S:
+        if visit is not None and now - visit.last <= _gone(key):
             visit.last = now
             self._anyone = self._anyone if is_event(key) else now
             return
@@ -165,5 +181,5 @@ class MeetWatch:
         self._anyone = self._anyone if is_event(key) else now
 
 
-__all__ = ["BODY_FRAMES", "BODY_SURE", "EYES_S", "FACE_FRAMES", "GONE_S", "HEARD_S", "HERE_S", "LEFT_TELL_S", "MeetWatch", "TELL_S", "TOPIC",
-           "WHO_S"]
+__all__ = ["BODY_FRAMES", "BODY_SURE", "EYES_S", "FACE_FRAMES", "GONE_S", "HEARD_S", "HERE_S", "LEFT_TELL_S", "LOWERED_S", "MeetWatch", "TELL_S",
+           "TOPIC", "WHO_S"]

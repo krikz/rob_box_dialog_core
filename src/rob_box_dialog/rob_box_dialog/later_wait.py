@@ -33,13 +33,14 @@ ANSWER_S = 3 * MINUTE
 class Seen(NamedTuple):
     """Кто перед роботом: ``name`` - имя (не узнан - пусто) или ключ события (``later_events``), ``aliases`` - клички, ``away`` - сколько
     секунд его не было до этого (не видел ни разу - сколько робот смотрит), ``here`` - сколько он уже здесь. Кличку ему самому не говорят (ADR-0164). ``said`` - что он ответил,
-    когда робот спросил его по чужой просьбе."""
+    когда робот спросил его по чужой просьбе. ``place`` - где он в кадре, от -1 слева до 1 справа: чья рука поднята; не знаем - ``None``."""
 
     name: str = ""
     aliases: Tuple[str, ...] = ()
     away: float = 0.0
     here: float = 0.0
     said: str = ""
+    place: Optional[float] = None
 
     def wire(self) -> str:
         """Одной строкой JSON - от диалога владельцу списка."""
@@ -50,9 +51,10 @@ def seen_of(line: Any) -> Optional[Seen]:
     """Из :meth:`Seen.wire`; не разобралось - ``None``."""
     try:
         data = json.loads(line)
+        place = data.get("place")
         return Seen(str(data["name"]), tuple(str(alias) for alias in data["aliases"]), float(data["away"]), float(data["here"]),
-                    str(data.get("said") or ""))
-    except (TypeError, ValueError, KeyError):
+                    str(data.get("said") or ""), None if place is None else float(place))
+    except (AttributeError, TypeError, ValueError, KeyError):
         return None
 
 

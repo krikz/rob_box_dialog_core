@@ -341,6 +341,9 @@ later.happened.snore: ["Слышу храп."]
 later.happened.vacuum: ["Гудит пылесос."]
 later.happened.clap: ["Слышу хлопки."]
 later.happened.firework: ["Слышу салют."]
+# рука выше головы (``later_sign``): у взрослого она над краем кадра, пока он ближе двух метров
+later.happened.hand_up: ["Вижу поднятую руку."]
+later.happened.far: ["Только не вплотную: руку над головой вижу метров с двух."]
 # условное слово: «когда я скажу „вечеринка“, включи музыку» (``later_spoken``)
 later.word.enough: ["Помню, пока не отменишь."]
 later.word.by_name: ["Только начни с имени: «робот, {word}»."]
@@ -355,6 +358,7 @@ later.refused.later_low: ["О севшей батарее я скажу и са�
 later.refused.later_already_off: ["Провода сейчас и так нет. Скажи — сделаю сразу."]
 later.refused.later_already_on: ["Я и так на зарядке. Скажи — сделаю сразу."]
 later.refused.later_deaf: ["Звуков я сейчас не различаю, только речь. Скажи мне сам — сделаю."]
+later.refused.later_blind: ["Рук я сейчас не различаю. Придумай условное слово — его услышу."]
 later.refused.later_who: ["Кого ждать? Назови по имени — запомню."]
 later.refused.later_who_you: ["А как тебя зовут? Без имени я тебя потом не узнаю."]
 later.refused.later_from_whom: ["От кого передать? Назови имя."]
