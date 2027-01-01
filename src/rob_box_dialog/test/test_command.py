@@ -332,8 +332,9 @@ def test_schema_fields_match_the_dataclasses():
     # поездки вне среза помечает мост, а не модель (#6159)
     assert set(schema) == names(cm.Command) - {"dropped", "moved", "unasked"}
     assert set(schema["ask"]["properties"]) == names(cm.Ask) - {"key"}
-    # с какого сегмента править и голоса сегментов выбирает код (#3700, #4084)
-    assert set(schema["perform"]["properties"]) == names(cm.Performance) - {"from_segment", "voice_per_segment"}
+    # с какого сегмента править и голоса сегментов выбирает код (#3700, #4084), чья реплика - читает по имени в ней
+    assert set(schema["perform"]["properties"]) == names(cm.Performance) - {"from_segment", "voice_per_segment",
+                                                                            "role_per_segment"}
     assert set(schema["perform"]["properties"]["cast"]["items"]["properties"]) == names(cm.Role)
     assert set(schema["expression"]["properties"]) == names(cm.Expression)
     assert set(schema["expression"]["properties"]["face"]["properties"]) == names(cm.FaceScene)
@@ -543,7 +544,7 @@ def test_tale_without_cast_is_a_violation_with_a_hint_3959_4084():
     назвать героев (``cast``, пусто — героев нет) и чья реплика в сегменте; голоса им даёт код."""
     res = bad({"perform": {"kind": "tale", "segments": TALE_SEGMENTS}}, "tale_without_cast", busy=POOL)
     note = cm.explain(res)
-    assert "perform.cast обязателен" in note and "реплика одного говорящего" in note and "голоса героям даст код" in note
+    assert "perform.cast обязателен" in note and kn.HERO_LINE in note and "голоса героям даст код" in note
 
 
 def test_tale_without_heroes_is_the_robot_voice_4084():
@@ -576,13 +577,10 @@ def test_roles_without_any_cast_is_a_violation_with_the_cast_names_4084():
     assert "только name героя из cast" in cm.explain(res)
 
 
-@pytest.mark.parametrize("perform, detail", [
-    ({"cast": [{"name": "Волк", "gender": "male"}]}, "без role_per_segment"),
-    ({"cast": [{"name": n, "gender": "male"} for n in "абвгд"], "role_per_segment": ["", "а", "б"]}, "героев 5"),
-])
-def test_cast_structure_violations_4084(perform, detail):
+def test_cast_structure_violations_4084():
+    perform = {"cast": [{"name": n, "gender": "male"} for n in "абвгд"], "role_per_segment": ["", "а", "б"]}
     res = bad({"perform": {"kind": "tale", "segments": TALE_SEGMENTS, **perform}}, "bad_cast", busy=POOL)
-    assert detail in res.violations[0].detail
+    assert "героев 5" in res.violations[0].detail
 
 
 def test_a_hero_without_a_free_voice_speaks_with_the_voice_of_the_robot_4084():

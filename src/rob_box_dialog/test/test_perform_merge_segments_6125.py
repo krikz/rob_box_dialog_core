@@ -5,7 +5,7 @@
 'Робот', '', 'Мэри', '', …]``), на повторе — 13 при пределе ``SEGMENTS_MAX`` 12: ``invalid:bad_segments`` дважды,
 прозвучало «Не понял, как это сделать. Скажи ещё раз?». Теперь код склеивает соседние сегменты: сначала реплики одного
 говорящего, потом реплику героя с рассказчиком, — пока сегментов больше предела и склейка не длиннее
-``SEGMENT_MAX_CHARS``.
+``SEGMENT_MAX_CHARS``. Предел у рассказа с героями — ``LINES_MAX``: у каждой реплики свой сегмент (01.01.2027).
 """
 
 import pytest
@@ -39,7 +39,8 @@ def test_live_25_segment_retelling_is_merged_not_rejected():
     cmd = _validate({"segments": TALE_25, "role_per_segment": ROLES_25})
     assert isinstance(cmd, Command), cmd
     perf = cmd.perform
-    assert len(perf.segments) <= kn.SEGMENTS_MAX
+    assert len(perf.segments) == kn.LINES_MAX
+    assert [role for role in perf.role_per_segment if role] == [role for role in ROLES_25 if role], "все реплики - героев"
     assert all(len(segment) <= kn.SEGMENT_MAX_CHARS for segment in perf.segments)
     assert " ".join(perf.segments) == " ".join(TALE_25), "склейка не теряет и не переставляет текст"
     assert len(perf.role_per_segment) == len(perf.voice_per_segment) == len(perf.segments)
@@ -47,9 +48,9 @@ def test_live_25_segment_retelling_is_merged_not_rejected():
 
 
 def test_same_speaker_neighbours_are_merged_first():
-    """Повтор 14:02:56Z — 13 сегментов: хватает одной склейки, и это два соседних куска рассказчика."""
-    segments = TALE_25[:13]
-    roles = ["", "Робот", "", "Мэри", "", "", "Робот", "", "Мэри", "", "Робот", "", "Мэри"]
+    """Сегментов на один больше предела: хватает одной склейки, и это два соседних куска рассказчика."""
+    segments = TALE_25[:kn.LINES_MAX + 1]
+    roles = ["", "Робот", "", "Мэри", "", *["", "Робот", "", "Мэри"] * 4]
     cmd = _validate({"segments": segments, "role_per_segment": roles})
     assert isinstance(cmd, Command), cmd
     assert cmd.perform.segments[4] == f"{segments[4]} {segments[5]}"
@@ -58,11 +59,11 @@ def test_same_speaker_neighbours_are_merged_first():
 
 def test_hero_line_goes_to_the_narrator_only_when_needed():
     """Герои и рассказчик строго через один: склеить можно только разных — реплику читает рассказчик."""
-    segments = TALE_25[:13]
-    roles = ["", "Робот", "", "Мэри", "", "Робот", "", "Мэри", "", "Робот", "", "Мэри", ""]
+    segments = TALE_25[:kn.LINES_MAX + 1]
+    roles = [*["", "Робот", "", "Мэри"] * 5, ""]
     cmd = _validate({"segments": segments, "role_per_segment": roles})
     assert isinstance(cmd, Command), cmd
-    assert len(cmd.perform.segments) == kn.SEGMENTS_MAX
+    assert len(cmd.perform.segments) == kn.LINES_MAX
     assert cmd.perform.role_per_segment.count("") == roles.count("")
 
 
@@ -91,7 +92,7 @@ def test_faces_follow_the_merged_segments():
     assert len(cmd.perform.expression_per_segment) == len(cmd.perform.segments) == kn.SEGMENTS_MAX
 
 
-@pytest.mark.parametrize("count", [kn.SEGMENTS_MAX, kn.SEGMENTS_MIN])
+@pytest.mark.parametrize("count", [kn.LINES_MAX, kn.SEGMENTS_MAX, kn.SEGMENTS_MIN])
 def test_valid_count_is_not_touched(count):
     cmd = _validate({"segments": TALE_25[:count], "role_per_segment": ROLES_25[:count]})
     assert isinstance(cmd, Command), cmd

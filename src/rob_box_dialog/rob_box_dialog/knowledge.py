@@ -6343,6 +6343,9 @@ ROLE_NAME_MAX_CHARS = 40
 PERFORM_NARRATOR_ROLES: Tuple[str, ...] = ("", "рассказчик", "рассказчица", "автор", "повествователь", "narrator")
 SEGMENTS_MIN = 2
 SEGMENTS_MAX = 12
+#: Столько сегментов код оставляет выступлению, где говорят герои: модели велено до ``SEGMENTS_MAX``, но каждая реплика -
+#: свой сегмент, и сказка с разговорами выходит в 14-15 (01.01.2027). Склейка отдала бы реплику героя рассказчику.
+LINES_MAX = 20
 SEGMENT_MAX_CHARS = 400
 WHEN: Tuple[str, ...] = ("after_current", "now")
 ASK_EXPECTS: Tuple[str, ...] = ("yes_no", "name", "free")
@@ -7043,21 +7046,21 @@ def _expression_schema() -> Dict[str, Any]:
     })
 
 
-#: Поля ролей выступления в схеме команды: модель называет героев и чья реплика в сегменте, голоса — решение кода.
+#: Поля ролей, которые понимает разбор команды. В схеме из них одно - ``cast``: чья реплика, модель пишет в ней самой
+#: (:data:`HERO_LINE`), а список ``role_per_segment`` рядом с репликами сбивала (:mod:`rob_box_dialog.cast`).
 ROLE_FIELDS: Tuple[str, ...] = ("cast", "role_per_segment")
+#: Как написать, чья это реплика: одна фраза на промпт и подсказки повтора (``command.HINTS``).
+HERO_LINE = ("реплика героя — отдельный сегмент и начинается с его name и двоеточия («Лиса: Пойдём со мной!»), сегмент"
+             " без имени читает рассказчик")
 
 
 def _role_schema() -> Dict[str, Any]:
-    """Роли выступления: ``cast`` — герои с репликами (имя и пол), ``role_per_segment`` — чья реплика в каждом сегменте
-    (``""`` — рассказчик). Голоса ролей в схеме нет: его даёт код (:mod:`rob_box_dialog.cast`), у роли он один на всё
-    выступление — а ``voice_per_segment`` от модели был «голосом на куплет» (песня про енота — двумя голосами)."""
+    """Роли выступления: ``cast`` — герои с репликами (имя и пол); чья реплика в сегменте, видно по имени в его начале.
+    Голоса ролей в схеме нет: его даёт код (:mod:`rob_box_dialog.cast`), у роли он один на всё выступление — а
+    ``voice_per_segment`` от модели был «голосом на куплет» (песня про енота — двумя голосами)."""
     role = _object({"name": {"type": "string", "maxLength": ROLE_NAME_MAX_CHARS}, "gender": _enum(ROLE_GENDERS)},
                    required=("name", "gender"))
-    return {
-        "cast": {"type": "array", "maxItems": PERFORM_CAST_MAX, "items": role},
-        "role_per_segment": {"type": "array", "maxItems": SEGMENTS_MAX,
-                             "items": {"type": "string", "maxLength": ROLE_NAME_MAX_CHARS}},
-    }
+    return {"cast": {"type": "array", "maxItems": PERFORM_CAST_MAX, "items": role}}
 
 
 def command_schema(mode: str = "json") -> Dict[str, Any]:
@@ -7079,11 +7082,11 @@ def command_schema(mode: str = "json") -> Dict[str, Any]:
                                      required=("tool",))},
         "perform": _object({
             "kind": _enum(PERFORM_KINDS),
+            **_role_schema(),  # герои - раньше реплик: модель пишет поля по порядку схемы, и имена ей уже известны
             "segments": {"type": "array", "minItems": SEGMENTS_MIN, "maxItems": SEGMENTS_MAX,
                          "items": {"type": "string", "maxLength": SEGMENT_MAX_CHARS}},
             "backing": _enum(PERFORM_BACKINGS),
             "expression_per_segment": {"type": "array", "maxItems": SEGMENTS_MAX, "items": expression},
-            **_role_schema(),
         }, required=("kind", "segments")),
         "when": _enum(WHEN),
         "edit_pending": {"type": "boolean"},
@@ -7164,10 +7167,9 @@ def _roles_line(perform: Mapping[str, Any]) -> str:
         return f" Всё выступление — голосом робота ({sung})."
     heroes = perform["cast"]["maxItems"]  # предел по голосам звучащего движка (:func:`with_cast`)
     return (f" Роли — только когда в тексте есть герои с репликами ({', '.join(PERFORM_ROLE_KINDS)}; {sung}): cast —"
-            f" герои (name и gender ∈ {{{', '.join(ROLE_GENDERS)}}}, ≤ {heroes}), role_per_segment — чья"
-            " реплика в каждом сегменте (\"\" — рассказчик; сегмент = реплика одного говорящего). Голоса ролям даёт"
-            " код: у героя один голос на всё выступление. У сказки cast обязателен (героев нет — [])."
-            )
+            f" герои (name и gender ∈ {{{', '.join(ROLE_GENDERS)}}}, ≤ {heroes}); {HERO_LINE}. Герои говорят сами:"
+            " их слова — такими репликами, а не в пересказе рассказчика («и закричал: …»). Имя вслух не звучит. Голоса"
+            " ролям даёт код: у героя один голос на всё выступление. У сказки cast обязателен (героев нет — []).")
 
 
 #: Длина выступления, которую модель выбирает сама (текст — её): анекдот — не меньше стольких сегментов, сказка — от и
@@ -7359,8 +7361,8 @@ PROMPT_RULES: Tuple[PromptRule, ...] = (
                f" {' '.join(PLAIN_SPEECH_PUNCTUATION)} (a hyphen inside a word is fine): no quotation marks of any"
                " kind, no dash before direct speech, no brackets, no markup (SSML, tags, Markdown), no emoji. A pause"
                " is the end of a sentence, a new line or a new segment. A hero's words in `perform` are a segment of"
-               " their own, without the hero's name and a colon in front: who speaks is `role_per_segment`. Rap and"
-               " poems: every line of a verse on its own row (a newline)."),
+               " their own that starts with the hero's name from `cast` and a colon. Rap and poems: every line of a"
+               " verse on its own row (a newline)."),
     PromptRule("people_in_speech", (AGENTS[0],),
                f"Speak of people the way a person would: by name; without a name - by the nickname in"
                f" `{ABOUT_ONLY_FIELD}` («тот, кого я зову Бородач в синем») or by"

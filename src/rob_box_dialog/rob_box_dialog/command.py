@@ -111,8 +111,9 @@ class Performance:
     его выбирает код (хост выступления: первый ещё не отданный на звучание), LLM его не задаёт — разбор
     отбрасывает это поле из ответа модели.
 
-    Роли: ``cast`` — герои с репликами (имя и пол), ``role_per_segment`` — чья реплика в сегменте (``""`` —
-    рассказчик); их называет модель. ``voice_per_segment`` — голос каждого сегмента, его решает КОД
+    Роли: ``cast`` — герои с репликами (имя и пол), их называет модель. ``role_per_segment`` — чья реплика в сегменте
+    (``""`` — рассказчик): код читает имя перед репликой («Лиса: Пойдём!», :func:`_name_lines`), в ``segments`` после
+    проверки имён уже нет. ``voice_per_segment`` — голос каждого сегмента, его решает КОД
     (:func:`validate` → :mod:`.cast`): у роли один голос на всё выступление, песня и рэп — голосом робота; ``""`` —
     текущий голос робота. Голос робота он не меняет: это ``set_voice`` (только по явной просьбе)."""
 
@@ -896,8 +897,9 @@ def _validate_form(cmd: Command, available_tools: Collection[str], session: Any,
     # подложка: сначала вид без просьбы о музыке теряет её, потом путь пения подгоняет остальное;
     # число лиц по сегментам правит другое поле выступления и идёт последним, порядок с подложкой не важен
     cmd = _fit_sing_backing(_drop_default_backing(cmd, form), form)
-    # пустые сегменты, длина ролей и герои вне cast, склейка лишних сегментов - до лиц: лица по числу сегментов
-    cmd = _fit_expression_count(_merge_extra_segments(_fit_foreign_roles(_fit_segments(cmd))))
+    # имена перед репликами, пустые сегменты, длина ролей и герои вне cast, склейка лишних сегментов - до лиц: лица по
+    # числу сегментов
+    cmd = _fit_expression_count(_merge_extra_segments(_fit_foreign_roles(_fit_segments(_name_lines(cmd, busy)))))
     cmd = _voice_roles(cmd, busy)
     # тулы, закрытые путём пения, судит _check_sing своим нарушением: не «тула нет в срезе» — мост его не расширяет
     available = set(available_tools) - set(form.closed_tools())
@@ -1922,6 +1924,34 @@ def _check_perform(cmd: Command, busy: Busy) -> None:
 _PER_SEGMENT = ("role_per_segment", "voice_per_segment", "expression_per_segment")
 
 
+def _name_lines(cmd: Command, busy: Busy) -> Command:
+    """Чья реплика, написано в ней самой: «Лиса: Пойдём!» (:func:`.cast.replies`). Имя вслух не звучит: код снимает его и
+    берёт роль отсюда, сегмент без имени читает рассказчик, реплики нескольких героев в одном сегменте расходятся по
+    своим (лицо - у каждой то же). Прислала модель ещё и список ролей - верим ему, пока он не спорит с именами: сбивалась
+    она в нём (:func:`.cast.whose`). Имён нет - роли по списку, а нет и его, всё читает рассказчик: отказ стоил бы ещё
+    одной сказки, а то и «Не понял, как это сделать». Уже решённую команду (``busy.voices`` пуст, голоса есть) не трогает."""
+    perf = cmd.perform
+    if perf is None or not perf.cast or not perform_cast.has_roles(perf.kind):
+        return cmd
+    if perf.voice_per_segment is not None and not busy.voices:
+        return cmd
+    told = perform_cast.replies(perf.segments, perf.cast)
+    if told:
+        return _told_by_heroes(cmd, perf, told)
+    return replace(cmd, dropped=cmd.dropped + ("perform.cast:без реплик",)) if perf.role_per_segment is None else cmd
+
+
+def _told_by_heroes(cmd: Command, perf: Performance, told: Sequence[Tuple[int, Optional[str], str]]) -> Command:
+    """Команда, где сегмент - одна реплика без имени, а чья она, стоит в ``role_per_segment`` (:func:`_name_lines`)."""
+    count, listed, faces = len(perf.segments), perf.role_per_segment or (), perf.expression_per_segment or ()
+    fields: Dict[str, Any] = {"segments": tuple(words for _, _, words in told),
+                              "role_per_segment": perform_cast.whose(told, listed if len(listed) == count else ())}
+    if len(faces) == count:
+        fields["expression_per_segment"] = tuple(faces[i] for i, _, _ in told)
+    notes = (f"perform.segments[{count}->{len(told)}:реплики]",) if len(told) != count else ()
+    return replace(cmd, perform=replace(perf, **fields), dropped=cmd.dropped + notes)
+
+
 def _fit_segments(cmd: Command) -> Command:
     """Структура выступления подгоняется кодом, а не отвергается (М11 05.11 n804: сказка из 10 сегментов с одним
     пустым - ``bad_segments``, на повторе ролей не по числу сегментов - «Не понял, как это сделать»). Пустой сегмент
@@ -1980,27 +2010,33 @@ def _split_verse_lines(perf: Performance) -> Tuple[Performance, List[str]]:
     return replace(perf, **fields), [note]
 
 
+def _segments_max(perf: Performance) -> int:
+    """Сколько сегментов оставить: говорят герои - ``LINES_MAX``, иначе ``SEGMENTS_MAX``."""
+    heroes = perform_cast.has_roles(perf.kind) and perform_cast.speaking(perf.role_per_segment or ())
+    return kn.LINES_MAX if heroes else kn.SEGMENTS_MAX
+
+
 def _merge_extra_segments(cmd: Command) -> Command:
     """Лишние сегменты выступления склеивает код, а не отвергает выступление (rob_box_project#6125, 17.12 14:02Z:
     «да робот расскажи» - пересказ истории сказкой в 25 сегментов, на повторе 13 при пределе ``SEGMENTS_MAX`` -
-    ``bad_segments`` дважды, прозвучало «Не понял, как это сделать»). Пока сегментов больше предела, склеиваются два
-    соседних, вместе не длиннее ``SEGMENT_MAX_CHARS``: сначала реплики одного говорящего (голос тот же), потом
-    реплика героя с соседним рассказчиком (её читает рассказчик), потом реплики двух героев (обе - рассказчиком), в
-    последнюю очередь - последняя реплика героя (он замолкает); из равных - самые короткие вместе (:func:`_merge_rank`).
-    Склейка разных говорящих - роль рассказчика (``""``), лицо
-    склейки - лицо первого сегмента. Голоса сегментов решает код позже (:func:`_voice_roles`); если они уже есть,
-    склеиваются только сегменты одного голоса. Сказка склеивается через пробел, строки рэпа, песни и стиха - через
-    перевод строки. Не уложилось (текста больше, чем ``SEGMENTS_MAX`` сегментов по ``SEGMENT_MAX_CHARS``) - по-прежнему
-    ``bad_segments`` (:func:`_check_segments`). Поправка - в ``dropped`` (``perform.segments[25->12:merged]``)."""
+    ``bad_segments`` дважды, прозвучало «Не понял, как это сделать»). Пока сегментов больше предела
+    (:func:`_segments_max`), склеиваются два соседних, вместе не длиннее ``SEGMENT_MAX_CHARS``: сначала реплики одного
+    говорящего (голос тот же), потом реплика героя с соседним рассказчиком (её читает рассказчик), потом реплики двух
+    героев (обе - рассказчиком), в последнюю очередь - последняя реплика героя (он замолкает); из равных - самые короткие
+    вместе (:func:`_merge_rank`). Склейка разных говорящих - роль рассказчика (``""``), лицо склейки - лицо первого
+    сегмента. Голоса сегментов решает код позже (:func:`_voice_roles`); если они уже есть, склеиваются только сегменты
+    одного голоса. Сказка склеивается через пробел, строки рэпа, песни и стиха - через перевод строки. Не уложилось
+    (текста больше, чем влезет в предел) - по-прежнему ``bad_segments`` (:func:`_check_segments`). Поправка - в
+    ``dropped`` (``perform.segments[25->20:merged]``)."""
     perf = cmd.perform
-    if perf is None or len(perf.segments) <= kn.SEGMENTS_MAX:
+    if perf is None or len(perf.segments) <= _segments_max(perf):
         return cmd
-    count = len(perf.segments)
+    count, most = len(perf.segments), _segments_max(perf)
     texts = [str(segment).strip() for segment in perf.segments]
     per = {name: list(getattr(perf, name)) for name in _PER_SEGMENT
            if getattr(perf, name) is not None and len(getattr(perf, name)) == count}
     sep = " " if perf.kind == "tale" else "\n"
-    while len(texts) > kn.SEGMENTS_MAX:
+    while len(texts) > most:
         i = _merge_choice(texts, per.get("role_per_segment"), per.get("voice_per_segment"), sep)
         if i is None:
             break
@@ -2137,7 +2173,7 @@ def _check_segments(perf: Performance, busy: Busy) -> None:
     «Робот, добавь бит» шлёт ``perform{backing: beat, segments: []}`` — раньше ``bad_segments`` и ход провален."""
     running = busy.active_segment is not None
     low = (0 if perf.backing in kn.PERFORM_BACKING_MOODS else 1) if running else kn.SEGMENTS_MIN
-    if not low <= len(perf.segments) <= kn.SEGMENTS_MAX or not all(perf.segments):
+    if not low <= len(perf.segments) <= _segments_max(perf) or not all(perf.segments):
         raise _Bad("bad_segments", f"{len(perf.segments)} сегментов")
 
 
@@ -2254,16 +2290,13 @@ HINTS: Mapping[str, str] = MappingProxyType({
                           "а если класс неизвестен — все тулы хода)",
     "unknown_tool": "такого тула нет",
     "speech_channel_tool": "речь — поле speech, а не тул в actions",
-    "bad_segments": f"в perform от {kn.SEGMENTS_MIN} до {kn.SEGMENTS_MAX} непустых сегментов, "
-                    "список role_per_segment — по числу сегментов; длинный рассказ — перескажи короче: в сегменте "
-                    f"до {kn.SEGMENT_MAX_CHARS} символов, соседние реплики одного говорящего — один сегмент",
+    "bad_segments": f"в perform от {kn.SEGMENTS_MIN} до {kn.SEGMENTS_MAX} непустых сегментов; длинный рассказ — "
+                    f"перескажи короче: в сегменте до {kn.SEGMENT_MAX_CHARS} символов, соседние реплики одного "
+                    "говорящего — один сегмент",
     perform_cast.TALE_WITHOUT_CAST: "сказка: perform.cast обязателен — герои с репликами (name и gender; героев нет — "
-                                    "[]) и role_per_segment — чья реплика в каждом сегменте (\"\" — рассказчик); "
-                                    "сегмент = реплика одного говорящего, повествование и каждая реплика героя — "
-                                    "отдельные сегменты; голоса героям даст код",
-    perform_cast.BAD_CAST: "роли выступления: в role_per_segment — только name героя из cast или \"\" (рассказчик), по "
-                           "одной роли на сегмент, по числу сегментов; героев с репликами не больше, чем свободных "
-                           "голосов (голоса героев идущего выступления заняты)",
+                                    f"[]); {kn.HERO_LINE}; голоса героям даст код",
+    perform_cast.BAD_CAST: f"роли выступления: {kn.HERO_LINE}; перед репликой — только name героя из cast; героев с "
+                           "репликами не больше, чем свободных голосов (голоса героев идущего выступления заняты)",
     "too_long": "слишком длинно",
     kn.VIOLATION_SPEECH_TOO_LONG: f"слишком длинно для речи: пришли ту же команду, а ответ сделай компактнее — не "
                                   f"длиннее {kn.SPEECH_MAX_CHARS} символов, тот же смысл по тем же данным",
