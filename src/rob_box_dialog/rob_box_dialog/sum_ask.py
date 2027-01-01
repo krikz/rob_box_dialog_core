@@ -44,6 +44,7 @@ _GROUPS: Mapping[str, int] = {
 _TIMES: Mapping[str, int] = {
     "единожды": 1, "одиножды": 1, "дважды": 2, "трижды": 3, "четырежды": 4, "пятью": 5, "шестью": 6, "семью": 7,
     "восемью": 8, "восьмью": 8, "девятью": 9, "десятью": 10}
+_TIMES_SAY: Mapping[int, str] = {count: word for word, count in reversed(tuple(_TIMES.items()))}
 #: Действие между числами. Длинное — раньше: «умножить на» — не просто «на».
 _BETWEEN: Tuple[Tuple[Tuple[str, ...], str], ...] = (
     *(((verb, "на"), "*") for verb in ("умножить", "умножь", "умноженное", "помножить", "помножь", "помноженное")),
@@ -54,10 +55,11 @@ _BETWEEN: Tuple[Tuple[Tuple[str, ...], str], ...] = (
     (("раз", "по"), "*"), (("раза", "по"), "*"), (("по",), "*"), (("на",), "*"))
 #: Просьба с действием впереди: «раздели сто на четыре», «прибавь к пяти три». Действие и чем связаны числа.
 _FIRST: Mapping[str, Tuple[str, Tuple[str, ...]]] = {
-    **dict.fromkeys(("умножь", "умножить", "помножь", "помножить", "перемножь"), ("*", ("на", "и"))),
-    **dict.fromkeys(("раздели", "разделить", "подели", "поделить"), ("/", ("на",))),
-    **dict.fromkeys(("сложи", "сложить"), ("+", ("и", "с"))), **dict.fromkeys(("прибавь", "прибавить"), ("+", ("к",))),
-    **dict.fromkeys(("отними", "отнять", "вычти", "вычесть"), ("-", ("от", "из")))}
+    **dict.fromkeys(("умножь", "умножьте", "умножить", "помножь", "помножить", "перемножь", "перемножьте"), ("*", ("на", "и"))),
+    **dict.fromkeys(("раздели", "разделите", "разделить", "подели", "поделите", "поделить"), ("/", ("на",))),
+    **dict.fromkeys(("сложи", "сложите", "сложить"), ("+", ("и", "с"))),
+    **dict.fromkeys(("прибавь", "прибавьте", "прибавить"), ("+", ("к",))),
+    **dict.fromkeys(("отними", "отнимите", "отнять", "вычти", "вычтите", "вычесть"), ("-", ("от", "из")))}
 _POWERS: Mapping[str, int] = {"квадрате": 2, "кубе": 3}
 _TOLD: Mapping[str, str] = {"+": "плюс", "-": "минус", "*": "умножить на", "/": "разделить на"}
 _SIGNS: Mapping[str, str] = {"+": "+", "-": "−", "*": "×", "/": "÷"}
@@ -83,13 +85,17 @@ def asked(text: str) -> Optional[Sum]:
     plain = not _ASKED.isdisjoint(words) or words[-1:] == ["="]
     if not plain and _NOT_A_SUM.search(said):
         return None
-    while words and words[0] in _AROUND | _ASKED and not _table(words):
+    words = _bare(words)
+    return _table(words) or plain and _pair(words) or _verb_first(words) or _special(words) or _row(words, plain)
+
+
+def _bare(words: List[str]) -> List[str]:
+    """Пример без слов вокруг него: «а скажи, сколько будет …, пожалуйста»."""
+    while words and words[0] in _AROUND | _ASKED:
         del words[0]
     while words and words[-1] in _AROUND | _ASKED | {"="}:
         del words[-1]
-    if words and words[0] in ("из", "от", "к"):  # «из ста вычесть двадцать»
-        del words[0]
-    return _table(words) or _verb_first(words) or _special(words) or _row(words, plain)
+    return words[1:] if words and words[0] in ("из", "от", "к") else words  # «из ста вычесть двадцать»
 
 
 def answer(text: str, digits: bool = False) -> str:
@@ -172,6 +178,15 @@ def _table(words: Sequence[str]) -> Optional[Sum]:
     """«Семью восемь», «дважды два»."""
     number, used = _number_at(words, 1) if words and words[0] in _TIMES else (None, 0)
     return Sum((Fraction(_TIMES[words[0]]), number), "*", words[0]) if number is not None and used + 1 == len(words) else None
+
+
+def _pair(words: Sequence[str]) -> Optional[Sum]:
+    """«Сколько будет 9 9» — так «девятью девять» пишет распознавание Яндекса (колонка, проба 01.01.2027)."""
+    first, used = _number_at(words, 0)
+    second, more = _number_at(words, used)
+    if first not in _TIMES_SAY or second not in _TIMES_SAY or used + more != len(words):
+        return None
+    return Sum((first, second), "*", _TIMES_SAY[int(first)])
 
 
 def _verb_first(words: Sequence[str]) -> Optional[Sum]:
