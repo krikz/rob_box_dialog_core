@@ -24,6 +24,9 @@ WAIT_S = 7 * DAY
 BACK_S, NOBODY_S, AGAIN_S = 2 * MINUTE, MINUTE, 10 * MINUTE
 #: ...а провод и музыка (``later_events.OwnState``) просто переменились: до просьбы было наоборот.
 CHANGE_S = 1
+#: Пока человек рядом, о нём говорят раз за разом, а часы у диалога и у списка разные: началась встреча не позже чем через столько
+#: после прошлого раза - это она и есть, с.
+SAME_S = 1.0
 #: Поездка подошла, а робот на зарядке: столько он ждёт, пока отключат провод.
 HELD_S = 15 * MINUTE
 #: Сколько после вопроса слова человека ещё ответ на него.
@@ -86,7 +89,7 @@ def is_time(deed: Deed, seen: Seen, now: float) -> bool:
         return seen.away >= later_manner.REARM_S and now - seen.here > deed.last and now - deed.last >= later_manner.REARM_S
     if deed.meet == LEFT:  # ``here`` - сколько никого нет; в чате просят, когда рядом уже пусто, - срок всё равно с просьбы
         return min(seen.here, now - deed.asked) >= LEFT_S and now - seen.here > deed.last
-    return not deed.gap or seen.away >= deed.gap and now - seen.here >= max(deed.asked, deed.last)
+    return not deed.gap or seen.away >= deed.gap and now - seen.here >= (deed.last + SAME_S if deed.last else deed.asked)
 
 
 def _is_who(deed: Deed, seen: Seen) -> bool:

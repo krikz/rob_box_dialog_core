@@ -172,6 +172,19 @@ def test_every_time_means_every_hand():
     assert len(robot.shown(away=55.0)) == 1
 
 
+def test_the_hand_that_is_still_up_is_the_same_hand():
+    """Живой прогон 01.01.2027: знак дошёл за 0,03 с, повтор о нём - за 0,05, а ``here`` округлено: началась рука будто позже, чем робот
+    тронулся, и он поехал бы дважды."""
+    robot = Robot()
+    robot.ask("каждый раз, когда подниму руку")
+    robot.now += 10.03
+    assert len(robot.shown(away=10.0, here=0.0)) == 1
+    robot.now += 4.17
+    assert robot.shown(away=10.0, here=4.1) == ()
+    robot.now += 4.0
+    assert len(robot.shown(away=3.0, here=0.0)) == 1, "опустил и поднял снова"
+
+
 def test_only_told_that_somebody_raised_a_hand():
     robot = Robot()
     said = robot.ask("когда кто-нибудь поднимет руку", "сказать, что подняли руку", "remind", chat=CHAT)
