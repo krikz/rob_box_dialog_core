@@ -684,13 +684,13 @@ def map_item_tools(text: str, nicknames: Sequence[str] = (), moving: bool = Fals
     названа кличка («как там Барсик?»), предмету дают имя (``knowledge.MAP_ITEM_NAMING_STEMS``), о нём спрашивают
     (``MAP_ITEM_ASK_STEMS``: «где диван?») или просят его снимок (``MAP_ITEM_SHOW_STEMS``: «пришли фото дивана»).
     Голое слово класса («сижу на диване») не открывает ничего: стол и стул называют в любом разговоре. Прочитанную
-    надпись открывают слова о ней (:func:`_sign_tools`). Группа ``knowledge.MAP_ITEMS_GROUP`` открывается этими тулами
+    надпись открывают слова о ней (:func:`_sign_tools`), вещь, которую носят, - вопрос, где она (:func:`_carried_tools`). Группа ``knowledge.MAP_ITEMS_GROUP`` открывается этими тулами
     как группа открытого вопроса (``asked`` у :func:`available_tools`), место в срезе ставит :func:`item_slice`; снимок
     видит только чат - голосу его каталог не даёт."""
     words = waypoint_names.tokens(text or "")
     by_nickname = _item_nickname_named(words, nicknames)
     if not by_nickname and not any(map(_item_word, words)):
-        return _sign_tools(text or "", words, moving)
+        return _sign_tools(text or "", words, moving) or _carried_tools(text or "", words)
     naming, asking = has_word(text, kn.MAP_ITEM_NAMING_STEMS), has_word(text, kn.MAP_ITEM_ASK_STEMS)
     showing = has_word(text, kn.MAP_ITEM_SHOW_STEMS)
     if _drive(text, moving):
@@ -710,6 +710,20 @@ def _sign_tools(text: str, words: Sequence[str], moving: bool) -> Tuple[str, ...
     if _drive(text, moving):
         return (kn.MAP_ITEM_TRIP_TOOL,) if _to_a_sign(words) else ()
     return (kn.MAP_ITEMS_TOOL,) if has_word(text, kn.SIGN_WHERE_STEMS) else ()
+
+
+def _carried_tools(text: str, words: Sequence[str]) -> Tuple[str, ...]:
+    """Перечень карты о вещи, которую носят (rob_box_project#7610): «где мой рюкзак?», «куда я дел отвёртку?»."""
+    mine = any(word == "где" and after in kn.POSSESSIVE_WORDS for word, after in zip(words, words[1:]))
+    if mine or (has_word(text, kn.CARRIED_WHERE_STEMS) and any(map(_carried_word, words))):
+        return (kn.MAP_ITEMS_TOOL,)
+    return ()
+
+
+@functools.lru_cache(maxsize=1024)
+def _carried_word(word: str) -> bool:
+    """Вещь ли это, которую носят, в любом падеже: «рюкзак», «ключами»."""
+    return any(waypoint_names.same_word(word, name) for name in kn.CARRIED_WORDS)
 
 
 def _to_a_sign(words: Sequence[str]) -> bool:
