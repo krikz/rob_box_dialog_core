@@ -13,7 +13,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import phrases, tools_view, trip_ask
 from rob_box_dialog import turn as turn_module
 from rob_box_dialog.address import VOICE, Addressed
-from rob_box_dialog.command import ToolCall, parse
+from rob_box_dialog.command import Command, ToolCall, parse, unkept_done_claims
 from rob_box_dialog.deadline import TurnDeadline
 from rob_box_dialog.owners import OWNERS
 from rob_box_dialog.session import Session
@@ -28,11 +28,14 @@ ASKED = (
     "пройдись, проверь, закрыты ли окна", "закрыты ли окна на кухне", "выключен ли свет в спальне", "горит ли свет на кухне",
     "посмотри, не забыл ли я выключить свет", "не протекло ли где-нибудь", "можешь обойти дом?", "дома всё в порядке?",
     "пройдись по комнатам, глянь, всё ли в порядке", "посмотри и запомни, где что лежит", "запомни, что где лежит",
+    "осмотри квартиру", "сделай круг по дому", "объедь все комнаты", "проверь дом", "проверь, всё ли в порядке", "всё ли выключено?",
+    "посмотри, всё ли дома нормально", "пройдись по комнатам",
 )
 OTHER = (
     "поезжай на кухню", "закрой окно", "напомни закрыть окно", "выключи свет", "сделай свет поярче", "посмотри в окно",
     "что за окном?", "Света забыла телефон", "расскажи про окна роста", "у нас окно открыто, дует", "у тебя всё в порядке?",
-    "запомни, что где-то лежит мой паспорт", "где что лежит?",
+    "запомни, что где-то лежит мой паспорт", "где что лежит?", "проверь домашнее задание", "объедь холл и кухню", "нарисуй круг",
+    "у меня всё нормально", "осмотрись", "проверь связь",
 )
 
 
@@ -99,6 +102,14 @@ def test_an_unasked_patrol_is_offered():
     assert "обход" in trip_ask.question(offered)
     one = parse({"actions": [{"tool": PATROL, "args": {kn.PATROL_ARG: "кухня"}}]})
     assert trip_ask.targets(one) == ("кухня",)
+
+
+@pytest.mark.parametrize("actions, unkept", [((ToolCall("get_robot_status", {}),), ("motion",)), ((ToolCall(PATROL, {}),), ()), ((), ("motion",))])
+def test_a_promise_of_a_round_needs_the_round(actions, unkept):
+    """Живая проба чата 01.01.2027: «Начинаю обход: проверю окна…» - а в команде один ``get_robot_status``."""
+    said = "Начинаю обход: проверю окна, свет и пол во всех комнатах."
+    assert unkept_done_claims(Command(speech=said, actions=actions)) == unkept
+    assert done_claims("Еду в обход, тут тесно.") == (), "объезд препятствия"
 
 
 # --- фразы ------------------------------------------------------------------------------------------------------------------

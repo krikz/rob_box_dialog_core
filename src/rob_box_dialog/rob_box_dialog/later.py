@@ -211,6 +211,13 @@ class _Senses(NamedTuple):
             return "later_deaf"
         return "later_blind" if later_sign.is_sign(waits) and not self.sees() else ""
 
+    def refuses(self, reason: str) -> Reply:
+        """Отказ. Чего он дождётся вместо кипящего чайника - только то, чем замечает: рук без глаз и звуков без уха не обещает."""
+        if reason != "later_event":
+            return _refusal(reason)
+        more = (("later.waits.hand", self.sees), ("later.waits.sounds", self.hears))
+        return _refusal(reason, more="".join(phrases.text(key) for key, has in more if has()))
+
 
 class Later:
     """Что запланировано. ``path`` пуст - без файла; ``zone`` - пояс робота, ``steady`` - часы без скачков; ``tell`` - кому
@@ -245,7 +252,7 @@ class Later:
         name = _introduced(heard)
         order = self._unnamed.named(order, name, str(args.get("do")), self._time.second())
         if order is None:
-            return _refusal(refused)
+            return self._senses.refuses(refused)
         lacks = self._senses.lack(order)
         if lacks:
             return _refusal(lacks)

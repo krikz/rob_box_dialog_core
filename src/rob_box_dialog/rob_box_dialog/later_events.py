@@ -183,7 +183,12 @@ def several(said: str) -> bool:
 def of_now(speech: str) -> str:
     """Слова робота без тех, где он говорит о деле на потом: «Жду кошку: когда увижу - пришлю фото» - рассказ, а не обещание прислать
     сейчас (робот, 28.12.2026: на «что у тебя запланировано?» верный ответ модели отбили дважды - «Этого я не сделал»)."""
-    return "".join(one for one in _SENTENCES.findall(speech or "") if awaited(one, told=True) is None and not names_moment(one)).strip()
+    return "".join(one for one in sentences(speech) if awaited(one, told=True) is None and not names_moment(one)).strip()
+
+
+def sentences(speech: str) -> List[str]:
+    """Слова робота по предложениям."""
+    return _SENTENCES.findall(speech or "")
 
 
 def happened(key: str, said: str = "") -> str:
@@ -298,12 +303,12 @@ def _clause(text: str, told: bool = False) -> Optional[_Clause]:
 
 
 def _leads(words: Sequence[str], start: int) -> bool:
-    """«Когда», «если», «после песни», «при виде», «как только» - и «как увидишь»."""
+    """«Когда», «если», «после песни», «при виде», «как только» - и «как увидишь», «как залает собака»."""
     lead = _plain(words[start])
     before = _plain(words[start - 1]) if start else ""
     after = _plain(words[start + 1]) if start + 1 < len(words) else ""
     if lead == "как":
-        return before == "того" or after == "только" or later_meet.is_seen(after)
+        return before == "того" or after == "только" or later_meet.is_seen(after) or later_hear.will_sound(words[start + 1:start + 4])
     if lead == "кто":  # «подъезжай к тому, кто поднимет руку»
         return later_sign.of_whom(next((_plain(word) for word in reversed(words[:start]) if word[:1].isalnum()), ""), lead)
     return lead in _LEADS or lead == "после" and after != "того" or lead == "при" and after == "виде"
@@ -406,4 +411,4 @@ def _plain(word: str) -> str:
 
 
 __all__ = ["FREE", "LEFT", "LEFT_S", "MUSIC_OVER", "OwnState", "PLUGGED", "SETTLE_S", "THINGS", "Turned", "UNPLUGGED", "already", "awaited", "happened",
-           "is_event", "is_thing", "of_dialogue", "of_now", "only_tells", "several", "waits", "why_not", "without"]
+           "is_event", "is_thing", "of_dialogue", "of_now", "only_tells", "sentences", "several", "waits", "why_not", "without"]

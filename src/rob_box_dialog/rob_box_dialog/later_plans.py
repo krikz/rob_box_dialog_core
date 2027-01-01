@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from rob_box_core.tool_catalog import get_tool
 from rob_box_dialog import knowledge as kn
-from rob_box_dialog import later_events, later_manner, later_pass, later_spoken, phrases
+from rob_box_dialog import later_events, later_manner, later_pass, later_spoken, later_unseen, phrases
 from rob_box_dialog.agents import agent_spec, tools_for
 from rob_box_dialog.waypoint_names import same_word, tokens
 from rob_box_dialog.when import by_name, names_moment, names_new_year, names_time, only_moment
@@ -24,6 +24,8 @@ SECTION = "planned"
 _ASKING, _ASKED_MOST = frozenset("что чего кого какие какой какая есть".split()), 8
 _PLANNED, _TO_PLAN = "запланир", "запланируй"
 _AHEAD = frozenset("планы планов ждешь ожидаешь напоминания напоминаний таймеры таймеров будильники будильников".split())
+#: Длиннее, слов, - уже не обещание рядом с ответом тула (:func:`beside_tool`), а рассказ; одно согласие («Договорились!») - и того короче.
+_PROMISE_MOST, _AGREED_MOST = 14, 3
 
 
 def known(ports: Any) -> Tuple[Any, ...]:
@@ -125,20 +127,31 @@ def owed(text: str, cmd: Any, planned: bool = False, wake_words: Optional[Sequen
         return kn.VIOLATION_LATER_NOT_CANCELLED if planned else kn.VIOLATION_LATER_FORGOTTEN
     if names_new_year(said) and has_word(said, kn.LATER_NEW_YEAR_STEMS):
         return kn.VIOLATION_LATER_NOT_NOW
-    return kn.VIOLATION_LATER_FORGOTTEN if _not_for_now(said, wake_words) or _only_promises(said, cmd) else ""
+    return kn.VIOLATION_LATER_FORGOTTEN if _not_for_now(said, wake_words) or _vainly_promises(said, cmd) else ""
 
 
 def by_code(reason: str, text: str) -> Dict[str, str]:
     """Условное слово, о котором модель и со второго раза только говорит («Хорошо, буду лаять, когда скажете „фас“» - 2 ответа из 4, сухой стенд
-    28.12.2026), ставит и снимает код: аргументы тула. Так же - слова, которые обещано передать. О другом - пусто: команда модели идёт как
-    есть."""
+    28.12.2026), ставит и снимает код: аргументы тула. Так же - слова, которые обещано передать, и просьбу лишь сообщить: «как залает собака,
+    напиши мне» - модель лаяла сама, «когда чайник закипит, скажи» - «слежу за ним» (01.01.2027). О другом - пусто: команда модели идёт как есть."""
     if reason == kn.VIOLATION_LATER_NOT_CANCELLED:
         return {"do": "cancel", "what": text}
     when, what = later_spoken.order(text) if reason == kn.VIOLATION_LATER_FORGOTTEN else ("", "")
     if what:
         return {"do": "act", "when": when, "what": what}
     words, when = later_pass.passed(text).words, "" if names_time(text) else later_pass.condition(text)
-    return {"do": "remind", "when": when, "what": words} if reason == kn.VIOLATION_LATER_FORGOTTEN and words and when else {}
+    if not words or not when:
+        words, when = "сказать", _only_told(text)
+    return {"do": "remind", "when": when, "what": words} if reason == kn.VIOLATION_LATER_FORGOTTEN and when else {}
+
+
+def _only_told(text: str) -> str:
+    """О чём просят лишь сообщить: «когда залает собака», «когда чайник закипит»; просят сделать другое - пусто."""
+    unseen = later_unseen.asked(text)
+    if unseen is not None:
+        return unseen.said
+    met = later_events.awaited(text) if later_events.waits(text) else None
+    return met.said if met is not None and not names_time(text) and later_events.only_tells(later_events.without(text), met.said) else ""
 
 
 def _not_for_now(said: str, wake_words: Optional[Sequence[str]]) -> bool:
@@ -147,10 +160,35 @@ def _not_for_now(said: str, wake_words: Optional[Sequence[str]]) -> bool:
     return timed or later_events.waits(said) and not asks_question(later_events.without(said), wake_words)
 
 
-def _only_promises(said: str, cmd: Any) -> bool:
-    """«Передай Маше…» - «Хорошо, передам», а тула в команде нет: не передаст. Записала в память - тоже; поехала искать - передаст."""
-    goes = any(call.tool in (kn.FIND_TOOL, *kn.MOTION_TOOLS) for call in cmd.actions)
-    return not goes and has_form(cmd.speech or "", kn.LATER_PASS_CLAIMS) and bool(later_pass.whom(said))
+def _vainly_promises(said: str, cmd: Any) -> bool:
+    """«Передай Маше…» - «Хорошо, передам», «когда чайник закипит, скажи» - «Слежу за ним», а тула в команде нет: не передаст и не следит.
+    Записала в память - тоже; поехала искать или смотреть - передаст и скажет."""
+    speech = cmd.speech or ""
+    if any(call.tool in (kn.FIND_TOOL, *kn.MOTION_TOOLS) for call in cmd.actions):
+        return False
+    passes = has_form(speech, kn.LATER_PASS_CLAIMS) and bool(later_pass.whom(said))
+    return passes or _promises(speech) and later_unseen.asked(said) is not None
+
+
+def _promises(speech: str) -> bool:
+    """«Слежу за ним», «хорошо, скажу» - а «сам не замечу, через сколько напомнить?» честно."""
+    return has_form(speech, kn.LATER_TELL_CLAIMS + kn.LATER_AGREED) and not has_form(speech, kn.LATER_TELL_HONEST)
+
+
+def beside_tool(speech: Optional[str], results: Sequence[Any]) -> Optional[str]:
+    """Слова модели рядом с ответом тула дел - без обещаний о том же. В чате за «Такого я не замечу» шло «Хорошо, я слежу за кастрюлей», а за
+    «Если кто-то постучит, напишу сюда» - «Хорошо, сразу сообщу» (живая модель, 01.01.2027). Остальное - анекдот, о котором просили
+    заодно, - как есть."""
+    if not speech or all(result.tool != kn.LATER_TOOL for result in results):
+        return speech
+    return "".join(one for one in later_events.sentences(speech) if not _same_promise(one)).strip() or None
+
+
+def _same_promise(sentence: str) -> bool:
+    """«Хорошо, как только суп сварится, скажу» и «Договорились!» - обещание, а «Хорошо, слушай анекдот: …» - уже рассказ."""
+    words = len(tokens(sentence))
+    promised = has_form(sentence, kn.LATER_TELL_CLAIMS) and words <= _PROMISE_MOST
+    return (promised or has_form(sentence, kn.LATER_AGREED) and words <= _AGREED_MOST) and _promises(sentence)
 
 
 def _only_claims(speech: str, planned: bool) -> bool:
@@ -176,5 +214,5 @@ def goes_on(ports: Any, chain_run: Any) -> str:
     return phrases.text("later.goes_on", when=again) if again else ""
 
 
-__all__ = ["SECTION", "about", "asked", "by_code", "cancels", "for_later", "forgets", "goes_on", "known", "off_later", "owed", "retells", "titles",
+__all__ = ["SECTION", "about", "asked", "beside_tool", "by_code", "cancels", "for_later", "forgets", "goes_on", "known", "off_later", "owed", "retells", "titles",
            "with_tool"]

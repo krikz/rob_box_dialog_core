@@ -61,7 +61,7 @@ def test_counting_is_a_quick_local_action_of_the_perception_owner():
 
 @pytest.mark.parametrize("text", [
     ASKED, "давай приседать", "считай, сколько раз я присяду", "потренируй меня", "Робот, сделаем зарядку", "будь моим тренером",
-    "проведи тренировку", "давай разомнёмся",
+    "проведи тренировку", "давай разомнёмся", "давай зарядку", "помоги мне с зарядкой", "давай позанимаемся спортом", "сколько я присел?",
 ])
 def test_words_about_squats_open_the_trainer(text):
     assert SQUATS in _names(text)
@@ -69,6 +69,7 @@ def test_words_about_squats_open_the_trainer(text):
 
 @pytest.mark.parametrize("text", [
     "встань на зарядку", "где моя зарядка?", "сколько осталось зарядки?", "сядь рядом", "посчитай до десяти", "кто тут сидит?",
+    "расскажи про спорт", "напомни про зарядку телефона",
 ])
 def test_other_talk_does_not(text):
     assert SQUATS not in _names(text)

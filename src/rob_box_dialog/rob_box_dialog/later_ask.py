@@ -43,6 +43,8 @@ _SOONER = ("раньше", "пораньше", "убав", "сократ", "ми
 _ENOUGH = ("хватит", "перестан", "прекрат", "довольно", "больше не")
 #: Условие, а не срок.
 _EVENT = ("когда", "как только", "если", "как", "пока", "едва")
+#: Срок понят или не назван - просьбу без дела переспросят о деле, а не о сроке.
+_HEARD_ALL = frozenset(("", "later_no_time", "later_no_hour"))
 
 
 class Order(NamedTuple):
@@ -91,6 +93,7 @@ def _put(do: str, said: str, text: str, promise: str, now: datetime, heard: str)
     """Поставить: срок ``said`` (модель его не передала - из слов человека ``heard``), дело ``text`` и обещание."""
     if do not in (REMIND, ACT, TIMER):
         return None, "later_unknown"
+    text = text or (promise if do == ACT else "")  # что сделать, модель иногда пишет только в обещании
     met = _awaited(do, said, promise, now, heard)
     if met is not None and later_spoken.is_spoken(met.who):
         return _on_word(met, do, text, promise, heard)
@@ -98,10 +101,15 @@ def _put(do: str, said: str, text: str, promise: str, now: datetime, heard: str)
         return (None, "later_one") if later_events.several(met.said) else (_at_event(met, do, text, promise, _not_before(said, now)), "")
     if met is not None:
         return _at_meeting(met, do, text, promise, _not_before(said, now), heard)
-    if do != TIMER and not text:
-        return None, "later_empty"
+    return _at_time(do, said, text, promise, now, heard)
+
+
+def _at_time(do: str, said: str, text: str, promise: str, now: datetime, heard: str) -> Tuple[Optional[Order], str]:
+    """Поставить на срок ``said``. Чайника робот не заметит, что бы тогда ни просили сделать, - о нём и отказ, а не «что сделать?»."""
     when, term = _term(do, said, now, heard), said or heard
     refused = _refused(when, now, term)
+    if do != TIMER and not text and refused in _HEARD_ALL:
+        return None, "later_empty"
     return (None, refused) if refused or when is None else (_in_time(do, when, text, promise, now, term, heard), "")
 
 
