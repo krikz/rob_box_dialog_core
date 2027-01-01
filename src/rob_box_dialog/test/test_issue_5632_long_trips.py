@@ -241,7 +241,7 @@ def test_only_trips_to_a_goal_are_long_and_everything_waits_for_them_long_enough
     # к предмету карты (#4369) - поездка Nav2 через комнату
     assert set(kn.LATE_SPOKEN_TOOLS) == {"navigate_to_waypoint", "navigate_to_coordinates", *kn.FOLLOW_TOOLS,
                                          kn.FIND_TOOL, kn.MAP_ITEM_TRIP_TOOL, kn.PATROL_TOOL,
-                                         kn.FIND_SOUND_TOOL}
+                                         kn.FIND_SOUND_TOOL, kn.POINTED_TOOL}
     assert set(kn.LATE_SPOKEN_TOOLS) <= set(kn.MOTION_TOOLS)
     assert {kn.TOOL_CLASSES[tool] for tool in kn.LATE_SPOKEN_TOOLS} == {"action.motion"}
     assert "action.motion" not in kn.LATE_SPOKEN_CLASSES, "стоп навигации, шаг на метр и карта итог говорят в ходе"
