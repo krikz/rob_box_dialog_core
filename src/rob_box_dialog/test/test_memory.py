@@ -10,7 +10,7 @@ from rob_box_dialog import knowledge as kn
 from rob_box_dialog import respond
 from rob_box_dialog.command import ToolCall
 from rob_box_dialog.execute import Executor, OwnerEvent
-from rob_box_dialog.memory import profiled_person
+from rob_box_dialog.memory import profiled_person, reminded
 from rob_box_dialog.session import Session, SpeakerRef
 from rob_box_dialog.speaker_adapter import speaker_ref
 
@@ -108,6 +108,20 @@ def test_contested_turn_snapshot_says_familiar_voice_and_shows_no_facts_of_the_c
     sections = host_sections(session.snapshot, MusicStateMemory(), (), noted)
     assert sections["speaker"] == {"name": None, "name_state": "contested"}
     assert "speaker_memory" not in sections
+
+
+def test_after_a_new_session_the_facts_come_back_only_when_asked():
+    """Марафон 01.01.2027, n1008: после «новая сессия, забудь этот разговор» на «а что я не ем, ты помнишь?» робот ответил
+    «мне не видно, напомни» - факт был в памяти, но в снимок не шёл, а тул модель не позвала."""
+    session = Session("personality")
+    session.set_speaker(SpeakerRef(person_ref="spk-sasha", name="Саша", name_state="confirmed"))
+    assert reminded(session.snapshot, "расскажи анекдот") is session.snapshot  # новой сессии не было - как всегда
+    session.reset(speaker_memory_visible=False)
+    for text in ("робота что я не ем ты помнишь", "что ты обо мне знаешь?", "как меня зовут"):
+        assert reminded(session.snapshot, text).speaker_memory_visible is True, text
+    for text in ("расскажи анекдот", "о чём мы с тобой только что говорили?", "поищи в памяти, какой чай я пью"):
+        assert reminded(session.snapshot, text).speaker_memory_visible is False, text
+    assert session.snapshot.speaker_memory_visible is False  # сама сессия не меняется: следующий ход - снова без них
 
 
 def test_done_without_saved_evidence_is_not_remembered():

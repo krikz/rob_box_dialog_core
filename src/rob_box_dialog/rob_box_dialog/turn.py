@@ -118,6 +118,7 @@ from rob_box_dialog import state_claim
 from rob_box_dialog import stop_move
 from rob_box_dialog import stop_notes
 from rob_box_dialog import stop_talk
+from rob_box_dialog import sum_ask
 from rob_box_dialog import theme_switch
 from rob_box_dialog import phrases
 from rob_box_dialog import tool_ask
@@ -195,6 +196,8 @@ GO_BY_WORDS = "go_by_words"
 CONFIRM_BY_WORDS = "confirm_by_words"
 #: ...и ответа кода о времени и числе (:func:`answer_clock`).
 CLOCK_BY_CODE = "clock"
+#: ...и примера, который он посчитал (:func:`answer_sum`).
+SUM_BY_CODE = "sum"
 #: ...и список дел на потом (:func:`answer_plans`).
 PLANS_BY_CODE = "plans"
 #: ...и подложки, которую код поставил идущему выступлению (:func:`back_performance`).
@@ -1291,7 +1294,7 @@ async def answer_clock(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapsho
     """«Который час?», «какое завтра число?» (``clock_ask``): тул часов зовёт код и говорит то, о чём спросили, 0
     вызовов LLM. Вопрос после вейка посреди фразы - тоже он (как запасной разбор Tier-1). ``False`` - спросили не об
     этом, часов у агента нет или они не ответили: ход идёт модели."""
-    asked = clock_asked(turn.text) or clock_asked(turn.command)
+    asked = clock_asked(request_of(turn)) or clock_asked(turn.command)
     if asked is None or len(turn.heard) > 1 or CLOCK_TOOL not in tools_for(agent_spec(snap.agent), snap.owners):
         return False
     results = await engine._execute(turn, (ToolCall(CLOCK_TOOL),), snap)
@@ -1305,6 +1308,24 @@ async def answer_clock(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapsho
         return False
     turn.stage, turn.reason = "done", CLOCK_BY_CODE
     engine._log.info(f"{LOG_MARK} часы: ответ кодом, LLM не зовётся turn={turn.turn_id}")
+    engine._say(turn, said)
+    return True
+
+
+async def answer_sum(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
+    """«Сколько будет семью восемь?» (``sum_ask``): считает код, 0 вызовов LLM. Модель 1.01.2027 посчитала семьдесят восемь на
+    восемь, а спрашивают это дети за уроками. ``False`` - не пример или вслух ответа не сказать: ход идёт модели."""
+    if len(turn.heard) > 1:
+        return False
+    typed = snap.agent == kn.TEXT_CHANNEL_AGENT
+    said = sum_ask.answer(request_of(turn), digits=typed) or sum_ask.answer(turn.command, digits=typed)
+    if not said:
+        return False
+    await clip_over(engine, turn)
+    if engine._stale(turn, SUM_BY_CODE):
+        return True
+    turn.stage, turn.reason = "done", SUM_BY_CODE
+    engine._log.info(f"{LOG_MARK} пример: посчитал код, LLM не зовётся turn={turn.turn_id}")
     engine._say(turn, said)
     return True
 
@@ -1351,14 +1372,15 @@ def sing_label(form: Form) -> str:
 
 async def handled_by_code(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> bool:
     """Модели этот ход целиком не нужен: его проглотила тишина (:func:`hold_silence`), ответил код
-    (:func:`answer_listen_only`, :func:`answer_recognized`, :func:`answer_clock`, :func:`answer_plans`), его понял идущий маршрут
-    (:func:`route_by_words`), код добавил музыку к сказке (:func:`back_performance`) или в реплике две просьбы, и у
-    каждой свой ход (:func:`words_then_song`, :func:`cry_beside`)."""
+    (:func:`answer_listen_only`, :func:`answer_recognized`, :func:`answer_clock`, :func:`answer_sum`, :func:`answer_plans`),
+    его понял идущий маршрут (:func:`route_by_words`), код добавил музыку к сказке (:func:`back_performance`) или в реплике
+    две просьбы, и у каждой свой ход (:func:`words_then_song`, :func:`cry_beside`)."""
     if hold_silence(engine, turn) or answer_listen_only(engine, turn) or await answer_recognized(engine, turn, snap):
         return True
     return (await route_by_words(engine, turn, snap) or await answer_clock(engine, turn, snap)
-            or await answer_plans(engine, turn, snap) or await back_performance(engine, turn, snap)
-            or await words_then_song(engine, turn, snap) or await cry_beside(engine, turn, snap))
+            or await answer_sum(engine, turn, snap) or await answer_plans(engine, turn, snap)
+            or await back_performance(engine, turn, snap) or await words_then_song(engine, turn, snap)
+            or await cry_beside(engine, turn, snap))
 
 
 async def understand(engine: "TurnEngine", turn: "_Turn", snap: SessionSnapshot) -> None:
@@ -5812,7 +5834,7 @@ class TurnEngine:
         другого владельца памяти (спорный голос, другой человек) туда не идёт (``memory.foreign_result``)."""
         past = self.log.window(exclude=turn.turn_id)  # реплика этого хода — последним сообщением, со снимком
         history = [e for e in past if e.role != TOOL]
-        sections = greeting_sections(dict(self._sections(snap, turn.text)), snap, turn.greeted)
+        sections = greeting_sections(dict(self._sections(memory.reminded(snap, turn.text), turn.text)), snap, turn.greeted)
         if turn.music_stopped:  # стоп этого хода: снимок плеера придёт позже, а модель не должна читать «играет»
             sections["music_state"] = after_stop(sections.get("music_state"))
         recent = recent_results(past, results_of(self.log, turn.turn_id), memory.memory_owner(notes_side(turn, snap)))

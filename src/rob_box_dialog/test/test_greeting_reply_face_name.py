@@ -117,7 +117,7 @@ def test_the_greeting_reply_turn_sees_the_greeted_name_and_may_say_it():
 
 def test_a_wake_turn_in_the_same_window_keeps_the_voice_section():
     """Обращение с вейком в открытом окне - не ответ на приветствие: раздел от голоса, как был."""
-    ports = _run(_greeted_session(), "робот, который час", VOICE, "Сейчас день.")
+    ports = _run(_greeted_session(), "робот, сколько лун у Марса", VOICE, "Две.")
     assert _speaker_section(ports.asked[0]) == UNKNOWN
 
 
