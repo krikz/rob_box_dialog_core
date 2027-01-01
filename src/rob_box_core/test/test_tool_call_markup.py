@@ -47,6 +47,7 @@ class TestDetector:
             pytest.param(LIVE_N206_FLATTENED, id="live_n206_after_strip_markdown"),
             pytest.param(MINIMAX_NATIVE, id="minimax_native"),
             pytest.param('Привет! <invoke name="stop_music"></invoke>', id="mixed_with_speech"),
+            pytest.param("<command><speech>Привет!</speech></command>", id="command_in_tags"),
         ],
     )
     def test_markup_is_detected(self, text: str) -> None:

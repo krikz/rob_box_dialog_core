@@ -35,7 +35,9 @@ TOOL_CALL_MARKUP_RE: re.Pattern[str] = re.compile(
     r"|</?tool_?calls?\s*>"
     r"|<\s*/?\s*(?:minimax:|antml:)?invoke(?:\s+name\s*=|\s*>)"
     r"|<\s*/?\s*(?:minimax:|antml:)?parameter(?:\s+name\s*=|\s*>)"
-    r"|<\s*antml:",
+    r"|<\s*antml:"
+    # Сама команда тегами вместо вызова (колонка, 01.01.2027): <command><speech>…</speech></command>.
+    r"|</?(?:command|speech)\s*>",
     re.IGNORECASE,
 )
 

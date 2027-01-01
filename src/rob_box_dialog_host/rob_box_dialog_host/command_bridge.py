@@ -36,6 +36,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from dataclasses import dataclass, replace
@@ -77,6 +78,9 @@ CALL_ID_PREFIX = "cmd-"
 EMPTY = "empty"
 #: Режимы, где схема команды идёт текстом в промпте (в остальных её несёт тул или ``response_format``).
 _SCHEMA_IN_PROMPT: Tuple[CommandMode, ...] = ("json_mode", "json_in_text")
+
+#: Команда, напечатанная тегами: «<command><speech>Привет!</speech></command>». Слова в ней настоящие, лишние - теги.
+_TAGGED_SPEECH = re.compile(r"(?:<command>\s*)?<speech>([^<>]+)</speech>(?:\s*</command>)?", re.IGNORECASE)
 
 Log = Callable[[str], None]
 Ask = Callable[[List[LLMMessage]], Awaitable[LLMResponse]]
@@ -153,7 +157,9 @@ def _tool_name(tool: Mapping[str, Any]) -> str:
 def reply_command(content: str, calls: Iterable[ToolCall]) -> Result:
     """Команда из ответа провайдера: вызов ``command`` (+ свои тулы как действия), иначе JSON в тексте (+ свои тулы),
     иначе одни свои тулы — команда из действий, иначе одни слова — её речь (:func:`said_plainly`). Ничего из этого —
-    :class:`Invalid` от парсера."""
+    :class:`Invalid` от парсера. Речь, напечатанная тегами, - те же слова."""
+    tagged = _TAGGED_SPEECH.fullmatch((content or "").strip())
+    content = tagged.group(1) if tagged else content
     native = [{"name": c.name, "arguments": dict(c.arguments)} for c in calls]
     if any(c["name"] == kn.COMMAND_TOOL for c in native):
         return parse(native)
