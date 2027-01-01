@@ -515,6 +515,11 @@ def view_asked(text: str) -> bool:
     return has_word(text, kn.CAMERA_SHOW_STEMS) and has_word(text, kn.CAMERA_VIEW_STEMS)
 
 
+def photo_asked(text: str) -> bool:
+    """Просят снимок словом о нём: «съезди в столовую и пришли фото». «Без фото», «фото не надо» - нет."""
+    return has_form(text, kn.PHOTO_ASK_FORMS) and not has_form(text, ("не", "без"))
+
+
 def camera_only(offered: Sequence[ToolCatalogEntry]) -> Sequence[ToolCatalogEntry]:
     """Срез дела до встречи (``turn._Turn.met``): человек перед камерой, и «пришли её фото» - живой снимок, а не лучший из базы лиц.
     Рядом с пультом по лицам модель 8 раз из 8 искала имя в списке (сухой стенд 28.12.2026). Снимка не просят - срез как был."""

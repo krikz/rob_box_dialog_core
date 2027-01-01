@@ -142,7 +142,7 @@ def test_failed_trip_cancels_the_rest():
     ports = Ports([answer(calls)], fail={"navigate_to_waypoint": "aborted"})
     run(engine_for(ports), "Робот, поезжай на склад и запомни там диван")
     assert ports.batches == [["склад"]]
-    assert ports.said[-1].endswith(phrases.text(kn.CHAIN_MOTION_FAILED_PHRASE, items="диван"))
+    assert ports.said[-1].endswith(phrases.text(kn.CHAIN_SKIPPED_PHRASE, items="диван"))
 
 
 def test_failed_local_step_does_not_stop_the_chain():

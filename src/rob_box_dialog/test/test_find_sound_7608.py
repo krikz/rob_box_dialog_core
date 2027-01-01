@@ -25,11 +25,12 @@ from stop_stand import Road, engine_for, until  # noqa: E402 - стенд ряд
 HUNT, FIND, TRIP = kn.FIND_SOUND_TOOL, kn.FIND_TOOL, "navigate_to_waypoint"
 ASKED = (
     "Робот, найди, где пищит", "поищи, где капает вода", "найди, что там гудит", "съезди найди, откуда этот гул", "найди источник шума",
-    "можешь найти, где течёт?", "отыщи, что стучит", "поезжай и найди, где воет сигнализация",
+    "можешь найти, где течёт?", "отыщи, что стучит", "поезжай и найди, где воет сигнализация", "найди, где льётся вода, и пришли фото",
+    "поищи, где бежит вода", "найди, где лает собака", "найди, кто там плачет", "найди, что шипит",
 )
 OTHER = (
     "найди Максима", "где пищит?", "что там гудит?", "откуда звук?", "поищи в интернете рецепт борща", "у меня в ушах звенит",
-    "найди мой рюкзак",
+    "найди мой рюкзак", "найди бутылку воды",
 )
 
 
@@ -83,7 +84,7 @@ def test_an_unasked_search_is_offered():
 
 def test_words_of_a_step():
     chain = ac.chain_of([ToolCall(HUNT, {kn.FIND_SOUND_ARG: "писк"}), ToolCall(TRIP, {"waypoint": "холл"})])
-    assert ac.code_plan(chain).startswith("Ищу: звук.")
+    assert ac.code_plan(chain).startswith("Ищу: писк.")
     assert done_claims(ac.code_plan(chain)) == ()
     assert ac.step_still(chain, 0) == "", "пока прислушивается, робот молчит"
     assert ac.lone(ac.chain_of([ToolCall(HUNT, {})]))
@@ -128,6 +129,15 @@ def test_among_other_steps_it_still_tells_where():
     assert ac.summary([found, ac.StepOutcome(chain.steps[1], "done")]) == f"Готово. Доехал: холл. {TOLD}"
     lost = ac.StepOutcome(chain.steps[0], "rejected", note="Руль занят.", result=SimpleNamespace(data={}))
     assert ac.summary([lost]) == "Не нашёл: звук. Руль занят."
+
+
+def test_a_photo_of_nothing_is_not_a_trip():
+    """«Найди, где пищит, и пришли фото», а там тихо: сначала почему, потом чего не будет, - и не «Дальше не еду: снимок»."""
+    quiet = "Прислушался и ничего отдельного не услышал: искать нечего."
+    chain = ac.chain_of([ToolCall(TRIP, {"waypoint": "холл"}), ToolCall(HUNT, {}), ToolCall(kn.CAMERA_PHOTO_TOOL, {})])
+    lost = ac.StepOutcome(chain.steps[1], "rejected", result=SimpleNamespace(data={"summary": quiet}))
+    rest = ac.StepOutcome(chain.steps[2], kn.CHAIN_STEP_SKIPPED)
+    assert ac.summary([ac.StepOutcome(chain.steps[0], "done"), lost, rest]) == f"Доехал: холл. {quiet} Не стал: снимок."
 
 
 def test_what_it_is_looking_for_is_seen_on_the_way():
