@@ -17,9 +17,10 @@ from rob_box_dialog.clock_ask import moment_told
 TIMEZONE_ENV = "ROBOT_TIMEZONE"
 
 
-def now_section() -> Dict[str, str]:
-    """Раздел ``now``. Пояс не задан или такого нет — часы как есть: ход из-за этого не падает."""
-    return {"now": moment_told(datetime.now(robot_zone()))}
+def now_section(text: str = "") -> Dict[str, str]:
+    """Раздел ``now``; ``text`` — реплика хода: назвали в ней «вчера» или «завтра» — и какое это число. Пояс не задан
+    или такого нет — часы как есть: ход из-за этого не падает."""
+    return {"now": moment_told(datetime.now(robot_zone()), text)}
 
 
 def robot_zone() -> Optional[ZoneInfo]:

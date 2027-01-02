@@ -31,5 +31,20 @@ def test_the_day_is_told_in_the_robots_timezone(monkeypatch, zone, told):
     assert now_section() == {"now": told}
 
 
+@pytest.mark.parametrize("text, told", [
+    ("Который час?", "воскресенье, 27 декабря 2026, 22:30"),
+    ("Что на завтрак?", "воскресенье, 27 декабря 2026, 22:30"),  # «завтрак» — не «завтра»
+    ("Запомни: вчера и позавчера катались", "воскресенье, 27 декабря 2026, 22:30; позавчера — пятница, 25 декабря 2026; "
+                                             "вчера — суббота, 26 декабря 2026"),
+    ("Что у нас на завтрашнее утро?", "воскресенье, 27 декабря 2026, 22:30; завтра — понедельник, 28 декабря 2026"),
+    ("А послезавтра?", "воскресенье, 27 декабря 2026, 22:30; послезавтра — вторник, 29 декабря 2026"),
+])
+def test_a_day_named_by_a_word_comes_with_its_date(monkeypatch, text, told):
+    """«Вчера» и «завтра» в числа переводит код: 2.01.2027 модель ошиблась на сутки и так и записала."""
+    monkeypatch.setattr(module, "datetime", _Clock)
+    monkeypatch.setenv(TIMEZONE_ENV, "")
+    assert now_section(text) == {"now": told}
+
+
 def test_the_section_is_known_to_the_snapshot():
     assert set(now_section()) <= set(CONTEXT_SECTIONS) and moment_told(AT).startswith("воскресенье")
