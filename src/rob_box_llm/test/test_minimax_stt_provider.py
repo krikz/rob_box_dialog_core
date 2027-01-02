@@ -123,6 +123,14 @@ def test_transcribe_success():
     assert client.calls[0]["files"]["file"][0] == "audio.wav"
 
 
+def test_a_packed_phrase_goes_as_it_is():
+    """Ogg Opus (колонка жмёт фразу ввосьмеро) - без обёртки WAV и под своим именем."""
+    packed, client = b"OggS" + bytes(60), _Client(200, {"text": "который час"})
+    assert _provider(client).transcribe(packed).text == "который час"
+    name, body, kind = client.calls[0]["files"]["file"]
+    assert (name, body.read(), kind) == ("audio.ogg", packed, "audio/ogg")
+
+
 def test_transcribe_language_per_call_overrides_the_client_language():
     """Язык фразы (грип робота, rob_box_project#4932): ``language=`` этого вызова берёт верх над языком клиента;
     ``None`` оставляет язык клиента; без языка у клиента и вызова поля нет вовсе."""

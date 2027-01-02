@@ -187,6 +187,14 @@ def ensure_wav_container(
     return buffer.getvalue()
 
 
+def sound_file(audio_bytes: bytes, *, sample_rate: int = DEFAULT_SAMPLE_RATE) -> tuple[str, bytes, str]:
+    """Имя файла, его байты и тип для поля ``file``. Ogg Opus уходит как есть: он ввосьмеро короче WAV, а понимает его
+    MiniMax так же (колонка, 02.01.2027); остальное - в WAV (:func:`ensure_wav_container`)."""
+    if audio_bytes[:4] == b"OggS":
+        return "audio.ogg", audio_bytes, "audio/ogg"
+    return "audio.wav", ensure_wav_container(audio_bytes, sample_rate=sample_rate), "audio/wav"
+
+
 # ---------------------------------------------------------------------------
 # Errors
 # ---------------------------------------------------------------------------
@@ -510,9 +518,8 @@ class MiniMaxSTTProvider:
             )
 
         url = f"{self._base_url}/v1/speech_to_text"
-        # Headerless PCM → real WAV (see :func:`ensure_wav_container`).
-        payload = ensure_wav_container(audio_bytes, sample_rate=self._sample_rate)
-        files = {"file": ("audio.wav", io.BytesIO(payload), "audio/wav")}
+        name, body, kind = sound_file(audio_bytes, sample_rate=self._sample_rate)
+        files = {"file": (name, io.BytesIO(body), kind)}
         data: dict[str, str] = {
             "model": self._model,
             "response_format": "json",
@@ -723,6 +730,7 @@ __all__ = [
     "QUOTA_HINTS",
     "ensure_wav_container",
     "looks_like_quota_problem",
+    "sound_file",
     "MAX_AUDIO_BYTES",
     "MiniMaxSTTProvider",
     "MiniMaxSTTResponse",
