@@ -50,6 +50,15 @@ MESSAGE = "Сейчас двадцать сорок, суббота, 26 дека
     ("какое сегодня число и какой день недели", ClockAsk(day="сегодня")),
     ("который час и какое сегодня число", ClockAsk(time=True, day="сегодня")),
     ("какое сегодня число и сколько времени", ClockAsk(time=True, day="сегодня")),
+    ("время сколько", TIME),  # так спросили колонку 2.01.2027 - дважды
+    ("а времени сейчас сколько", TIME),
+    ("час который", TIME),
+    ("какой сейчас час", TIME),
+    ("сколько там натикало", TIME),
+    ("число какое сегодня", ClockAsk(day="сегодня")),
+    ("а день завтра какой", ClockAsk(day="завтра")),
+    ("день недели какой", ClockAsk(day="сегодня")),
+    ("число какое и времени сколько", ClockAsk(time=True, day="сегодня")),
 ])
 def test_a_question_about_the_clock_is_the_whole_phrase(text, asked):
     assert clock_asked(text) == asked
@@ -73,6 +82,10 @@ def test_a_question_about_the_clock_is_the_whole_phrase(text, asked):
     "поставь таймер на час",
     "скажи время прибытия",
     "что ты делал сегодня",
+    "время сколько осталось",
+    "день какой хороший",
+    "какой час прибытия",
+    "сколько натикало на счетчике",
 ])
 def test_other_phrases_are_left_to_the_model(text):
     assert clock_asked(text) is None
