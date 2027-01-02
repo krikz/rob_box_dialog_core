@@ -101,9 +101,18 @@ def clock_answer(asked: ClockAsk, data: Mapping[str, Any], digits: bool = False)
     return " ".join(said)
 
 
-def moment_told(when: datetime) -> str:
-    """Раздел ``now`` снимка хода: «воскресенье, 27 декабря 2026, 09:20» — по часам продукта, в его поясе."""
-    return f"{_WEEKDAYS[when.weekday()]}, {when.day} {_MONTHS[when.month - 1]} {when:%Y, %H:%M}"
+def moment_told(when: datetime, asked: str = "") -> str:
+    """Раздел ``now`` снимка хода: «воскресенье, 27 декабря 2026, 09:20» — по часам продукта, в его поясе. Назвали в
+    реплике ``asked`` «вчера», «завтра» («вчерашний», «позавчера»…) — и какое это число: 2.01.2027 колонку попросили
+    запомнить, что было «вчера и позавчера», и модель записала первое и второе января."""
+    said = {word.partition("шн")[0] for word in _WORD.findall((asked or "").lower().replace("ё", "е"))}
+    near = [f"{day} — {_date(when + timedelta(days=shift))}"
+            for day, (shift, _key) in _DAYS.items() if shift and day in said]
+    return "; ".join([f"{_date(when)}, {when:%H:%M}", *near])
+
+
+def _date(when: datetime) -> str:
+    return f"{_WEEKDAYS[when.weekday()]}, {when.day} {_MONTHS[when.month - 1]} {when.year}"
 
 
 def _moment(data: Mapping[str, Any]) -> Optional[datetime]:
